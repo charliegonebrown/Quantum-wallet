@@ -13,7 +13,7 @@ export function Icon({ n, s = 20 }: { n: keyof typeof P | string; s?: number }) 
 // Deterministic 7x7 mirrored dot grid from an address: lets people recognise a key at a glance.
 export function Fingerprint({ address, size = 56 }: { address: string; size?: number }) {
   let h = 2166136261; for (const c of address) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
-  const cells: JSX.Element[] = []; let s = h;
+  const cells: React.JSX.Element[] = []; let s = h;
   for (let y = 0; y < 7; y++) for (let x = 0; x < 4; x++) {
     s = Math.imul(s ^ (s >>> 15), 2246822507) >>> 0; const on = ((s >>> 7) & 3) > 1;
     for (const cx of x === 3 ? [3] : [x, 6 - x]) cells.push(<circle key={`${y}-${cx}`} cx={cx * 10 + 5} cy={y * 10 + 5} r={on ? 3.6 : 1} fill={on ? "#8fe3ff" : "#3a4048"} />);

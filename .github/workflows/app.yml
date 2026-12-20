@@ -11,21 +11,19 @@ concurrency: app
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
       - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: package-lock
-          path: package-lock.json
+      - name: Print a new lockfile, to commit
+        run: git ls-files --error-unmatch package-lock.json 2> /dev/null || { echo LOCK-BEGIN; gzip -9c package-lock.json | base64 -w 4000; echo LOCK-END; }
       - run: npm run typecheck
       - run: npm run build
-      - run: npm audit --omit=dev || true
+      - run: npm audit --omit=dev --audit-level=high
       - name: Test the app in a browser, on devnet
         run: |
           mkdir -m 700 "$RUNNER_TEMP/keys"

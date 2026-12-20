@@ -22,7 +22,12 @@ const page = await context.newPage();
 const problems = [];
 page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
 page.on("console", (m) => { if (m.type() === "error" && !/429|Failed to load resource/.test(m.text())) problems.push(m.text()); });
-const shot = (name) => page.screenshot({ path: `shots/${name}.png`, fullPage: true });
+/** Saved, and printed small, so a run can be looked at from its log alone. */
+const shot = async (name) => {
+  await page.screenshot({ path: `shots/${name}.png`, fullPage: true });
+  const small = await page.screenshot({ type: "jpeg", quality: 45, scale: "css", fullPage: true });
+  console.log(`SHOT ${name} ${small.toString("base64")}`);
+};
 let sendBody;
 page.on("request", (r) => { if (r.url().endsWith("/api/relay") && r.method() === "POST" && r.postData()?.includes('"send"')) sendBody = JSON.parse(r.postData()); });
 
