@@ -47,13 +47,28 @@ async function settled<T>(read: () => Promise<T>, done: (value: T) => boolean): 
   }
 }
 
+/** Asks until it is confirmed: public devnet drops the sockets that would tell us. */
+async function confirm(signature: string) {
+  for (let attempt = 0; attempt < 45; attempt++) {
+    const response = await fetch(RPC_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSignatureStatuses", params: [[signature]] }),
+    }).catch(() => null);
+    const status = response?.ok ? (await response.json()).result?.value?.[0] : null;
+    if (status?.err) throw new Error(`InstructionError ${JSON.stringify(status.err)}`);
+    if (status && status.confirmationStatus !== "processed") return;
+    await new Promise((resolve) => setTimeout(resolve, local ? 400 : 2000));
+  }
+  throw new Error("Not confirmed in time: devnet is slow");
+}
+
 async function send(instructions: TransactionInstruction[]): Promise<string> {
   const { blockhash } = await connection.getLatestBlockhash();
   const tx = createV1Transaction({ feePayer: payer.publicKey, instructions, recentBlockhash: blockhash });
   await tx.sign([payer]);
   const signature = await connection.sendTransaction(tx);
-  const { value } = await connection.confirmTransaction(signature, "confirmed");
-  if (value.err) throw new Error(`Transaction failed: ${JSON.stringify(value.err)}`);
+  await confirm(signature);
   if (!local) console.log(`      https://explorer.solana.com/tx/${signature}?cluster=devnet`);
   return signature;
 }

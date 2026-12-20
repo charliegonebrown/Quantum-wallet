@@ -33,12 +33,27 @@ const payer = await Keypair.fromSeed(
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const balance = async (address: PublicKey) => Number(await connection.getBalance(address));
 
+/** Asks until it is confirmed: public devnet drops the sockets that would tell us. */
+async function confirm(signature: string) {
+  for (let attempt = 0; attempt < 45; attempt++) {
+    const response = await fetch(RPC_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSignatureStatuses", params: [[signature]] }),
+    }).catch(() => null);
+    const status = response?.ok ? (await response.json()).result?.value?.[0] : null;
+    if (status?.err) throw new Error(`InstructionError ${JSON.stringify(status.err)}`);
+    if (status && status.confirmationStatus !== "processed") return;
+    await new Promise((resolve) => setTimeout(resolve, local ? 400 : 2000));
+  }
+  throw new Error("Not confirmed in time: devnet is slow");
+}
+
 async function send(instructions: TransactionInstruction[], signer = payer) {
   const { blockhash } = await connection.getLatestBlockhash();
   const tx = createV1Transaction({ feePayer: signer.publicKey, instructions, recentBlockhash: blockhash });
   await tx.sign([signer]);
-  const { value } = await connection.confirmTransaction(await connection.sendTransaction(tx), "confirmed");
-  if (value.err) throw new Error(`InstructionError ${JSON.stringify(value.err)}`);
+  await confirm(await connection.sendTransaction(tx));
   if (!local) await sleep(3000);
 }
 
