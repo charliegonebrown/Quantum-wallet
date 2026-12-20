@@ -81,7 +81,10 @@ async function relay<T>(body?: object): Promise<T> {
   return answer;
 }
 
-/** Create the account on chain. The relayer pays; it can't choose the key. */
+/**
+ * Create the account on chain. Its deposit comes from the SOL already at the
+ * address: the relayer pays the network fee alone.
+ */
 export async function activate(wallet: Stored) {
   const { signature } = await relay<{ signature: string | null }>({ action: "activate", publicKey: wallet.publicKey });
   if (signature && (await waitFor(signature)) === "failed") throw new Error("Activation failed. Try again.");

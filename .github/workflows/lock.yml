@@ -78,14 +78,20 @@ jobs:
           }
           check vector "$VECTOR_ID"
           check falcon "$FALCON_ID"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.2.23
+      - run: npm ci --ignore-scripts
       - name: Remove the upgrade key
         run: |
           set -euo pipefail
           keys="$RUNNER_TEMP/keys"
           mkdir -m 700 "$keys"
           trap 'rm -rf "$keys"' EXIT
-          node scripts/devnet-keys.mjs "$keys" payer > /dev/null
+          node scripts/devnet-keys.mjs "$keys" payer guardian > /dev/null
           solana config set --url https://api.devnet.solana.com --keypair "$keys/payer.json" > /dev/null
+          PAYER_FILE="$keys/payer.json" GUARDIAN_FILE="$keys/guardian.json" RPC_URL=https://api.devnet.solana.com \
+            bun scripts/guardian.ts release
           # The verifier first: it decides which signatures are good.
           for id in "$FALCON_ID" "$VECTOR_ID"; do
             if ! solana program show "$id" | grep -q '^Authority: none'; then

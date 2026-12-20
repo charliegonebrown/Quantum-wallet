@@ -9,7 +9,7 @@
  */
 import { Connection, Keypair, type TransactionInstruction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
-import { PROGRAM_ID, VALID_SLOTS, falconAccount, isAddress, prepareTransfer } from "@/lib/account";
+import { ACCOUNT_SIZE, PROGRAM_ID, VALID_SLOTS, falconAccount, isAddress, prepareTransfer } from "@/lib/account";
 import { fromBase64 } from "@/lib/encoding";
 import { createV1Transaction } from "@/lib/vector/index";
 
@@ -18,8 +18,6 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 const connection = new Connection("https://api.devnet.solana.com", "confirmed");
-/** Below this the relayer opens no new accounts, so wallets that exist can still send. */
-const RESERVE = 50_000_000;
 
 class Refused extends Error {
   constructor(message: string, readonly status = 400) {
@@ -87,12 +85,15 @@ async function activate(body: any, request: Request) {
   const account = falconAccount(fromBase64(body.publicKey, 897));
   const info = await connection.getAccountInfo(account.address);
   if (info?.owner.equals(PROGRAM_ID)) return { signature: null };
-  limit(request, "activate", 5);
-  const key = await relayer();
-  if (Number(await connection.getBalance(key.publicKey)) < RESERVE) {
-    throw new Refused("The relayer is out of devnet SOL. Top it up at faucet.solana.com.", 503);
+  // The program takes the deposit from what the address holds, and only a
+  // shortfall from the payer. With no shortfall there is nothing to farm by
+  // opening accounts here and closing them.
+  const deposit = Number(await connection.getMinimumBalanceForRentExemption(ACCOUNT_SIZE));
+  if (Number(info?.lamports ?? 0) < deposit) {
+    throw new Refused(`Receive at least ${deposit / 1e9} SOL first. Solana keeps it as this wallet's deposit.`);
   }
-  return { signature: await send(account.initialize(key.publicKey)) };
+  limit(request, "activate", 10);
+  return { signature: await send(account.initialize((await relayer()).publicKey)) };
 }
 
 async function transfer(body: any, request: Request) {

@@ -46,6 +46,10 @@ export type WalletState = {
   nonce: Uint8Array | null;
   /** Lamports that can be sent: what is above the account's rent. */
   spendable: number;
+  /** Lamports Solana keeps as the account's deposit, from the owner's first SOL. */
+  deposit: number;
+  /** Not active yet, but holds its deposit, so it can be activated. */
+  funded: boolean;
 };
 
 export async function walletState(address: string): Promise<WalletState> {
@@ -54,7 +58,9 @@ export async function walletState(address: string): Promise<WalletState> {
   return {
     active,
     nonce: active ? deserializeVectorAccount(bytesOf(info!)).nonce : null,
-    spendable: info ? (active ? Math.max(0, info.lamports - rent) : info.lamports) : 0,
+    spendable: Math.max(0, (info?.lamports ?? 0) - rent),
+    deposit: rent,
+    funded: !active && (info?.lamports ?? 0) >= rent,
   };
 }
 
@@ -140,20 +146,25 @@ function readTransfer(address: string, id: string, time: number | null, tx: any)
 }
 
 /**
- * Whether our programs can still be replaced by their (ordinary, Ed25519)
- * upgrade key. Read from the chain, not from what this app claims.
+ * Who can replace our programs: nobody ("locked"), only the holder of a Falcon
+ * key ("falcon"), or an ordinary Ed25519 key ("ordinary"). Read from the chain,
+ * not from what this app claims.
  */
-export async function programsLocked(): Promise<boolean> {
+export type Control = "locked" | "falcon" | "ordinary";
+export async function programControl(): Promise<Control> {
   const { encodeAddress } = await import("./program-data");
-  const locked = await Promise.all(
-    [PROGRAM_ID, FALCON512].map(async (program) => {
+  const controls = await Promise.all(
+    [PROGRAM_ID, FALCON512].map(async (program): Promise<Control> => {
       const info = await accountInfo(program.toBase58());
-      if (!info) throw new Error("Program not found");
-      const data = await accountInfo(encodeAddress(bytesOf(info).slice(4, 36)));
-      if (!data) throw new Error("Program data not found");
+      const data = info && (await accountInfo(encodeAddress(bytesOf(info).slice(4, 36))));
+      if (!data) throw new Error("Program not found");
       // ProgramData: kind (u32), deployed slot (u64), then 1 and the authority, or 0.
-      return bytesOf(data)[12] === 0;
+      const bytes = bytesOf(data);
+      if (bytes[12] === 0) return "locked";
+      const authority = await accountInfo(encodeAddress(bytes.slice(13, 45)));
+      if (authority?.owner !== PROGRAM_ID.toBase58()) return "ordinary";
+      return deserializeVectorAccount(bytesOf(authority)).verifier.equals(FALCON512) ? "falcon" : "ordinary";
     })
   );
-  return locked.every(Boolean);
+  return (["ordinary", "falcon", "locked"] as const).find((control) => controls.includes(control))!;
 }

@@ -15,9 +15,9 @@ which is itself unaudited. We run our own devnet copy, changed only in its addre
 | Vector | `4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn` |
 | Falcon-512 verifier | `Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE` |
 
-Both can still be upgraded by an ordinary Ed25519 key,
-`7YK6p2FDr4TBueKxxa6HaknNv9FH8GGkzasJtYXaHZ7i`. Whoever holds it, or breaks it, can
-replace them. That must be locked before this could protect anything of value.
+Their upgrade authority is a Falcon-512 account (`scripts/guardian.ts`), so no ordinary
+key can replace them. Its key comes from the `DEVNET_PAYER` secret: whoever has that
+secret can still upgrade. See [SECURITY.md](SECURITY.md).
 
 ## Status
 
@@ -25,7 +25,9 @@ replace them. That must be locked before this could protect anything of value.
 - [x] The same on devnet
 - [x] Web wallet: keys, encrypted backup, send and receive SOL
 - [x] Relayer that pays the fees
-- [ ] Programs locked, so no ordinary key can replace them
+- [x] Upgrades need a Falcon-512 signature
+- [ ] Independent audit
+- [ ] Programs locked for good
 
 ## What runs where
 

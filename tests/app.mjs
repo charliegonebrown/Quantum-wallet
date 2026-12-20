@@ -61,20 +61,32 @@ try {
   await page.getByRole("button", { name: "Test my backup" }).click();
   await page.getByText("Your backup works").waitFor({ timeout: 60_000 });
   check(true, "the backup opens with its password");
-  await page.getByText(/Not locked\.|Locked forever\./).waitFor({ timeout: 60_000 });
+  await page.getByText(/An ordinary key can|with a Falcon-512 signature|Locked forever/).waitFor({ timeout: 60_000 });
+  console.log(`      programs: ${await page.getByText(/An ordinary key can|with a Falcon-512 signature|Locked forever/).innerText()}`);
   await shot("3-security");
 
-  let info = null;
-  for (let i = 0; i < 40 && !info; i++) { await sleep(2000); info = await connection.getAccountInfo(new PublicKey(address)); }
-  check(info?.owner.toBase58() === "4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn", "the relayer activated the wallet");
+  const csp = (await page.request.get(APP)).headers()["content-security-policy"];
+  check(/script-src 'self' 'nonce-[^']+' 'strict-dynamic';/.test(csp), "only this page's own scripts may run");
+  const ran = await page.evaluate(() => { const s = document.createElement("div"); s.innerHTML = "<img src=x onerror='window.hacked=1'>"; document.body.append(s); return new Promise((r) => setTimeout(() => r(window.hacked === 1), 1500)); });
+  check(!ran, "injected code doesn't run");
+  problems.length = 0; // The browser reports the injection it just blocked.
 
+  const publicKey = (await stored()).publicKey;
+  const early = await fetch(`${APP}/api/relay`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "activate", publicKey }) });
+  check(early.status === 400, `the relayer won't pay for an account  (${(await early.json()).error})`);
+
+  const deposit = Number(await connection.getMinimumBalanceForRentExemption(112 + 1024));
   const { blockhash } = await connection.getLatestBlockhash();
-  const deposit = new VersionedTransaction(new TransactionMessage({
+  const funding = new VersionedTransaction(new TransactionMessage({
     payerKey: payer.publicKey, recentBlockhash: blockhash,
-    instructions: [SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: new PublicKey(address), lamports: 20_000_000 })],
+    instructions: [SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: new PublicKey(address), lamports: 20_000_000 + deposit })],
   }).compileToV0Message());
-  await deposit.sign([payer]);
-  await connection.confirmTransaction(await connection.sendTransaction(deposit), "confirmed");
+  await funding.sign([payer]);
+  await connection.sendTransaction(funding);
+  const on = async () => connection.getAccountInfo(new PublicKey(address));
+  for (let i = 0; i < 40 && !(await on()); i++) await sleep(2000);
+  await sleep(3000);
+  const relayerBefore = Number(await connection.getBalance(payer.publicKey));
 
   await page.goto(`${APP}/receive`);
   await page.locator("svg[shape-rendering]").waitFor();
@@ -82,6 +94,12 @@ try {
   await page.goto(APP);
   await page.getByText("0.02 SOL").waitFor({ timeout: 90_000 });
   check(true, "a deposit shows up in the balance");
+  for (let i = 0; i < 40 && (await on())?.owner.toBase58() !== "4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn"; i++) await sleep(2000);
+  check((await on())?.owner.toBase58() === "4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn", "the wallet activates itself");
+  await sleep(3000);
+  const cost = relayerBefore - Number(await connection.getBalance(payer.publicKey));
+  check(cost > 0 && cost <= 20_000, `activation costs the relayer its network fee alone  (${cost} lamports, deposit ${deposit})`);
+  check(Number((await on()).lamports) === deposit + 20_000_000, "and the owner keeps every lamport");
   await page.getByText("Received").first().waitFor({ timeout: 90_000 });
   await shot("5-home");
 

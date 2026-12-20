@@ -25,7 +25,7 @@ function Home({ wallet }: { wallet: Stored }) {
         <Btn href="/activity" kind="ghost"><Icon n="clock" s={18} />History</Btn>
       </div>
       {state.error && <div className="mt-6"><Notice>{state.error}</Notice></div>}
-      {state.value && !state.value.active && <div className="mt-6"><Activate wallet={wallet} done={state.refresh} /></div>}
+      {state.value && !state.value.active && <div className="mt-6"><Activate wallet={wallet} state={state.value} done={state.refresh} /></div>}
       <Link href="/create" className="mt-8 flex items-center gap-3 border-y border-line py-4">
         <span className={wallet.backedUp ? "text-ice" : "text-warn"}><Icon n="key" /></span>
         <span className="flex-1"><span className="block text-[15px]">Falcon-512 key</span><span className={`block text-sm ${wallet.backedUp ? "text-mute" : "text-warn"}`}>{wallet.backedUp ? "Backup tested" : "Backup not tested yet"}</span></span>

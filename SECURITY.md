@@ -1,0 +1,61 @@
+# Security
+
+Experimental. Devnet only. **No independent audit has been done.** The two reviews so
+far were made by Claude, the AI that also wrote most of this code.
+
+Report a problem privately: this repository → Security → Report a vulnerability.
+
+## What an attacker must not be able to do
+
+1. Move SOL out of a wallet without a signature of its Falcon-512 key.
+2. Change the receiver, amount or expiry of a signed transfer, or land it twice.
+3. Get the key from the encrypted backup without the password.
+4. Replace the on-chain programs without a Falcon-512 signature.
+5. Take more from the relayer than network fees.
+
+## What is trusted
+
+- **Vector and its Falcon verifier** (Blueshift), at the commits in `.github/workflows/devnet.yml`.
+  Release candidates, with an audit under way. We change their addresses only.
+- **`@noble/post-quantum`** for keys and signing. Its authors audited it themselves; nobody
+  independent has. It has no protection against side-channel attacks.
+- **Whoever serves the website** (the GitHub and Vercel accounts). A changed page could
+  take a password when it is typed. No web wallet can rule this out.
+- **The `DEVNET_PAYER` secret**, from which the upgrade guardian's key is derived.
+- **The person's device and browser.**
+
+## Not quantum-safe, and not ours to fix
+
+Solana's validators and the relayer's fee key use Ed25519. Breaking the fee key loses
+the relayer's small balance, not a wallet's. Falcon-512 is not yet a NIST standard, and
+the final FN-DSA may be incompatible: accounts can migrate to a new key.
+
+## For an auditor, in order of what matters
+
+| Files | What to check |
+|---|---|
+| `lib/vault.ts` | Key creation, PBKDF2 and AES-GCM use, backup parsing |
+| `lib/wallet.ts`, `lib/account.ts` | What is reviewed is what is signed; lost answers |
+| `app/api/relay/route.ts` | What the fee key can be made to sign or spend |
+| `scripts/guardian.ts`, `scripts/devnet-keys.mjs` | Upgrade authority and key derivation |
+| `scripts/build-programs.sh`, `.github/workflows/` | Build integrity, where secrets go |
+| `proxy.ts`, `next.config.mjs` | Script injection and headers |
+| `lib/vector/` | Unchanged from upstream but for addresses and imports |
+
+About 1,400 lines besides `lib/vector`. Tests: `tests/falcon-vault.ts`, `tests/attacks.ts`
+(14 attacks on the programs) and `tests/app.mjs` (the app in a browser), all on live devnet.
+
+## Found and fixed
+
+- Tests ran third-party code where the upgrade key could be read. They have their own key now.
+- A lost connection after signing looked like a failure, inviting a second payment.
+- Opening and closing wallets could farm their deposits from the relayer. Owners' SOL pays them now.
+- An ordinary key could replace the programs. Only the Falcon guardian can now.
+- The lock workflow didn't compare the live programs with their source.
+- Smaller: weak passwords, ambiguous amounts, sends to non-wallet accounts, two tabs
+  creating a wallet at once, unpinned GitHub Actions, inline scripts allowed by the CSP.
+
+## Before any real money
+
+An independent audit of this code; Vector's finished audit and its final release deployed;
+the signing code shipped as a signed app or extension rather than a web page.

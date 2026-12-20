@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import { AddressBlock, Btn, Field, Fingerprint, Header, Icon } from "@/components/ui";
-import { programsLocked } from "@/lib/chain";
+import { programControl, type Control } from "@/lib/chain";
 import { backupText, createVault, parseBackup, store, unlock, weakness, type Stored } from "@/lib/vault";
-import { activate, useStored } from "@/lib/wallet";
+import { useStored } from "@/lib/wallet";
 
 const message = (e: unknown) => (e as Error).message;
 /** Lets the page draw "Creating…" before the key work, which takes the whole thread. */
@@ -27,7 +27,7 @@ function Create({ other }: { other: () => void }) {
   const err = pw && weakness(pw) ? weakness(pw) : pw2 && pw !== pw2 ? "Passwords don't match." : "";
   const go = async () => {
     setBusy(true); setFail(""); await paint();
-    try { const wallet = { ...(await createVault(pw)), backedUp: false }; store(wallet); activate(wallet).catch(() => {}); } catch (e) { setFail(message(e)); setBusy(false); }
+    try { store({ ...(await createVault(pw)), backedUp: false }); } catch (e) { setFail(message(e)); setBusy(false); }
   };
   return (<>
     <h2 className="font-display text-3xl font-semibold leading-tight">Lock your key with a password</h2>
@@ -72,8 +72,8 @@ function Restore({ other }: { other: () => void }) {
 
 function Manage({ wallet }: { wallet: Stored }) {
   const [saved, setSaved] = useState(false); const [fail, setFail] = useState(""); const [removing, setRemoving] = useState(false);
-  const [locked, setLocked] = useState<boolean | null | undefined>(undefined);
-  useEffect(() => { programsLocked().then(setLocked, () => setLocked(null)); }, []);
+  const [control, setControl] = useState<Control | null | undefined>(undefined);
+  useEffect(() => { programControl().then(setControl, () => setControl(null)); }, []);
   const download = () => {
     const url = URL.createObjectURL(new Blob([backupText(wallet)], { type: "application/json" }));
     const a = document.createElement("a"); a.href = url; a.download = `quantum-wallet-${wallet.address.slice(0, 6)}.json`; a.click();
@@ -95,7 +95,7 @@ function Manage({ wallet }: { wallet: Stored }) {
     <ul className="divide-y divide-line">
       {row(true, "Spending your SOL", "Needs your Falcon-512 signature, checked on chain.")}
       {row(true, "Key on this device", "Encrypted with AES-256. Only as strong as your password.")}
-      {row(locked ?? null, "The programs holding your SOL", locked === undefined ? "Checking on chain…" : locked === null ? "Couldn't check right now." : locked ? "Locked forever. Nobody can change their rules." : "Not locked. An ordinary key can still replace them, so this wallet isn't fully quantum-safe yet.")}
+      {row(control === "locked" || control === "falcon", "The programs holding your SOL", control === undefined ? "Checking on chain…" : control === null ? "Couldn't check right now." : control === "locked" ? "Locked forever. Nobody can change their rules." : control === "falcon" ? "Only this app's maintainer can update them, with a Falcon-512 signature. No ordinary key can." : "An ordinary key can still replace them, so this wallet isn't fully quantum-safe yet.")}
       {row(false, "Solana itself", "Its validators still use ordinary signatures. No wallet can fix that.")}
     </ul>
 

@@ -37,7 +37,7 @@ function Send({ wallet }: { wallet: Stored }) {
       <Header title={q ? "Review and sign" : "Send"} back />
       <div className="px-5">
         {!q ? (<>
-          {state.value && !state.value.active && <div className="mb-6"><Activate wallet={wallet} done={state.refresh} /></div>}
+          {state.value && !state.value.active && <div className="mb-6"><Activate wallet={wallet} state={state.value} done={state.refresh} /></div>}
           <label className="block text-sm text-mute">Amount
             <div className="mt-1 flex items-baseline gap-2 border-b border-line pb-3 focus-within:border-ice">
               <input value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="0" className="w-full bg-transparent font-display text-6xl font-semibold text-bone outline-none" />

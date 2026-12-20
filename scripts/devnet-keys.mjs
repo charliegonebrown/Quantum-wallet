@@ -69,10 +69,23 @@ const keys = {
 };
 if (!keys.payer.equals(secret)) throw new Error("DEVNET_PAYER is damaged: its two halves do not match.");
 
-const [folder, ...wanted] = process.argv.slice(2);
+const [folder, ...names] = process.argv.slice(2);
+const guardian = names.includes("guardian");
+const wanted = names.filter((name) => name !== "guardian");
 const unknown = wanted.find((name) => !(name in keys));
-if (unknown || (folder && wanted.length === 0)) throw new Error(`Which keys? Not: ${unknown ?? "none"}`);
+if (unknown || (folder && names.length === 0)) throw new Error(`Which keys? Not: ${unknown ?? "none"}`);
 for (const [name, bytes] of Object.entries(keys)) {
   console.log(`${name}=${base58Encode(bytes.subarray(32))}`);
   if (wanted.includes(name)) writeFileSync(join(folder, `${name}.json`), JSON.stringify([...bytes]), { mode: 0o600 });
+}
+if (guardian) writeFileSync(join(folder, "guardian.json"), JSON.stringify([...guardianSeed()]), { mode: 0o600 });
+
+/**
+ * The seed of the Falcon key that controls upgrades (scripts/guardian.ts).
+ * A quantum computer that breaks DEVNET_PAYER's public key finds its signing
+ * scalar, which is a hash of the seed and not the seed itself. So it doesn't
+ * lead here: only the GitHub secret does.
+ */
+function guardianSeed() {
+  return createHmac("sha512", seed).update("quantum-wallet/devnet/falcon-guardian/v1").digest().subarray(0, 48);
 }

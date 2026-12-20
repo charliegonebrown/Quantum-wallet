@@ -1,8 +1,10 @@
 "use client";
-import { useState } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import type { WalletState } from "@/lib/chain";
 import { Btn, NetworkTag, Notice } from "@/components/ui";
 import type { Stored } from "@/lib/vault";
-import { activate, useStored } from "@/lib/wallet";
+import { activate, sol, useStored } from "@/lib/wallet";
 
 /** Shows `children` once there is a wallet on this device, and a way to make one until then. */
 export function Gate({ children }: { children: (wallet: Stored) => React.ReactNode }) {
@@ -20,8 +22,11 @@ export function Gate({ children }: { children: (wallet: Stored) => React.ReactNo
   );
 }
 
-export function Activate({ wallet, done }: { wallet: Stored; done: () => void }) {
-  const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+/** Until the account exists on chain. It activates itself once its deposit is there. */
+export function Activate({ wallet, state, done }: { wallet: Stored; state: WalletState; done: () => void }) {
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const started = useRef(false);
   const go = async () => { setBusy(true); setErr(""); try { await activate(wallet); done(); } catch (e) { setErr((e as Error).message); } setBusy(false); };
-  return <Notice action={<button onClick={go} disabled={busy} className="shrink-0 rounded-[10px] border border-warn/50 px-3 py-2 disabled:opacity-40">{busy ? "Activating…" : "Activate"}</button>}>{err || "Activate this wallet on Solana so it can send. It's free."}</Notice>;
+  useEffect(() => { if (state.funded && !started.current) { started.current = true; void go(); } });
+  if (!state.funded) return <Notice action={<Link href="/receive" className="shrink-0 rounded-[10px] border border-warn/50 px-3 py-2">Receive</Link>}>Receive SOL to activate this wallet. Solana keeps {sol(state.deposit)} SOL of it as a deposit.</Notice>;
+  return <Notice action={!busy && <button onClick={go} className="shrink-0 rounded-[10px] border border-warn/50 px-3 py-2">Activate</button>}>{busy ? "Activating your wallet…" : err || "Activate this wallet so it can send."}</Notice>;
 }

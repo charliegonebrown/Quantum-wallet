@@ -63,8 +63,8 @@ jobs:
         run: |
           solana-test-validator --reset \
             --clone-feature-set --url "$DEVNET_RPC" \
-            --bpf-program "$VECTOR_ID" programs-out/vector.so \
-            --bpf-program "$FALCON_ID" programs-out/falcon.so \
+            --upgradeable-program "$VECTOR_ID" programs-out/vector.so EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
+            --upgradeable-program "$FALCON_ID" programs-out/falcon.so EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
             --account SysvarRent111111111111111111111111111111111 vendor/vector/fixtures/rent.json \
             --mint EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
             > validator.log 2>&1 &
@@ -81,6 +81,7 @@ jobs:
           (cd vendor/vector && bun install --frozen-lockfile)
           ln -s vendor/vector/node_modules node_modules
           bun tests/falcon-vault.ts
+          bun scripts/guardian.ts test
           bun tests/attacks.ts
       - if: failure()
         run: tail -n 100 validator.log || true
@@ -100,6 +101,11 @@ jobs:
         with:
           name: programs
           path: programs-out
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.2.23
+      # Pinned by the lockfile, and none of them may run code of its own here.
+      - run: npm ci --ignore-scripts
       - name: Install Solana
         run: |
           sh -c "$(curl -sSfL https://release.anza.xyz/v$SOLANA_VERSION/install)"
@@ -109,9 +115,10 @@ jobs:
           set -euo pipefail
           keys="$RUNNER_TEMP/keys"
           mkdir -m 700 "$keys"
-          node scripts/devnet-keys.mjs "$keys" payer vector falcon vector-buffer falcon-buffer
+          node scripts/devnet-keys.mjs "$keys" payer guardian vector falcon vector-buffer falcon-buffer
           trap 'rm -rf "$keys"' EXIT
           solana config set --url "$DEVNET_RPC" --keypair "$keys/payer.json" > /dev/null
+          export PAYER_FILE="$keys/payer.json" GUARDIAN_FILE="$keys/guardian.json" RPC_URL="$DEVNET_RPC"
           echo "Balance before: $(solana balance)"
           for name in vector falcon; do
             so="programs-out/$name.so"
@@ -121,6 +128,8 @@ jobs:
               echo "$name is already live at $id"
               continue
             fi
+            # An upgrade: the guardian lends its power until the end of this step.
+            if solana program show "$id" > /dev/null 2>&1; then bun scripts/guardian.ts release; fi
             # Public devnet drops uploads: each try goes on from the same
             # buffer, sent to the validators first and through the RPC after.
             deployed=false
@@ -136,6 +145,8 @@ jobs:
             $deployed || { echo "$name did not deploy"; exit 1; }
             solana program show "$id"
           done
+          # From here on only a Falcon signature can replace the programs.
+          bun scripts/guardian.ts take
           # Take back the SOL of uploads that never finished.
           solana program close --buffers || true
           test=$(node scripts/devnet-keys.mjs | sed -n 's/^test=//p')
