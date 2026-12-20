@@ -17,9 +17,12 @@ const message = (e: unknown) => (e as Error).message;
 export default function Page() {
   const wallet = useStored(); const router = useRouter();
   const [mode, setMode] = useState<"create" | "restore" | "setup" | null>(null);
-  useEffect(() => { const q = new URLSearchParams(location.search); setMode(q.has("setup") ? "setup" : q.has("restore") ? "restore" : q.has("add") || !readFirst() ? "create" : null); }, []);
-  const readFirst = () => !!localStorage.getItem("quantum-wallet/v1");
-  useEffect(() => { if (mode === null && wallet) router.replace("/settings"); }, [mode, wallet, router]);
+  useEffect(() => {
+    const q = new URLSearchParams(location.search), has = !!localStorage.getItem("quantum-wallet/v1");
+    const next = q.has("setup") && has ? "setup" : q.has("restore") ? "restore" : q.has("add") || !has ? "create" : null;
+    // A wallet is here and nothing is being added: its settings are elsewhere.
+    if (next === null) router.replace("/settings"); else setMode(next);
+  }, [router]);
   /** A new or restored wallet, beside any there are. Then the rest of setting up. */
   const save = (w: Stored) => { addWallet(w); history.replaceState(null, "", "/create?setup"); setMode("setup"); };
   const steps = wallet && mode === "setup" ? (wallet.backedUp ? 3 : 2) : 1;
