@@ -459,6 +459,10 @@ try {
   // Quiet protections: nothing shows on a normal day, one line when something is wrong.
   const health = await (await fetch(`${APP}/api/health?address=${address}`)).json();
   console.log(`      data providers answering: ${health.providers}`);
+  for (const url of ["https://api.devnet.solana.com", "https://solana-devnet.api.onfinality.io/public", "https://solana-devnet-rpc.publicnode.com", "https://devnet.sonic.game", "https://rpc.ankr.com/solana_devnet"]) {
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSlot", params: [{ commitment: "finalized" }] }) }).then(async (r) => `${r.status} ${(await r.text()).slice(0, 120)}`, (e) => `error ${e.message}`);
+    console.log(`      ${url}: ${r}`);
+  }
   check(health.providers >= 1 && !health.stopped && !health.disagree, "Solana is running and its data providers agree about the wallet");
   await page.goto(APP);
   await page.getByText("Manage tokens").waitFor({ timeout: 90_000 });
@@ -473,6 +477,7 @@ try {
   check(badStatus === 400 && /fee payer changed/.test(badError), `a request for a fee payer that isn't ours is refused  (${badError})`);
   if (process.env.BACKUP_URL) {
     const backup = (await (await fetch(`${process.env.BACKUP_URL}/api/relay`)).json()).payer;
+    console.log(`      backup copy pays with ${backup}; test key has ${await connection.getBalance(relayer)} lamports`);
     check(backup === relayer.toBase58(), "with its first fee key empty, the relayer pays with the backup");
   }
 
