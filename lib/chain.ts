@@ -2,6 +2,8 @@
 import { ACCOUNT_SIZE, FALCON512, PROGRAM_ID, VALID_SLOTS } from "./account";
 import { deserializeVectorAccount } from "./vector/index";
 import { PublicKey } from "@solana/web3.js";
+import { sha256 } from "@noble/hashes/sha256";
+import { concatBytes } from "@noble/hashes/utils";
 import { GUARD, VAULT_SIZE, readVault, type GuardVault } from "./guard";
 import { KNOWN, TOKEN_ACCOUNT_SIZE, TOKEN_PROGRAM, tokenAccount } from "./token";
 import type { Tx } from "./wallet";
@@ -101,6 +103,75 @@ export async function holdings(address: string): Promise<Holding[]> {
       closable: amount === 0n && info.state === "initialized" && (!info.closeAuthority || info.closeAuthority === address),
     };
   });
+}
+
+// ── Staking ──────────────────────────────────────────────────────────
+
+export type Validator = { vote: string; stake: number; commission: number };
+/** The busiest validators, which are likely to stay up. */
+export async function validators(): Promise<Validator[]> {
+  const { current } = await rpc<{ current: { votePubkey: string; activatedStake: number; commission: number }[] }>("getVoteAccounts", [confirmed]);
+  return current.sort((a, b) => b.activatedStake - a.activatedStake).slice(0, 8).map((v) => ({ vote: v.votePubkey, stake: v.activatedStake, commission: v.commission }));
+}
+export const minimumStake = async () => (await rpc<{ value: number }>("getStakeMinimumDelegation", [confirmed])).value;
+
+export type StakeStatus = "activating" | "active" | "unstaking" | "withdrawable";
+export type StakeAccount = { address: string; lamports: number; vote: string | null; status: StakeStatus };
+const NEVER = "18446744073709551615";
+/** Stake accounts that `owner` may withdraw from. */
+export async function stakes(owner: string): Promise<StakeAccount[]> {
+  const [list, { epoch }] = await Promise.all([
+    rpc<{ pubkey: string; account: any }[]>("getProgramAccounts", ["Stake11111111111111111111111111111111111111", { ...confirmed, encoding: "jsonParsed", filters: [{ dataSize: 200 }, { memcmp: { offset: 44, bytes: owner } }] }]),
+    rpc<{ epoch: number }>("getEpochInfo", [confirmed]),
+  ]);
+  return list.map(({ pubkey, account }) => {
+    const d = account.data.parsed.info.stake?.delegation;
+    let status: StakeStatus = "withdrawable";
+    if (d) {
+      const on = Number(d.activationEpoch), off = d.deactivationEpoch === NEVER ? Infinity : Number(d.deactivationEpoch);
+      // Unstaked in the epoch it started: it never earned, and is free at once.
+      status = off === on || off < epoch ? "withdrawable" : off !== Infinity ? "unstaking" : on >= epoch ? "activating" : "active";
+    }
+    return { address: pubkey, lamports: account.lamports, vote: d?.voter ?? null, status };
+  });
+}
+
+// ── NFTs ─────────────────────────────────────────────────────────────
+
+export type Nft = { mint: string; name: string; image: string | null; frozen: boolean };
+const METADATA = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
+function metadataAddress(mint: string) {
+  const seeds = [new TextEncoder().encode("metadata"), METADATA.toBytes(), new PublicKey(mint).toBytes()];
+  for (let bump = 255; bump >= 0; bump--) {
+    const hash = sha256(concatBytes(...seeds, Uint8Array.of(bump), METADATA.toBytes(), new TextEncoder().encode("ProgramDerivedAddress")));
+    if (!PublicKey.isOnCurve(hash)) return new PublicKey(hash).toBase58();
+  }
+  throw new Error("No metadata address");
+}
+/** Name and link from a Metaplex metadata account: key, update authority, mint, then three strings. */
+function readMetadata(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); let at = 65;
+  const text = (most: number) => {
+    const length = view.getUint32(at, true); if (length > most) throw new Error("Bad metadata");
+    const value = new TextDecoder().decode(bytes.subarray(at + 4, at + 4 + length)).replace(/\0+$/, "").trim(); at += 4 + length; return value;
+  };
+  return { name: text(64), symbol: text(16), uri: text(256) };
+}
+/** Tokens that are one of a kind, with their names. Images come through our own server. */
+export async function nfts(owner: string): Promise<Nft[]> {
+  const { value } = await rpc<{ value: any[] }>("getTokenAccountsByOwner", [owner, { programId: TOKEN_PROGRAM.toBase58() }, { ...confirmed, encoding: "jsonParsed" }]);
+  const held = value.map(({ account }) => account.data.parsed.info).filter((i) => i.tokenAmount.decimals === 0 && i.tokenAmount.amount === "1");
+  return Promise.all(held.map(async (info): Promise<Nft> => {
+    const base = { mint: info.mint, name: `${info.mint.slice(0, 4)}…${info.mint.slice(-4)}`, image: null, frozen: info.state === "frozen" };
+    try {
+      const data = await accountInfo(metadataAddress(info.mint));
+      if (!data || data.owner !== METADATA.toBase58()) return base;
+      const { name, uri } = readMetadata(bytesOf(data));
+      return { ...base, name: name || base.name, image: uri.startsWith("https://") ? `/api/nft?uri=${encodeURIComponent(uri)}` : null };
+    } catch {
+      return base;
+    }
+  }));
 }
 
 export const tokenAccountCost = async (owner: string, mint: string) =>

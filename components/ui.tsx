@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { NETWORK, explorer, short, type Tx } from "@/lib/wallet";
+import { explorer, short, type Tx } from "@/lib/wallet";
 
 const P: Record<string, string> = {
   send: "M7 17L17 7M9 7h8v8", receive: "M17 7L7 17M15 17H7V9", back: "M15 5l-7 7 7 7", check: "M5 12.5l4.5 4.5L19 7",
@@ -28,15 +28,11 @@ export function AddressBlock({ address }: { address: string }) {
   return <div className="grid grid-cols-4 gap-x-3 gap-y-1 font-mono text-[15px]">{(address.match(/.{1,4}/g) ?? []).map((c, i) => <span key={i}>{c}</span>)}</div>;
 }
 export const chunks = (a: string) => a.match(/.{1,4}/g)!.join(" ");
-export function NetworkTag() {
-  return <span className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-panel px-3 py-1.5 text-xs text-mute"><span className="h-1.5 w-1.5 rounded-full bg-warn" />{NETWORK} · unaudited</span>;
-}
 export function Header({ title, back }: { title: string; back?: boolean }) {
   return (
     <header className="flex items-center gap-2 px-5 pb-6 pt-5">
       {back && <Link href="/" aria-label="Back" className="-ml-1 mr-1 grid h-10 w-10 place-items-center rounded-full bg-panel text-bone"><Icon n="back" /></Link>}
       <h1 className="font-display text-xl font-semibold">{title}</h1>
-      <div className="ml-auto"><NetworkTag /></div>
     </header>
   );
 }

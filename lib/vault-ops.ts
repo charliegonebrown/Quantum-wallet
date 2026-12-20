@@ -6,6 +6,7 @@
 import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { falconAccount, isAddress } from "./account";
 import { GUARD, guard } from "./guard";
+import { createWithSeed, deactivate, delegate, initialize, stakeAddress, withdrawStake } from "./stake";
 import { closeTokenAccount } from "./token";
 import { createWithdrawInstruction, prepare } from "./vector/index";
 
@@ -21,6 +22,10 @@ export type VaultOp =
   | { type: "freeze"; vault: string; frozen: boolean }
   /** Empty token accounts of the wallet, closed: their rent comes back to it. */
   | { type: "closeAccounts"; accounts: string[] }
+  /** Stake `lamports` with a validator. `rent` is the stake account's, on top. */
+  | { type: "stake"; seed: string; vote: string; lamports: string; rent: string }
+  | { type: "unstake"; stake: string }
+  | { type: "withdrawStake"; stake: string; lamports: string }
   /** Signed by the recovery key, then by the new owner. */
   | { type: "recover"; vault: string };
 
@@ -44,6 +49,13 @@ export function readOp(value: any): VaultOp {
       return { type: "freeze", vault: address(value.vault), frozen: value.frozen };
     case "recover":
       return { type: "recover", vault: address(value.vault) };
+    case "stake":
+      if (typeof value.seed !== "string" || !/^[a-z0-9-]{1,32}$/.test(value.seed)) break;
+      return { type: "stake", seed: value.seed, vote: address(value.vote), lamports: amount(value.lamports), rent: amount(value.rent) };
+    case "unstake":
+      return { type: "unstake", stake: address(value.stake) };
+    case "withdrawStake":
+      return { type: "withdrawStake", stake: address(value.stake), lamports: amount(value.lamports) };
     case "closeAccounts":
       if (!Array.isArray(value.accounts) || value.accounts.length < 1 || value.accounts.length > 8) break;
       if (new Set(value.accounts).size !== value.accounts.length) break;
@@ -74,6 +86,20 @@ function instructionsOf(op: VaultOp, accounts: ReturnType<typeof falconAccount>[
       return [program.cancel(me, key(op.vault), BigInt(op.id))];
     case "freeze":
       return [program.freeze(me, key(op.vault), op.frozen)];
+    case "stake": {
+      // The system address pays, and is the seed's base: the account itself can't.
+      const total = BigInt(op.lamports) + BigInt(op.rent), stake = stakeAddress(systemAddress, op.seed);
+      return [
+        createWithdrawInstruction(me, systemAddress, total),
+        createWithSeed(systemAddress, op.seed, total),
+        initialize(stake, me),
+        delegate(stake, key(op.vote), me),
+      ];
+    }
+    case "unstake":
+      return [deactivate(key(op.stake), me)];
+    case "withdrawStake":
+      return [withdrawStake(key(op.stake), me, me, BigInt(op.lamports))];
     case "closeAccounts":
       return op.accounts.map((account) => closeTokenAccount(key(account), me, me));
     case "recover":
