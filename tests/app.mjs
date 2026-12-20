@@ -1,0 +1,132 @@
+/**
+ * The whole app in a phone-sized browser, against live devnet: create, back up,
+ * test the backup, receive, send, restore. Then attacks on the relayer.
+ *
+ * Needs the app on APP_URL, and TEST_PAYER: a devnet key that funds the wallet.
+ */
+import { chromium } from "playwright";
+import { mkdirSync, readFileSync } from "node:fs";
+import { Connection, Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+
+const APP = process.env.APP_URL ?? "http://localhost:3000";
+const PASSWORD = "correct-horse-devnet-9";
+const connection = new Connection("https://api.devnet.solana.com", "confirmed");
+const payer = await Keypair.fromSeed(Uint8Array.from(JSON.parse(readFileSync(process.env.PAYER_FILE, "utf8"))).slice(0, 32));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const check = (ok, what) => { if (!ok) throw new Error(`FAILED: ${what}`); console.log(`ok    ${what}`); };
+mkdirSync("shots", { recursive: true });
+
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, acceptDownloads: true });
+const page = await context.newPage();
+const problems = [];
+page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
+page.on("console", (m) => { if (m.type() === "error" && !/429|Failed to load resource/.test(m.text())) problems.push(m.text()); });
+const shot = (name) => page.screenshot({ path: `shots/${name}.png`, fullPage: true });
+let sendBody;
+page.on("request", (r) => { if (r.url().endsWith("/api/relay") && r.method() === "POST" && r.postData()?.includes('"send"')) sendBody = JSON.parse(r.postData()); });
+
+try {
+  await page.goto(APP);
+  await page.getByText("A Solana wallet held by a post-quantum key").waitFor();
+  await shot("1-welcome");
+
+  await page.getByRole("link", { name: "Create wallet" }).click();
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Confirm password").fill(PASSWORD);
+  await shot("2-create");
+  await page.getByRole("button", { name: "Create wallet" }).click();
+  await page.getByText("Save your backup file").waitFor({ timeout: 60_000 });
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem("quantum-wallet/v1")));
+  const address = (await stored()).address;
+  console.log(`      wallet ${address}`);
+
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download backup file" }).click()]);
+  const backup = "shots/backup.json";
+  await download.saveAs(backup);
+  check(!readFileSync(backup, "utf8").includes(PASSWORD), "the backup file doesn't hold the password");
+  await page.locator('input[type="file"]').setInputFiles(backup);
+  await page.getByLabel("Password", { exact: true }).fill("not-the-password-1");
+  await page.getByRole("button", { name: "Test my backup" }).click();
+  await page.getByText("Wrong password").waitFor({ timeout: 60_000 });
+  check(true, "a wrong password doesn't open the backup");
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Test my backup" }).click();
+  await page.getByText("Your backup works").waitFor({ timeout: 60_000 });
+  check(true, "the backup opens with its password");
+  await page.getByText(/Not locked\.|Locked forever\./).waitFor({ timeout: 60_000 });
+  await shot("3-security");
+
+  let info = null;
+  for (let i = 0; i < 40 && !info; i++) { await sleep(2000); info = await connection.getAccountInfo(new PublicKey(address)); }
+  check(info?.owner.toBase58() === "4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn", "the relayer activated the wallet");
+
+  const { blockhash } = await connection.getLatestBlockhash();
+  const deposit = new VersionedTransaction(new TransactionMessage({
+    payerKey: payer.publicKey, recentBlockhash: blockhash,
+    instructions: [SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: new PublicKey(address), lamports: 20_000_000 })],
+  }).compileToV0Message());
+  await deposit.sign([payer]);
+  await connection.confirmTransaction(await connection.sendTransaction(deposit), "confirmed");
+
+  await page.goto(`${APP}/receive`);
+  await page.locator("svg[shape-rendering]").waitFor();
+  await shot("4-receive");
+  await page.goto(APP);
+  await page.getByText("0.02 SOL").waitFor({ timeout: 90_000 });
+  check(true, "a deposit shows up in the balance");
+  await page.getByText("Received").first().waitFor({ timeout: 90_000 });
+  await shot("5-home");
+
+  const friend = (await Keypair.generate()).publicKey;
+  await page.goto(`${APP}/send`);
+  await page.getByText("Available 0.02 SOL").waitFor({ timeout: 90_000 });
+  await page.getByPlaceholder("0", { exact: true }).fill("0.005");
+  await page.getByLabel("Recipient").fill(friend.toBase58());
+  await page.getByRole("button", { name: "Review" }).click();
+  await page.getByText("You send").waitFor({ timeout: 60_000 });
+  await page.getByLabel("Wallet password").fill("not-the-password-1");
+  await page.getByRole("button", { name: "Sign and send" }).click();
+  await page.getByText("Wrong password").waitFor({ timeout: 60_000 });
+  check(!sendBody, "a wrong password signs nothing");
+  await page.getByLabel("Wallet password").fill(PASSWORD);
+  await shot("6-review");
+  await page.getByRole("button", { name: "Sign and send" }).click();
+  await page.getByText("0.005 SOL sent").waitFor({ timeout: 120_000 });
+  await shot("7-sent");
+  check(Number(await connection.getBalance(friend)) === 5_000_000, "the Falcon-signed transfer arrives in full");
+
+  const post = async (body) => { const r = await fetch(`${APP}/api/relay`, { method: "POST", body: JSON.stringify(body) }); return [r.status, (await r.json()).error]; };
+  const thief = (await Keypair.generate()).publicKey.toBase58();
+  for (const [what, change] of [["another receiver", { to: thief }], ["another amount", { lamports: "9000000" }], ["another expiry", { validUntil: String(BigInt(sendBody.validUntil) + 1n) }]]) {
+    const [status, error] = await post({ ...sendBody, ...change });
+    check(status === 400 && /signature doesn't match|expired/.test(error), `the relayer refuses ${what}  (${error})`);
+  }
+  const [again, why] = await post(sendBody);
+  check(again === 400, `the relayer can't send it twice  (${why})`);
+  check((await post({ action: "anything" }))[0] === 400, "the relayer refuses unknown requests");
+  check(Number(await connection.getBalance(friend)) === 5_000_000, "and the friend was paid once");
+
+  await page.goto(`${APP}/activity`);
+  await page.getByText("Sent", { exact: false }).first().waitFor({ timeout: 90_000 });
+  await shot("8-activity");
+
+  await page.goto(`${APP}/create`);
+  await page.getByRole("button", { name: "Remove wallet from this device" }).click();
+  await page.getByRole("button", { name: "Remove from this device" }).click();
+  await page.getByRole("button", { name: "I have a backup file" }).click();
+  await page.locator('input[type="file"]').setInputFiles(backup);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Restore wallet" }).click();
+  await page.getByText("Your backup works").waitFor({ timeout: 60_000 });
+  check((await stored()).address === address, "the wallet comes back from its backup");
+  check(problems.length === 0, `no errors in the page${problems.length ? `: ${problems.join(" | ")}` : ""}`);
+  console.log("\nThe app works on devnet.");
+} catch (error) {
+  await shot("failed").catch(() => {});
+  console.log(problems.join("\n"));
+  throw error;
+} finally {
+  await browser.close();
+}
+process.exit(0);

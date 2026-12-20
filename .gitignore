@@ -12,3 +12,6 @@ test-ledger/
 *keypair*.json
 *.key
 programs-out/
+shots/
+server.log
+*.tsbuildinfo

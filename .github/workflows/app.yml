@@ -1,0 +1,48 @@
+name: App
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: app
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-lock
+          path: package-lock.json
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm audit --omit=dev || true
+      - name: Test the app in a browser, on devnet
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/keys"
+          node scripts/devnet-keys.mjs "$RUNNER_TEMP/keys" > /dev/null
+          export PAYER_FILE="$RUNNER_TEMP/keys/payer.json"
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
+          RELAYER_KEY="$(cat "$PAYER_FILE")" npx next start -p 3000 > server.log 2>&1 &
+          for _ in $(seq 30); do curl -sf localhost:3000 > /dev/null && break; sleep 1; done
+          unset DEVNET_PAYER
+          node tests/app.mjs
+        env:
+          DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}
+      - if: always()
+        run: tail -n 40 server.log || true; rm -rf "$RUNNER_TEMP/keys"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots/*.png

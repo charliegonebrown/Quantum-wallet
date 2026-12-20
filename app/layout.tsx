@@ -1,0 +1,15 @@
+import "@fontsource-variable/bricolage-grotesque";
+import "@fontsource-variable/dm-sans";
+import "./globals.css";
+import type { Metadata, Viewport } from "next";
+import { Nav } from "@/components/ui";
+export const metadata: Metadata = { title: "Quantum Wallet", description: "A Solana wallet secured by a post-quantum key. Devnet, unaudited." };
+export const viewport: Viewport = { themeColor: "#0e1012" };
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en"><body>
+      <div className="mx-auto min-h-screen max-w-[430px] pb-28">{children}</div>
+      <Nav />
+    </body></html>
+  );
+}

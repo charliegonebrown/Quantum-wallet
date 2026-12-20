@@ -1,0 +1,129 @@
+"use client";
+/** What the screens use: the stored wallet, its live state, and sending. */
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
+import { isAddress, prepareTransfer } from "./account";
+import { expirySlot, history, minimumTo, waitFor, walletState, type WalletState } from "./chain";
+import { fromBase64, toBase64 } from "./encoding";
+import { readStored, subscribe, unlock, type Stored } from "./vault";
+
+export const NETWORK = "Devnet";
+export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+export const sol = (lamports: number) => (lamports / 1e9).toLocaleString("en-US", { maximumFractionDigits: 9 });
+export type Tx = {
+  id: string;
+  kind: "sent" | "received";
+  peer: string;
+  amount: number;
+  token: string;
+  time: number | null;
+  status: "confirmed" | "pending";
+};
+export const explorer = (kind: "tx" | "address", id: string) =>
+  `https://explorer.solana.com/${kind}/${id}?cluster=devnet`;
+
+/** `undefined` until the page has read this device's storage. */
+export const useStored = (): Stored | null | undefined =>
+  useSyncExternalStore<Stored | null | undefined>(subscribe, readStored, () => undefined);
+
+/** Read `load` now, every `seconds`, and when the app comes back to the front. */
+function useLive<T>(load: (() => Promise<T>) | null, seconds: number) {
+  const [value, setValue] = useState<T>();
+  const [error, setError] = useState("");
+  const run = useRef(0);
+  const refresh = useCallback(async () => {
+    if (!load) return;
+    const id = ++run.current;
+    try {
+      const next = await load();
+      if (id === run.current) (setValue(next), setError(""));
+    } catch (e) {
+      if (id === run.current) setError((e as Error).message);
+    }
+  }, [load]);
+  useEffect(() => {
+    setValue(undefined);
+    void refresh();
+    const visible = () => document.visibilityState === "visible" && void refresh();
+    const timer = setInterval(visible, seconds * 1000);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      run.current++;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [refresh, seconds]);
+  return { value, error, refresh };
+}
+
+export function useWalletState(address: string | undefined) {
+  const load = useCallback(() => walletState(address!), [address]);
+  return useLive<WalletState>(address ? load : null, 20);
+}
+export function useHistory(address: string | undefined, limit: number) {
+  const load = useCallback(() => history(address!, limit), [address, limit]);
+  return useLive<Tx[]>(address ? load : null, 45);
+}
+
+async function relay<T>(body?: object): Promise<T> {
+  const response = await fetch("/api/relay", {
+    method: body ? "POST" : "GET",
+    ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+  });
+  const answer = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(answer.error ?? "The relayer isn't answering. Try again shortly.");
+  return answer;
+}
+
+/** Create the account on chain. The relayer pays; it can't choose the key. */
+export async function activate(wallet: Stored) {
+  const { signature } = await relay<{ signature: string | null }>({ action: "activate", publicKey: wallet.publicKey });
+  if (signature && (await waitFor(signature)) === "failed") throw new Error("Activation failed. Try again.");
+}
+
+/** SOL as typed, in lamports. Null if it isn't an amount. */
+export function parseAmount(text: string): bigint | null {
+  const match = /^(\d{0,9})(?:[.,](\d{0,9}))?$/.exec(text.trim());
+  if (!match || !(match[1] || match[2])) return null;
+  return BigInt(match[1] || 0) * 1_000_000_000n + BigInt((match[2] ?? "").padEnd(9, "0"));
+}
+
+export type Quote = { to: string; lamports: bigint; nonce: Uint8Array; validUntil: bigint; feePayer: string };
+
+/** Everything the signature will cover, checked before it is shown for review. */
+export async function quote(wallet: Stored, to: string, lamports: bigint): Promise<Quote> {
+  if (!isAddress(to)) throw new Error("Enter a valid Solana address.");
+  if (to === wallet.address) throw new Error("That's your own address.");
+  const [state, minimum, validUntil, { payer }] = await Promise.all([
+    walletState(wallet.address),
+    minimumTo(to),
+    expirySlot(),
+    relay<{ payer: string }>(),
+  ]);
+  if (!state.nonce) throw new Error("Activate this wallet before sending.");
+  if (lamports > BigInt(state.spendable)) throw new Error("That's more than your balance.");
+  if (lamports < BigInt(minimum)) throw new Error(`That address is new, so it needs at least ${sol(minimum)} SOL.`);
+  return { to, lamports, nonce: state.nonce, validUntil, feePayer: payer };
+}
+
+export async function signAndSend(wallet: Stored, q: Quote, password: string): Promise<string> {
+  const publicKey = fromBase64(wallet.publicKey, 897);
+  const prepared = prepareTransfer({ ...q, publicKey });
+  const secret = await unlock(wallet, password);
+  let signature: Uint8Array;
+  try {
+    signature = falcon.sign(prepared.messages[0], secret);
+  } finally {
+    secret.fill(0);
+  }
+  const sent = await relay<{ signature: string }>({
+    action: "send",
+    publicKey: wallet.publicKey,
+    to: q.to,
+    lamports: q.lamports.toString(),
+    validUntil: q.validUntil.toString(),
+    nonce: toBase64(q.nonce),
+    falconSignature: toBase64(signature),
+  });
+  return sent.signature;
+}

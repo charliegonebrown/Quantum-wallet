@@ -1,0 +1,106 @@
+"use client";
+import { useEffect, useState } from "react";
+import { AddressBlock, Btn, Field, Fingerprint, Header, Icon } from "@/components/ui";
+import { programsLocked } from "@/lib/chain";
+import { MIN_PASSWORD, backupText, createVault, parseBackup, store, unlock, type Stored } from "@/lib/vault";
+import { activate, useStored } from "@/lib/wallet";
+
+const message = (e: unknown) => (e as Error).message;
+/** Lets the page draw "Creating…" before the key work, which takes the whole thread. */
+const paint = () => new Promise((r) => setTimeout(r, 60));
+
+export default function Page() {
+  const wallet = useStored(); const [restore, setRestore] = useState(false);
+  useEffect(() => setRestore(location.search.startsWith("?restore")), []);
+  return (
+    <main>
+      <Header title="Security" back />
+      <div className="px-5">
+        {wallet === undefined ? <p className="text-mute">Loading…</p> : wallet ? <Manage wallet={wallet} /> : restore ? <Restore other={() => setRestore(false)} /> : <Create other={() => setRestore(true)} />}
+      </div>
+    </main>
+  );
+}
+
+function Create({ other }: { other: () => void }) {
+  const [pw, setPw] = useState(""); const [pw2, setPw2] = useState(""); const [busy, setBusy] = useState(false); const [fail, setFail] = useState("");
+  const err = pw && pw.length < MIN_PASSWORD ? `Use at least ${MIN_PASSWORD} characters. A few random words work well.` : pw2 && pw !== pw2 ? "Passwords don't match." : "";
+  const go = async () => {
+    setBusy(true); setFail(""); await paint();
+    try { const wallet = { ...(await createVault(pw)), backedUp: false }; store(wallet); activate(wallet).catch(() => {}); } catch (e) { setFail(message(e)); setBusy(false); }
+  };
+  return (<>
+    <h2 className="font-display text-3xl font-semibold leading-tight">Lock your key with a password</h2>
+    <p className="mb-8 mt-3 text-mute">Your Falcon key is created on this device and never leaves it unencrypted. The password is the lock on the safe that holds your only house key.</p>
+    <div className="space-y-4">
+      <Field label="Password" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+      <Field label="Confirm password" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+    </div>
+    {(err || fail) && <p role="alert" className="mt-3 text-sm text-warn">{err || fail}</p>}
+    <div className="mt-8 space-y-2"><Btn disabled={busy || !pw || !!err || pw !== pw2} onClick={go}>{busy ? "Creating your key…" : "Create wallet"}</Btn><Btn kind="ghost" onClick={other} disabled={busy}>I have a backup file</Btn></div>
+  </>);
+}
+
+function FilePick({ onText, name }: { onText: (text: string, name: string) => void; name: string }) {
+  return <label className="block text-sm text-mute">Backup file<span className="mt-2 flex items-center justify-between rounded-[14px] border border-line bg-panel px-4 py-3.5 text-[15px] text-bone focus-within:border-ice"><span className="truncate">{name || "Choose your backup file"}</span><span className="text-ice">Browse</span>
+    <input type="file" accept=".json,application/json" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (f && f.size < 10_000) onText(await f.text(), f.name); else if (f) onText("", f.name); }} /></span></label>;
+}
+
+/** Opens a backup file with its password: the only proof that it works. */
+function OpenBackup({ label, onOpen }: { label: string; onOpen: (wallet: Stored) => void }) {
+  const [file, setFile] = useState({ text: "", name: "" }); const [pw, setPw] = useState(""); const [busy, setBusy] = useState(false); const [fail, setFail] = useState("");
+  const go = async () => {
+    setBusy(true); setFail(""); await paint();
+    try { const vault = parseBackup(file.text); (await unlock(vault, pw)).fill(0); onOpen({ ...vault, backedUp: true }); } catch (e) { setFail(message(e)); }
+    setBusy(false);
+  };
+  return (<>
+    <div className="space-y-4"><FilePick name={file.name} onText={(text, name) => { setFile({ text, name }); setFail(""); }} /><Field label="Password" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} /></div>
+    {fail && <p role="alert" className="mt-3 text-sm text-warn">{fail}</p>}
+    <div className="mt-6"><Btn disabled={busy || !file.name || !pw} onClick={go}>{busy ? "Opening…" : label}</Btn></div>
+  </>);
+}
+
+function Restore({ other }: { other: () => void }) {
+  return (<>
+    <h2 className="font-display text-3xl font-semibold leading-tight">Restore your wallet</h2>
+    <p className="mb-8 mt-3 text-mute">Choose the backup file and enter the password you made it with.</p>
+    <OpenBackup label="Restore wallet" onOpen={store} />
+    <div className="mt-2"><Btn kind="ghost" onClick={other}>Create a new wallet instead</Btn></div>
+  </>);
+}
+
+function Manage({ wallet }: { wallet: Stored }) {
+  const [saved, setSaved] = useState(false); const [fail, setFail] = useState(""); const [removing, setRemoving] = useState(false);
+  const [locked, setLocked] = useState<boolean | null | undefined>(undefined);
+  useEffect(() => { programsLocked().then(setLocked, () => setLocked(null)); }, []);
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([backupText(wallet)], { type: "application/json" }));
+    const a = document.createElement("a"); a.href = url; a.download = `quantum-wallet-${wallet.address.slice(0, 6)}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000); setSaved(true);
+  };
+  const tested = (opened: Stored) => { if (opened.address !== wallet.address) setFail("That file works, but it's for a different wallet."); else { setFail(""); store({ ...wallet, backedUp: true }); } };
+  const row = (ok: boolean | null, title: string, text: string) => (
+    <li className="flex gap-3 py-4"><span className={ok ? "text-ice" : "text-warn"}><Icon n={ok ? "check" : "key"} /></span><span><span className="block text-[15px]">{title}</span><span className="block text-sm text-mute">{text}</span></span></li>
+  );
+  return (<>
+    <div className="flex items-center gap-4"><Fingerprint address={wallet.address} size={72} /><AddressBlock address={wallet.address} /></div>
+    <h2 className="mt-10 font-display text-3xl font-semibold leading-tight">{wallet.backedUp ? "Your backup works" : "Save your backup file"}</h2>
+    <p className="mb-6 mt-3 text-mute">Keep it somewhere safe and offline. Lose the file or the password and nobody can recover this wallet.</p>
+    <Btn onClick={download} kind={wallet.backedUp ? "ghost" : "primary"}>Download backup file</Btn>
+    {!wallet.backedUp && <div className="mt-8 border-t border-line pt-6"><h3 className="mb-4 font-display text-lg font-semibold">{saved ? "Now test that it opens" : "Then test that it opens"}</h3><OpenBackup label="Test my backup" onOpen={tested} />{fail && <p role="alert" className="mt-3 text-sm text-warn">{fail}</p>}</div>}
+    {wallet.backedUp && <div className="mt-2"><Btn href="/">Go to wallet</Btn></div>}
+
+    <h2 className="mt-12 font-display text-lg font-semibold">How quantum-safe is this?</h2>
+    <ul className="divide-y divide-line">
+      {row(true, "Spending your SOL", "Needs your Falcon-512 signature, checked on chain.")}
+      {row(true, "Key on this device", "Encrypted with AES-256. Only as strong as your password.")}
+      {row(locked ?? null, "The programs holding your SOL", locked === undefined ? "Checking on chain…" : locked === null ? "Couldn't check right now." : locked ? "Locked forever. Nobody can change their rules." : "Not locked. An ordinary key can still replace them, so this wallet isn't fully quantum-safe yet.")}
+      {row(false, "Solana itself", "Its validators still use ordinary signatures. No wallet can fix that.")}
+    </ul>
+
+    <div className="mt-8">{removing
+      ? <div className="space-y-2 border-t border-line pt-6"><p className="mb-4 text-sm text-warn">{wallet.backedUp ? "This removes the key from this device. You'll need your backup file and password to return." : "You haven't tested a backup. If you remove this wallet now, its SOL may be lost forever."}</p><Btn onClick={() => store(null)}>Remove from this device</Btn><Btn kind="ghost" onClick={() => setRemoving(false)}>Keep it</Btn></div>
+      : <button onClick={() => setRemoving(true)} className="w-full py-3 text-sm text-mute">Remove wallet from this device</button>}</div>
+  </>);
+}
