@@ -1,0 +1,5 @@
+{
+  "name": "quantum-wallet",
+  "private": true,
+  "type": "module"
+}
