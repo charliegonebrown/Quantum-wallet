@@ -421,7 +421,7 @@ try {
   await appTx([SystemProgram.transfer({ fromPubkey: me, toPubkey: friend, lamports: 1_000_000 }), memo]);
   const friendBefore = Number(await connection.getBalance(friend));
   popup = await talonWindow("#s");
-  await popup.getByRole("button", { name: "Use password" }).click();
+  await popup.getByRole("button", { name: "Use password" }).click({ timeout: 30_000 }).catch(async (e) => { await shot("failed-popup", popup); throw e; });
   await popup.getByLabel("Wallet password").fill(PASSWORD);
   await popup.getByRole("button", { name: "Sign and check" }).click();
   await popup.getByText("Solana checked it").waitFor({ timeout: 60_000 });
