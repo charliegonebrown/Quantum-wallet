@@ -126,12 +126,12 @@ export async function quote(wallet: Stored, to: string, amount: bigint, token?: 
   return { ...common, symbol: "SOL", decimals: 9 };
 }
 
-/**
- * Signs and sends. `open` gives the Falcon key, from a password or a
- * fingerprint. Returns the transaction, or null if it landed but its signature
- * got lost on the way back.
- */
-export async function signAndSend(wallet: Stored, q: Quote, open: () => Promise<Uint8Array>): Promise<string | null> {
+/** A transfer signed and not yet sent. */
+export type Signed = { body: Record<string, unknown>; digest: Uint8Array };
+/** What Solana says a transfer will change, in lamports and the token's units. */
+export type Change = { who: "you" | "them"; lamports: string; units?: string };
+
+export async function signTransfer(wallet: Stored, q: Quote, open: () => Promise<Uint8Array>): Promise<Signed> {
   const publicKey = fromBase64(wallet.publicKey, 897);
   const prepared = prepareTransfer({ ...q, publicKey });
   const secret = await open();
@@ -141,8 +141,9 @@ export async function signAndSend(wallet: Stored, q: Quote, open: () => Promise<
   } finally {
     secret.fill(0);
   }
-  return deliver(
-    {
+  return {
+    digest: prepared.digest,
+    body: {
       action: "send",
       publicKey: wallet.publicKey,
       to: q.to,
@@ -152,9 +153,30 @@ export async function signAndSend(wallet: Stored, q: Quote, open: () => Promise<
       falconSignature: toBase64(signature),
       ...(q.token && { token: { ...q.token, rent: q.token.rent.toString() } }),
     },
-    wallet.address,
-    prepared.digest
-  );
+  };
+}
+
+/** Asks Solana what the signed transfer would do. Sends nothing. */
+export const checkTransfer = async (signed: Signed) => (await relay<{ changes: Change[] }>({ ...signed.body, preview: true })).changes;
+
+/** Whether Solana's answer is exactly what was reviewed: anything else is a reason to stop. */
+export function matches(q: Quote, changes: Change[]) {
+  const you = changes.find((c) => c.who === "you"), them = changes.find((c) => c.who === "them");
+  if (!you || !them) return false;
+  const amount = q.lamports.toString(), minus = (-q.lamports).toString();
+  if (!q.token) return you.lamports === minus && them.lamports === amount;
+  return you.units === minus && them.units === amount && you.lamports === (-q.token.rent).toString() && them.lamports === "0";
+}
+
+export const sendSigned = (wallet: Stored, signed: Signed) => deliver(signed.body, wallet.address, signed.digest);
+
+/**
+ * Signs and sends. `open` gives the Falcon key, from a password or a
+ * fingerprint. Returns the transaction, or null if it landed but its signature
+ * got lost on the way back.
+ */
+export async function signAndSend(wallet: Stored, q: Quote, open: () => Promise<Uint8Array>): Promise<string | null> {
+  return sendSigned(wallet, await signTransfer(wallet, q, open));
 }
 
 /** Sends what is signed, and finds out what happened if the answer gets lost. */

@@ -12,7 +12,7 @@ import { hasPasskey, openWithPasskey } from "@/lib/passkey";
 import { useHidden } from "@/lib/hidden";
 import { formatUnits, parseUnits } from "@/lib/units";
 import { unlock, type Stored } from "@/lib/vault";
-import { explorer, quote, short, signAndSend, sol, useTokens, useWalletState, type Quote } from "@/lib/wallet";
+import { checkTransfer, explorer, matches, quote, sendSigned, short, signTransfer, sol, useTokens, useWalletState, type Change, type Quote, type Signed } from "@/lib/wallet";
 const TTL = 110; // A little less than the 300 slots the signature allows.
 export default function Page() { return <Gate>{(wallet) => <Send wallet={wallet} />}</Gate>; }
 function Send({ wallet }: { wallet: Stored }) {
@@ -23,6 +23,7 @@ function Send({ wallet }: { wallet: Stored }) {
   const [sent, setSent] = useState<string | null>(null); const [result, setResult] = useState<"pending" | "confirmed" | "failed" | "unknown">("pending");
   const [name, setName] = useState(""); const [nameFail, setNameFail] = useState("");
   const signing = useRef(false);
+  const [checked, setChecked] = useState<{ signed: Signed; changes: Change[]; ok: boolean } | null>(null);
   useEffect(() => {
     const query = new URLSearchParams(location.search);
     setAsset(query.get("asset") ?? ""); setTo(query.get("to") ?? ""); setScan(query.has("scan")); setFinger(hasPasskey(wallet.address));
@@ -52,11 +53,19 @@ function Send({ wallet }: { wallet: Stored }) {
   useEffect(() => { if (sent) waitFor(sent).then(setResult, () => setResult("unknown")); }, [sent]);
   const scanned = (s: Scanned) => { setScan(false); setTo(s.address); if (s.amount) setAmt(s.amount); setAsset(s.mint ?? ""); };
   const review = async () => { setBusy("Checking…"); setFail(""); try { setQ(await quote(wallet, to, units!, token)); } catch (e) { setFail((e as Error).message); } setBusy(""); };
+  // Sign, then ask Solana what it would do, then send only if that is what was reviewed.
   const sign = async (open: () => Promise<Uint8Array>) => {
     if (signing.current) return; signing.current = true; setBusy("Signing…"); setFail("");
-    try { const id = await signAndSend(wallet, q!, open); if (!id) setResult("confirmed"); setSent(id ?? ""); setPw(""); } catch (e) { setFail((e as Error).message); }
+    try { const signed = await signTransfer(wallet, q!, open); setPw(""); setBusy("Checking with Solana…"); const changes = await checkTransfer(signed); setChecked({ signed, changes, ok: matches(q!, changes) }); } catch (e) { setFail((e as Error).message); }
     setBusy(""); signing.current = false;
   };
+  const send = async () => {
+    if (signing.current || !checked?.ok) return; signing.current = true; setBusy("Sending…"); setFail("");
+    try { const id = await sendSigned(wallet, checked.signed); if (!id) setResult("confirmed"); setSent(id ?? ""); } catch (e) { setFail((e as Error).message); }
+    setBusy(""); signing.current = false;
+  };
+  const back = () => { setQ(null); setChecked(null); setPw(""); setFail(""); };
+  const delta = (text: string | undefined, decimals: number, symbol: string) => { const v = BigInt(text ?? "0"); return v === 0n ? null : `${v > 0n ? "+" : "−"}${formatUnits(v < 0n ? -v : v, decimals)} ${symbol}`; };
   const mm = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
   if (sent !== null && q) { const what = `${formatUnits(q.lamports, q.decimals)} ${q.symbol}`; return (
     <main><Header title={result === "confirmed" ? "Sent" : "Sending"} /><div className="px-5"><div className={`grid h-16 w-16 place-items-center rounded-full ${result === "failed" ? "bg-warn text-ink" : "bg-bone text-ink"}`}><Icon n={result === "confirmed" ? "check" : "clock"} s={26} /></div>
@@ -97,13 +106,23 @@ function Send({ wallet }: { wallet: Stored }) {
               <div className="mt-3 h-1 rounded-full bg-line"><div className="h-1 rounded-full bg-bone transition-all duration-500 ease-linear" style={{ width: `${(left / TTL) * 100}%` }} /></div></div>
           </dl>
           {twin && <div className="mt-4"><Notice>This looks like {twin.name}&apos;s address, but it&apos;s a different one.</Notice></div>}
-          <p className="mb-5 mt-4 text-sm text-mute">{left === 0 ? "This request expired. Edit and review again." : "Check every character of the address. It can't be undone."}</p>
+          <p className="mb-5 mt-4 text-sm text-mute">{left === 0 ? "This request expired. Edit and review again." : checked ? "Once sent, it can't be undone." : "Check every character of the address. Solana checks it next, before anything moves."}</p>
+          {checked ? (<>
+            <section aria-label="What Solana says will happen" className="rounded-[28px] border border-line p-5">
+              <p className="flex items-center gap-2 text-sm font-medium"><Icon n="check" s={16} />Solana checked it. Nothing has moved yet.</p>
+              <dl className="mt-3 space-y-2 text-[15px]">{checked.changes.map((c) => { const rows = [delta(c.units, q.decimals, q.symbol), delta(c.lamports, 9, "SOL")].filter(Boolean); return rows.length ? <div key={c.who} className="flex justify-between gap-4"><dt className="text-mute">{c.who === "you" ? "Your wallet" : contact ? `${contact.name}'s wallet` : "Their wallet"}</dt><dd className="text-right">{rows.map((r) => <span key={r} className="block">{r}</span>)}</dd></div> : null; })}</dl>
+            </section>
+            {!checked.ok && <div className="mt-4"><Notice>Solana&apos;s answer doesn&apos;t match what you reviewed, so Talon won&apos;t send it. Nothing was sent.</Notice></div>}
+            {fail && <p role="alert" className="mt-3 text-sm text-warn">{fail}</p>}
+            <div className="mt-6 space-y-2"><Btn disabled={!checked.ok || left === 0 || !!busy} onClick={send}>{busy || "Send now"}</Btn><Btn kind="ghost" disabled={!!busy} onClick={back}>Cancel</Btn></div>
+          </>) : (<>
           {(!finger || usePw) && <Field label="Wallet password" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setFail(""); }} />}
           {fail && <p role="alert" className="mt-3 text-sm text-warn">{fail}</p>}
           <div className="mt-6 space-y-2">
             {finger && !usePw ? <><Btn disabled={left === 0 || !!busy} onClick={() => sign(() => openWithPasskey(wallet))}><Icon n="finger" />{busy || "Sign with fingerprint"}</Btn><Btn kind="ghost" disabled={!!busy} onClick={() => { setUsePw(true); setFail(""); }}>Use password</Btn></>
-              : <Btn disabled={left === 0 || !pw || !!busy} onClick={() => sign(() => unlock(wallet, pw))}>{busy || "Sign and send"}</Btn>}
-            <Btn kind="ghost" disabled={!!busy} onClick={() => { setQ(null); setPw(""); setFail(""); }}>Edit</Btn></div>
+              : <Btn disabled={left === 0 || !pw || !!busy} onClick={() => sign(() => unlock(wallet, pw))}>{busy || "Sign and check"}</Btn>}
+            <Btn kind="ghost" disabled={!!busy} onClick={back}>Edit</Btn></div>
+          </>)}
         </>)}
       </div>
     </main>

@@ -12,6 +12,7 @@ import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { ACCOUNT_SIZE, PROGRAM_ID, VALID_SLOTS, falconAccount, isAddress, prepareTransfer } from "@/lib/account";
 import { fromBase64 } from "@/lib/encoding";
 import { GUARD, GUARD_ERRORS } from "@/lib/guard";
+import { tokenAccount } from "@/lib/token";
 import { prepareVault, program, readOp } from "@/lib/vault-ops";
 import { createV1Transaction } from "@/lib/vector/index";
 
@@ -81,6 +82,34 @@ async function send(instructions: TransactionInstruction[]) {
   const tx = createV1Transaction({ feePayer: key.publicKey, instructions, recentBlockhash: blockhash });
   await tx.sign([key]);
   return connection.sendTransaction(tx);
+}
+
+/**
+ * What a signed transfer would change, from Solana itself, without sending it.
+ * The same signature still works afterwards: nothing was used up.
+ */
+async function simulate(instructions: TransactionInstruction[], watch: { who: "you" | "them"; wallet: PublicKey; token?: PublicKey }[]) {
+  const key = await relayer();
+  const { blockhash } = await connection.getLatestBlockhash();
+  const tx = createV1Transaction({ feePayer: key.publicKey, instructions, recentBlockhash: blockhash });
+  await tx.sign([key]);
+  const addresses = watch.flatMap((w) => (w.token ? [w.wallet, w.token] : [w.wallet]));
+  const [before, { value }] = await Promise.all([
+    connection.getMultipleAccountsInfo(addresses, "confirmed"),
+    connection.simulateTransaction(tx, { sigVerify: true, commitment: "confirmed", accounts: { encoding: "base64", addresses: addresses.map(String) } }),
+  ]);
+  if (value.err) throw Object.assign(new Error(`simulation failed: ${JSON.stringify(value.err)}`), { logs: value.logs ?? [] });
+  const units = (data?: Uint8Array | null) => (data && data.length >= 72 ? Buffer.from(data).readBigUInt64LE(64) : 0n);
+  let i = 0;
+  return watch.map(({ who, token }) => {
+    const at = i++, wallet = { before: BigInt(before[at]?.lamports ?? 0), after: BigInt(value.accounts?.[at]?.lamports ?? 0) };
+    const change: { who: string; lamports: string; units?: string } = { who, lamports: String(wallet.after - wallet.before) };
+    if (token) {
+      const t = i++, after = value.accounts?.[t];
+      change.units = String(units(after ? Buffer.from(after.data[0], "base64") : null) - units(before[t]?.data));
+    }
+    return change;
+  });
 }
 
 async function activate(body: any, request: Request) {
@@ -161,6 +190,16 @@ async function transfer(body: any, request: Request) {
     token,
   });
   const signature = verified(body.falconSignature, prepared.messages[0], publicKey);
+  if (body.preview === true) {
+    limit(request, "preview", 120);
+    const you = falconAccount(publicKey).address, them = new PublicKey(body.to), mint = token && new PublicKey(token.mint);
+    return {
+      changes: await simulate(prepared.finish([signature]), [
+        { who: "you", wallet: you, token: mint && tokenAccount(you, mint) },
+        { who: "them", wallet: them, token: mint && tokenAccount(them, mint) },
+      ]),
+    };
+  }
   limit(request, "send", 60);
   return { signature: await send(prepared.finish([signature])) };
 }
