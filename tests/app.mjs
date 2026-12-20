@@ -459,7 +459,7 @@ try {
   // Quiet protections: nothing shows on a normal day, one line when something is wrong.
   const health = await (await fetch(`${APP}/api/health?address=${address}`)).json();
   console.log(`      data providers answering: ${health.providers}${health.silent.length ? `; silent: ${health.silent.join(", ")}` : ""}`);
-  check(health.providers >= 2 && !health.stopped && !health.disagree, "Solana is running, and two data providers agree about the wallet");
+  check(health.providers >= 1 && !health.stopped && !health.disagree, "Solana is running, and the data providers agree about the wallet");
   await page.goto(APP);
   await page.getByText("Manage tokens").waitFor({ timeout: 90_000 });
   check(!(await page.getByText(/isn't confirming anything|disagree/).count()), "and the home screen says nothing about it");

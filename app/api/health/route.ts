@@ -9,10 +9,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 20;
 
-const PROVIDERS = [
-  "https://api.devnet.solana.com",
-  "https://solana-devnet.api.onfinality.io/public",
-];
+/**
+ * Solana's own devnet node, and any others in CHECK_RPC_URLS (comma-separated,
+ * such as a free Helius or Alchemy devnet URL). Free keyless providers refuse
+ * this much traffic, so without that setting there is nothing to compare, and
+ * only the stopped-chain check runs.
+ */
+const PROVIDERS = ["https://api.devnet.solana.com", ...(process.env.CHECK_RPC_URLS ?? "").split(",").map((u) => u.trim()).filter((u) => u.startsWith("https://"))];
 /** Without a new final block for this long, Solana has stopped. Normally about half a second. */
 const STOPPED_AFTER = 150;
 
