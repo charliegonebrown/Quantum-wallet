@@ -164,7 +164,9 @@ export function matches(q: Quote, changes: Change[]) {
   const you = changes.find((c) => c.who === "you"), them = changes.find((c) => c.who === "them");
   if (!you || !them) return false;
   const amount = q.lamports.toString(), minus = (-q.lamports).toString();
-  if (!q.token) return you.lamports === minus && them.lamports === amount;
+  // Sending to the relayer itself: it also pays this transaction's fee.
+  const got = BigInt(them.lamports), paid = q.to === q.feePayer ? got <= q.lamports && got >= q.lamports - 100_000n : them.lamports === amount;
+  if (!q.token) return you.lamports === minus && paid;
   return you.units === minus && them.units === amount && you.lamports === (-q.token.rent).toString() && them.lamports === "0";
 }
 
