@@ -346,11 +346,11 @@ try {
   check(second !== address, "a second wallet is added beside the first");
   await page.goto(`${APP}/wallets`);
   await shot("18-wallets");
-  await page.getByRole("button", { name: /^Wallet 1/ }).click();
+  await page.getByRole("button", { name: /Wallet 1 / }).click();
   await page.waitForURL(`${APP}/`);
   check((await vaultOf()) === address, "switching to the first wallet");
   await page.goto(`${APP}/wallets`);
-  await page.getByRole("button", { name: /^Wallet 2/ }).click();
+  await page.getByRole("button", { name: /Wallet 2 / }).click();
   await page.waitForURL(`${APP}/`);
   check((await vaultOf()) === second, "and back to the second");
   await fund(second, 10_000_000);
