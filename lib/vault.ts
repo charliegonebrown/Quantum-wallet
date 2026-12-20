@@ -140,6 +140,11 @@ export function readStored(): Stored | null {
 }
 
 export function store(vault: Stored | null) {
+  const current = readStored();
+  if (vault && current && current.address !== vault.address) {
+    // Another tab made one meanwhile. Replacing it could lose its only key.
+    throw new Error("There is already a wallet on this device. Reload the page.");
+  }
   if (vault) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(vault));
     // Asks the browser not to clear it when space runs low.

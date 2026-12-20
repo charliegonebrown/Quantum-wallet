@@ -32,8 +32,7 @@ replace them. That must be locked before this could protect anything of value.
 | File | Purpose |
 |---|---|
 | `tests/falcon-vault.ts` | Spends from a Falcon account, and checks that four attacks fail |
-| `scripts/check-payer.ts` | Checks the `DEVNET_PAYER` secret and its devnet balance |
-| `.github/workflows/falcon-test.yml` | Runs both on GitHub Actions |
+| `.github/workflows/falcon-test.yml` | Runs it on GitHub Actions |
 | `.github/workflows/devnet.yml` | Builds, deploys and tests the programs on devnet (started by hand) |
 
 The network fee is still paid by an ordinary Ed25519 key. That key can refuse to
@@ -49,4 +48,7 @@ which can replace the programs. Or locally, with Node 24: `npm ci && npm run dev
 
 ## Lock the programs
 
-Actions → **Lock programs forever** removes the upgrade key from both. It can't be undone.
+**Not yet.** Vector is still in audit, and a locked program can't take its fixes.
+
+Actions → **Lock programs forever** rebuilds both programs from source, checks that devnet
+runs exactly those builds, and removes their upgrade key. It can't be undone.

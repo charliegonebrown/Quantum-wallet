@@ -3,6 +3,8 @@ name: Lock programs forever
 # Removes the upgrade key from both devnet programs. It can't be undone: no one,
 # us included, can change or fix them afterwards. A fix would mean new programs
 # at new addresses, and moving every wallet to them.
+#
+# Not before Vector's audit is finished and its fixes are deployed here.
 on:
   workflow_dispatch:
     inputs:
@@ -15,27 +17,77 @@ permissions:
 
 concurrency: devnet
 
+env:
+  VECTOR_COMMIT: fddfd82eff8a610cc5957167e9a39538f556e5e6
+  FALCON_COMMIT: 8d7ce6516b8850e304802535d7b8d6f0619ba83a
+  VECTOR_ID: 4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn
+  FALCON_ID: Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE
+
 jobs:
-  lock:
+  # Builds the programs again from source, without any secret.
+  rebuild:
     if: inputs.confirm == 'LOCK FOREVER'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: blueshift-gg/vector
+          ref: ${{ env.VECTOR_COMMIT }}
+          path: vendor/vector
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: blueshift-gg/vector-falcon512
+          ref: ${{ env.FALCON_COMMIT }}
+          path: vendor/vector-falcon512
+      - run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v4.3.0/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - run: scripts/build-programs.sh "$VECTOR_ID" "$FALCON_ID"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: programs
+          path: programs-out/*.so
+          if-no-files-found: error
+
+  lock:
+    needs: rebuild
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Solana
         run: |
           sh -c "$(curl -sSfL https://release.anza.xyz/v4.3.0/install)"
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: programs
+          path: programs-out
+      - name: What is on chain is what the source builds
+        run: |
+          set -euo pipefail
+          check() {
+            solana -u https://api.devnet.solana.com program dump "$2" live.so > /dev/null
+            size=$(stat -c %s "programs-out/$1.so")
+            cmp -n "$size" "programs-out/$1.so" live.so
+            # Anything after it must be padding.
+            [ "$(tail -c +$((size + 1)) live.so | tr -d '\0' | wc -c)" -eq 0 ]
+            echo "$1 matches its source"
+          }
+          check vector "$VECTOR_ID"
+          check falcon "$FALCON_ID"
       - name: Remove the upgrade key
         run: |
           set -euo pipefail
           keys="$RUNNER_TEMP/keys"
           mkdir -m 700 "$keys"
           trap 'rm -rf "$keys"' EXIT
-          node scripts/devnet-keys.mjs "$keys" > /dev/null
+          node scripts/devnet-keys.mjs "$keys" payer > /dev/null
           solana config set --url https://api.devnet.solana.com --keypair "$keys/payer.json" > /dev/null
           # The verifier first: it decides which signatures are good.
-          for id in Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE 4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn; do
+          for id in "$FALCON_ID" "$VECTOR_ID"; do
             if ! solana program show "$id" | grep -q '^Authority: none'; then
               solana program set-upgrade-authority "$id" --final
             fi

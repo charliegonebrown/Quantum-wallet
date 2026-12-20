@@ -60,8 +60,18 @@ export async function walletState(address: string): Promise<WalletState> {
 
 export const expirySlot = async () => BigInt(await rpc<number>("getSlot", [confirmed])) + BigInt(VALID_SLOTS);
 
-/** The least a transfer to `address` must be: a new account has to cover its rent. */
-export const minimumTo = async (address: string) => ((await accountInfo(address)) ? 1 : await rentFor(0));
+/**
+ * The least a transfer to `address` must be: a new account has to cover its
+ * rent. Throws for an account that isn't a wallet, where SOL would be stuck.
+ */
+export async function minimumTo(address: string) {
+  const info = await accountInfo(address);
+  if (!info) return rentFor(0);
+  if (info.owner !== "11111111111111111111111111111111" && info.owner !== PROGRAM_ID.toBase58()) {
+    throw new Error("That address isn't a wallet. It's a token, program or other account, and SOL sent there could be stuck.");
+  }
+  return 1;
+}
 
 export async function waitFor(signature: string): Promise<"confirmed" | "failed" | "unknown"> {
   for (let i = 0; i < 40; i++) {

@@ -3,7 +3,7 @@
  * gets the same addresses and there is no second secret to look after.
  *
  *   node scripts/devnet-keys.mjs             prints the public addresses
- *   node scripts/devnet-keys.mjs <folder>    also writes the keypair files there
+ *   node scripts/devnet-keys.mjs <folder> <name>...   also writes those keypair files there
  *
  * Devnet only: whoever has DEVNET_PAYER can replace these programs.
  */
@@ -60,14 +60,19 @@ const keys = {
   payer: keypair(seed),
   vector: derive("vector"),
   falcon: derive("falcon"),
+  // Pays for tests. Tests run other people's code, so they never get `payer`,
+  // which can replace the programs.
+  test: derive("test"),
   // Where an upload waits until it is whole: the same each time, so a deploy that stops can go on.
   "vector-buffer": derive("vector-buffer"),
   "falcon-buffer": derive("falcon-buffer"),
 };
 if (!keys.payer.equals(secret)) throw new Error("DEVNET_PAYER is damaged: its two halves do not match.");
 
-const folder = process.argv[2];
+const [folder, ...wanted] = process.argv.slice(2);
+const unknown = wanted.find((name) => !(name in keys));
+if (unknown || (folder && wanted.length === 0)) throw new Error(`Which keys? Not: ${unknown ?? "none"}`);
 for (const [name, bytes] of Object.entries(keys)) {
   console.log(`${name}=${base58Encode(bytes.subarray(32))}`);
-  if (folder) writeFileSync(join(folder, `${name}.json`), JSON.stringify([...bytes]), { mode: 0o600 });
+  if (wanted.includes(name)) writeFileSync(join(folder, `${name}.json`), JSON.stringify([...bytes]), { mode: 0o600 });
 }

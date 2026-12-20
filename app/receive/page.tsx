@@ -2,9 +2,10 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { Gate } from "@/components/gate";
-import { AddressBlock, Btn, Header } from "@/components/ui";
-export default function Page() { return <Gate>{(wallet) => <Receive address={wallet.address} />}</Gate>; }
-function Receive({ address }: { address: string }) {
+import Link from "next/link";
+import { AddressBlock, Btn, Header, Notice } from "@/components/ui";
+export default function Page() { return <Gate>{(wallet) => <Receive address={wallet.address} backedUp={wallet.backedUp} />}</Gate>; }
+function Receive({ address, backedUp }: { address: string; backedUp: boolean }) {
   const [svg, setSvg] = useState(""); const [ok, setOk] = useState(false);
   useEffect(() => { QRCode.toString(address, { type: "svg", margin: 1, color: { dark: "#0e1012", light: "#ece9e2" } }).then(setSvg); }, [address]);
   const copy = async () => { try { await navigator.clipboard.writeText(address); setOk(true); setTimeout(() => setOk(false), 1800); } catch {} };
@@ -12,6 +13,7 @@ function Receive({ address }: { address: string }) {
     <main>
       <Header title="Receive" back />
       <div className="px-5">
+        {!backedUp && <div className="mb-6"><Notice action={<Link href="/create" className="shrink-0 rounded-[10px] border border-warn/50 px-3 py-2">Back up</Link>}>Back up first. If this browser is cleared, the SOL you receive is lost.</Notice></div>}
         <div className="mx-auto h-56 w-56 overflow-hidden rounded-2xl bg-bone [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />
         <p className="mt-6 text-sm text-mute">Your address</p>
         <div className="mt-3"><AddressBlock address={address} /></div>

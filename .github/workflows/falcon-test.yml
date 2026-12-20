@@ -18,13 +18,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: blueshift-gg/vector
           ref: ${{ env.VECTOR_COMMIT }}
           path: vendor/vector
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.2.23
       - name: Install the libraries Vector pins
@@ -54,17 +54,3 @@ jobs:
         run: bun tests/falcon-vault.ts
       - if: failure()
         run: tail -n 100 validator.log || true
-
-  payer:
-    name: DEVNET_PAYER is ready
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.2.23
-      - run: npm install --no-save --ignore-scripts @solana/web3.js@3.2.1
-      - run: bun scripts/check-payer.ts
-        env:
-          DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}
