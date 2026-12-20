@@ -1,4 +1,5 @@
 "use client";
+import { HealthNotice } from "@/components/health";
 import Link from "next/link";
 import { ActivityList } from "@/components/activity-list";
 import { BalanceCard } from "@/components/balance-card";
@@ -25,6 +26,7 @@ function Home({ wallet }: { wallet: Stored }) {
   return (
     <main className="px-5 pt-5">
       <div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-full bg-bone text-ink"><Mark size={34} /></span><Link href="/wallets" className="flex min-w-0 flex-1 items-center gap-1 font-display text-lg font-semibold"><span className="truncate">{wallet.name ?? "Talon"}</span><span className="rotate-[-90deg] text-mute"><Icon n="back" s={16} /></span></Link></div>
+      <HealthNotice address={wallet.address} />
       <BalanceCard address={wallet.address} spendable={state.value?.spendable} txs={txs.value} />
       {state.error && <div className="mt-3"><Notice>{state.error}</Notice></div>}
       {state.value && !state.value.active && <div className="mt-3"><Activate wallet={wallet} state={state.value} done={state.refresh} /></div>}

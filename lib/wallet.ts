@@ -50,11 +50,13 @@ export function useLive<T>(load: (() => Promise<T>) | null, seconds: number) {
   useEffect(() => {
     setValue(undefined);
     void refresh();
+    return () => void run.current++;
+  }, [refresh]);
+  useEffect(() => {
     const visible = () => document.visibilityState === "visible" && void refresh();
     const timer = setInterval(visible, seconds * 1000);
     document.addEventListener("visibilitychange", visible);
     return () => {
-      run.current++;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", visible);
     };
@@ -72,7 +74,11 @@ export function useTokens(address: string | undefined) {
 }
 export function useHistory(address: string | undefined, limit: number) {
   const load = useCallback(() => history(address!, limit), [address, limit]);
-  return useLive<Tx[]>(address ? load : null, 45);
+  const [soon, setSoon] = useState(false);
+  const live = useLive<Tx[]>(address ? load : null, soon ? 8 : 45);
+  // Something still confirming: look again sooner, until it is final.
+  useEffect(() => { if (live.value) setSoon(live.value.some((t) => t.status === "pending")); }, [live.value]);
+  return live;
 }
 
 /** The relayer said no: nothing was sent. Any other failure leaves that open. */
@@ -145,6 +151,7 @@ export async function signTransfer(wallet: Stored, q: Quote, open: () => Promise
     digest: prepared.digest,
     body: {
       action: "send",
+      feePayer: q.feePayer,
       publicKey: wallet.publicKey,
       to: q.to,
       lamports: q.lamports.toString(),

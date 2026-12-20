@@ -1,0 +1,69 @@
+/**
+ * Is Solana working, and do independent data providers agree about a wallet?
+ * The app reads from one provider; this asks several, so that one that is
+ * down, behind or lying is noticed. Says nothing unless something is wrong.
+ */
+import { isAddress } from "@/lib/account";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 20;
+
+const PROVIDERS = [
+  "https://api.devnet.solana.com",
+  "https://solana-devnet.api.onfinality.io/public",
+  "https://solana-devnet-rpc.publicnode.com",
+];
+/** Without a new final block for this long, Solana has stopped. Normally about half a second. */
+const STOPPED_AFTER = 150;
+
+async function rpc<T>(url: string, method: string, params: unknown[]): Promise<T> {
+  const response = await fetch(url, {
+    method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(6000),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  const { result, error } = await response.json();
+  if (!response.ok || error) throw new Error("no answer");
+  return result;
+}
+
+/** What a provider says about the wallet: its state, the block it read it at, and its last change. */
+async function read(url: string, address?: string) {
+  const slot = await rpc<number>(url, "getSlot", [{ commitment: "finalized" }]);
+  if (!address) return { url, slot, state: "", at: slot, changed: 0 };
+  const [account, last] = await Promise.all([
+    rpc<{ context: { slot: number }; value: { lamports: number; data: [string, string] } | null }>(url, "getAccountInfo", [address, { commitment: "finalized", encoding: "base64" }]),
+    rpc<{ slot: number }[]>(url, "getSignaturesForAddress", [address, { commitment: "finalized", limit: 1 }]),
+  ]);
+  return { url, slot, state: `${account.value?.lamports ?? 0}/${account.value?.data[0] ?? ""}`, at: account.context.slot, changed: last[0]?.slot ?? 0 };
+}
+
+const cache = new Map<string, { at: number; body: object }>(), calls = new Map<string, number[]>();
+export async function GET(request: Request) {
+  const address = new URL(request.url).searchParams.get("address") ?? undefined;
+  if (address && !isAddress(address)) return Response.json({ error: "Bad address." }, { status: 400 });
+  const kept = cache.get(address ?? "");
+  if (kept && Date.now() - kept.at < 15_000) return Response.json(kept.body);
+  if (cache.size > 2000) cache.clear();
+  const ip = request.headers.get("x-real-ip") ?? "?", now = Date.now(), recent = (calls.get(ip) ?? []).filter((t) => now - t < 3_600_000);
+  if (recent.length >= 240) return Response.json({ error: "Too many requests." }, { status: 429 });
+  if (calls.size > 5000) calls.clear();
+  calls.set(ip, [...recent, now]);
+
+  const answers = (await Promise.allSettled(PROVIDERS.map((url) => read(url, address)))).flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  let stopped = false, disagree = false;
+  if (answers.length) {
+    const newest = answers.reduce((a, b) => (b.slot > a.slot ? b : a));
+    const time = await rpc<number | null>(newest.url, "getBlockTime", [newest.slot]).catch(() => null);
+    stopped = time !== null && Date.now() / 1000 - time > STOPPED_AFTER;
+    // Providers a few blocks apart can differ honestly. But every one that has read past the
+    // wallet's last change, as any of them reports it, must say the same.
+    if (address) {
+      const changed = Math.max(...answers.map((a) => a.changed));
+      disagree = new Set(answers.filter((a) => a.at >= changed).map((a) => a.state)).size > 1;
+    }
+  }
+  const body = { stopped, disagree, providers: answers.length };
+  cache.set(address ?? "", { at: Date.now(), body });
+  return Response.json(body, { headers: { "cache-control": "no-store" } });
+}

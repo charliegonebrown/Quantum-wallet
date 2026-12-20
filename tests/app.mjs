@@ -456,6 +456,26 @@ try {
   }
   await site.close(); dapp.close();
 
+  // Quiet protections: nothing shows on a normal day, one line when something is wrong.
+  const health = await (await fetch(`${APP}/api/health?address=${address}`)).json();
+  console.log(`      data providers answering: ${health.providers}`);
+  check(health.providers >= 1 && !health.stopped && !health.disagree, "Solana is running and its data providers agree about the wallet");
+  await page.goto(APP);
+  await page.getByText("Manage tokens").waitFor({ timeout: 90_000 });
+  check(!(await page.getByText(/isn't confirming anything|disagree/).count()), "and the home screen says nothing about it");
+  await page.route("**/api/health*", (route) => route.fulfill({ json: { stopped: true, disagree: false, providers: 3 } }));
+  await page.reload();
+  await page.getByText("Solana isn't confirming anything right now").waitFor({ timeout: 30_000 });
+  check(true, "when Solana stops, one line says so");
+  await shot("25-stopped");
+  await page.unroute("**/api/health*");
+  const [badStatus, badError] = await post({ ...sendBody, feePayer: friend.toBase58() });
+  check(badStatus === 400 && /fee payer changed/.test(badError), `a request for a fee payer that isn't ours is refused  (${badError})`);
+  if (process.env.BACKUP_URL) {
+    const backup = (await (await fetch(`${process.env.BACKUP_URL}/api/relay`)).json()).payer;
+    check(backup === relayer.toBase58(), "with its first fee key empty, the relayer pays with the backup");
+  }
+
   await page.goto(`${APP}/create`);
   await page.getByRole("button", { name: "Remove wallet from this device" }).click();
   await page.getByRole("button", { name: "Remove from this device" }).click();

@@ -227,7 +227,7 @@ export async function waitFor(signature: string): Promise<"confirmed" | "failed"
 const seen = new Map<string, Tx | null>();
 
 export async function history(address: string, limit = 10): Promise<Tx[]> {
-  type Entry = { signature: string; blockTime: number | null; slot: number; err: unknown };
+  type Entry = { signature: string; blockTime: number | null; slot: number; err: unknown; confirmationStatus?: string };
   // A token sent to us names our token account, and not always our address.
   const accounts = (await tokens(address).catch(() => [])).slice(0, 4).map((t) => t.account);
   const lists: Entry[][] = [];
@@ -236,7 +236,7 @@ export async function history(address: string, limit = 10): Promise<Tx[]> {
     .sort((a, b) => b.slot - a.slot)
     .slice(0, limit);
   const txs: Tx[] = [];
-  for (const { signature, blockTime, err } of list) {
+  for (const { signature, blockTime, err, confirmationStatus } of list) {
     if (err) continue;
     const key = `${address}/${signature}`;
     if (!seen.has(key)) {
@@ -247,7 +247,8 @@ export async function history(address: string, limit = 10): Promise<Tx[]> {
       if (tx) seen.set(key, readTransfer(address, signature, blockTime, tx));
     }
     const read = seen.get(key);
-    if (read) txs.push(read);
+    // Shown as done only once final: a confirmed block can, rarely, still be undone.
+    if (read) txs.push({ ...read, status: confirmationStatus === "finalized" ? "confirmed" : "pending" });
   }
   return txs;
 }

@@ -80,7 +80,7 @@ export async function signApp(wallet: Stored, instructions: TransactionInstructi
   }
   return {
     digest: prepared.digest,
-    body: { action: "app", publicKey: wallet.publicKey, nonce: toBase64(state.nonce), validUntil: validUntil.toString(), instructions: instructions.map(encodeIx), falconSignature: toBase64(signature) },
+    body: { action: "app", feePayer: payer, publicKey: wallet.publicKey, nonce: toBase64(state.nonce), validUntil: validUntil.toString(), instructions: instructions.map(encodeIx), falconSignature: toBase64(signature) },
   };
 }
 

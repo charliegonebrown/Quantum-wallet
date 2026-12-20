@@ -45,6 +45,7 @@ export async function actOnVault(op: VaultOp, holders: KeyHolder[]) {
   const id = await deliver(
     {
       action: "vault",
+      feePayer: payer,
       op,
       validUntil: validUntil.toString(),
       signers: signers.map((s, i) => ({ publicKey: holders[i].vault.publicKey, nonce: toBase64(s.nonce), falconSignature: signatures[i] })),

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Activate, Gate } from "@/components/gate";
+import { HealthNotice } from "@/components/health";
 import { Scanner, type Scanned } from "@/components/scanner";
 import { AddressBlock, Btn, Field, Fingerprint, Header, Icon, Notice } from "@/components/ui";
 import { isAddress } from "@/lib/account";
@@ -80,6 +81,7 @@ function Send({ wallet }: { wallet: Stored }) {
       {scan && <Scanner onClose={() => setScan(false)} onScan={scanned} />}
       <Header title={q ? "Review" : "Send"} back />
       <div className="px-5">
+        <HealthNotice address={wallet.address} />
         {!q ? (<>
           {state.value && !state.value.active && <div className="mb-4"><Activate wallet={wallet} state={state.value} done={state.refresh} /></div>}
           {!!held.value?.length && <div role="group" aria-label="What to send" className="mb-3 flex gap-2 overflow-x-auto">{[{ mint: "", symbol: "SOL" }, ...held.value.filter((t) => !hidden.includes(t.mint) || t.mint === asset)].map((t) => <button key={t.mint} aria-pressed={asset === t.mint} onClick={() => { setAsset(t.mint); setAmt(""); }} className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${asset === t.mint ? "bg-bone text-ink" : "bg-panel text-silver"}`}>{t.symbol}</button>)}</div>}

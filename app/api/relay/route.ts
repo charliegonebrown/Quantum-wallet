@@ -49,21 +49,48 @@ function base58(text: string): Uint8Array {
   return Uint8Array.from(bytes.reverse());
 }
 
-let payer: Promise<Keypair> | undefined;
-function relayer() {
-  payer ??= (async () => {
-    try {
-      const text = process.env.RELAYER_KEY!.trim();
-      const secret = text.startsWith("[") ? Uint8Array.from(JSON.parse(text)) : base58(text);
-      if (secret.length !== 64) throw new Error();
-      return await Keypair.fromSeed(secret.slice(0, 32));
-    } catch {
-      // No detail: the original error could quote the key.
-      payer = undefined;
-      throw new Refused("The relayer isn't set up: RELAYER_KEY is missing or isn't a private key.", 503);
-    }
+/**
+ * The fee keys: RELAYER_KEY, and RELAYER_KEY_BACKUP if it is set, a separate
+ * wallet. The backup takes over when the first runs low, so one drained or
+ * empty key doesn't stop sending.
+ */
+let payers: Promise<Keypair[]> | undefined;
+function feeKeys() {
+  payers ??= (async () => {
+    const read = async (name: string) => {
+      try {
+        const text = process.env[name]!.trim();
+        const secret = text.startsWith("[") ? Uint8Array.from(JSON.parse(text)) : base58(text);
+        if (secret.length !== 64) throw new Error();
+        return await Keypair.fromSeed(secret.slice(0, 32));
+      } catch {
+        // No detail: the original error could quote the key.
+        payers = undefined;
+        throw new Refused(`The relayer isn't set up: ${name} is missing or isn't a private key.`, 503);
+      }
+    };
+    return [await read("RELAYER_KEY"), ...(process.env.RELAYER_KEY_BACKUP?.trim() ? [await read("RELAYER_KEY_BACKUP")] : [])];
   })();
-  return payer;
+  return payers;
+}
+const LOW = 50_000_000; // 0.05 SOL: about 10,000 transactions' fees.
+let chosen: { key: Keypair; at: number } | undefined;
+/** The key to pay with now: the first with enough SOL, else the fullest. */
+async function current() {
+  const keys = await feeKeys();
+  if (keys.length === 1) return keys[0];
+  if (chosen && Date.now() - chosen.at < 30_000) return chosen.key;
+  const balances = await Promise.all(keys.map((k) => connection.getBalance(k.publicKey).catch(() => 0)));
+  const i = balances.findIndex((b) => b >= LOW);
+  chosen = { key: keys[i >= 0 ? i : balances.indexOf(Math.max(...balances))], at: Date.now() };
+  return chosen.key;
+}
+/** The key a request was signed for, which must be one of ours; or the current one. */
+async function relayer(feePayer?: unknown) {
+  if (feePayer === undefined) return current();
+  const key = (await feeKeys()).find((k) => k.publicKey.toBase58() === feePayer);
+  if (!key) throw new Refused("Talon's fee payer changed. Review it again.");
+  return key;
 }
 
 /** Per server instance, so a brake and not a wall. The balance is what can be lost. */
@@ -77,8 +104,7 @@ function limit(request: Request, action: string, most: number) {
   calls.set(`${action}/${ip}`, [...recent, now]);
 }
 
-async function send(instructions: TransactionInstruction[]) {
-  const key = await relayer();
+async function send(instructions: TransactionInstruction[], key: Keypair) {
   const { blockhash } = await connection.getLatestBlockhash();
   const tx = createV1Transaction({ feePayer: key.publicKey, instructions, recentBlockhash: blockhash });
   await tx.sign([key]);
@@ -89,8 +115,7 @@ async function send(instructions: TransactionInstruction[]) {
  * What a signed transfer would change, from Solana itself, without sending it.
  * The same signature still works afterwards: nothing was used up.
  */
-async function simulate(instructions: TransactionInstruction[], watch: { who: "you" | "them"; wallet: PublicKey; token?: PublicKey }[]) {
-  const key = await relayer();
+async function simulate(key: Keypair, instructions: TransactionInstruction[], watch: { who: "you" | "them"; wallet: PublicKey; token?: PublicKey }[]) {
   const { blockhash } = await connection.getLatestBlockhash();
   const tx = createV1Transaction({ feePayer: key.publicKey, instructions, recentBlockhash: blockhash });
   await tx.sign([key]);
@@ -114,8 +139,7 @@ async function simulate(instructions: TransactionInstruction[], watch: { who: "y
 }
 
 /** What an app's transaction does to this wallet: SOL, tokens, and anything that hands control away. */
-async function appChanges(instructions: TransactionInstruction[], account: ReturnType<typeof falconAccount>, built: TransactionInstruction[]): Promise<AppChanges> {
-  const key = await relayer();
+async function appChanges(key: Keypair, instructions: TransactionInstruction[], account: ReturnType<typeof falconAccount>, built: TransactionInstruction[]): Promise<AppChanges> {
   const { blockhash } = await connection.getLatestBlockhash();
   const tx = createV1Transaction({ feePayer: key.publicKey, instructions: built, recentBlockhash: blockhash });
   await tx.sign([key]);
@@ -156,7 +180,7 @@ async function appChanges(instructions: TransactionInstruction[], account: Retur
 /** A transaction another app wrote. Checked here as in the browser, then signed for by Falcon. */
 async function appTx(body: any, request: Request) {
   const publicKey = fromBase64(body.publicKey, 897), account = falconAccount(publicKey);
-  const [key, validUntil] = await Promise.all([relayer(), expiry(body.validUntil)]);
+  const [key, validUntil] = await Promise.all([relayer(body.feePayer), expiry(body.validUntil)]);
   let instructions;
   try {
     instructions = readAppIxs(body.instructions, publicKey, key.publicKey.toBase58());
@@ -167,10 +191,10 @@ async function appTx(body: any, request: Request) {
   const built = prepared.finish([verified(body.falconSignature, prepared.messages[0], publicKey)]);
   if (body.preview === true) {
     limit(request, "preview", 120);
-    return { changes: await appChanges(instructions, account, built) };
+    return { changes: await appChanges(key, instructions, account, built) };
   }
   limit(request, "app", 60);
-  return { signature: await send(built) };
+  return { signature: await send(built, key) };
 }
 
 async function activate(body: any, request: Request) {
@@ -185,7 +209,8 @@ async function activate(body: any, request: Request) {
     throw new Refused(`Receive at least ${deposit / 1e9} SOL first. Solana keeps it as this wallet's deposit.`);
   }
   limit(request, "activate", 10);
-  return { signature: await send(account.initialize((await relayer()).publicKey)) };
+  const key = await current();
+  return { signature: await send(account.initialize(key.publicKey), key) };
 }
 
 async function expiry(text: unknown) {
@@ -213,18 +238,18 @@ async function vaultOp(body: any, request: Request) {
   const op = readOp(body.op);
   if (!Array.isArray(body.signers) || body.signers.length > 2) throw new Refused("Bad request.");
   const signers = body.signers.map((s: any) => ({ publicKey: fromBase64(s?.publicKey, 897), nonce: fromBase64(s?.nonce, 32) }));
-  const [key, validUntil] = await Promise.all([relayer(), expiry(body.validUntil)]);
+  const [key, validUntil] = await Promise.all([relayer(body.feePayer), expiry(body.validUntil)]);
   const prepared = prepareVault(op, signers, validUntil, key.publicKey.toBase58());
   const signatures = prepared.messages.map((message, i) => verified(body.signers[i].falconSignature, message, signers[i].publicKey));
   limit(request, "vault", 60);
-  return { signature: await send(prepared.finish(signatures)) };
+  return { signature: await send(prepared.finish(signatures), key) };
 }
 
 /** What has waited needs no signature: its owner signed when they asked. */
 async function vaultExecute(body: any, request: Request) {
   if (![body.vault, body.to].every((a) => typeof a === "string" && isAddress(a)) || !/^\d{1,19}$/.test(body.id)) throw new Refused("Bad request.");
   limit(request, "vault", 60);
-  return { signature: await send([program.execute(new PublicKey(body.vault), new PublicKey(body.to), BigInt(body.id))]) };
+  return { signature: await send([program.execute(new PublicKey(body.vault), new PublicKey(body.to), BigInt(body.id))], await current()) };
 }
 
 async function transfer(body: any, request: Request) {
@@ -239,7 +264,7 @@ async function transfer(body: any, request: Request) {
     token = { mint, decimals, rent: BigInt(rent) };
   }
   const publicKey = fromBase64(body.publicKey, 897);
-  const [key, validUntil] = await Promise.all([relayer(), expiry(body.validUntil)]);
+  const [key, validUntil] = await Promise.all([relayer(body.feePayer), expiry(body.validUntil)]);
 
   const prepared = prepareTransfer({
     publicKey,
@@ -255,14 +280,14 @@ async function transfer(body: any, request: Request) {
     limit(request, "preview", 120);
     const you = falconAccount(publicKey).address, them = new PublicKey(body.to), mint = token && new PublicKey(token.mint);
     return {
-      changes: await simulate(prepared.finish([signature]), [
+      changes: await simulate(key, prepared.finish([signature]), [
         { who: "you", wallet: you, token: mint && tokenAccount(you, mint) },
         { who: "them", wallet: them, token: mint && tokenAccount(them, mint) },
       ]),
     };
   }
   limit(request, "send", 60);
-  return { signature: await send(prepared.finish([signature])) };
+  return { signature: await send(prepared.finish([signature]), key) };
 }
 
 const respond = async (work: () => Promise<object>) => {
@@ -283,7 +308,7 @@ const respond = async (work: () => Promise<object>) => {
   }
 };
 
-export const GET = () => respond(async () => ({ payer: (await relayer()).publicKey.toBase58() }));
+export const GET = () => respond(async () => ({ payer: (await current()).publicKey.toBase58() }));
 
 export const POST = (request: Request) =>
   respond(async () => {
