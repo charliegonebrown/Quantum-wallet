@@ -12,7 +12,7 @@ function Send({ wallet }: { wallet: Stored }) {
   const state = useWalletState(wallet.address);
   const [to, setTo] = useState(""); const [amt, setAmt] = useState(""); const [q, setQ] = useState<Quote | null>(null);
   const [left, setLeft] = useState(TTL); const [pw, setPw] = useState(""); const [busy, setBusy] = useState(""); const [fail, setFail] = useState("");
-  const [sent, setSent] = useState(""); const [result, setResult] = useState<"pending" | "confirmed" | "failed" | "unknown">("pending");
+  const [sent, setSent] = useState<string | null>(null); const [result, setResult] = useState<"pending" | "confirmed" | "failed" | "unknown">("pending");
   const lamports = parseAmount(amt); const max = state.value?.spendable ?? 0;
   const err = to && !isAddress(to) ? "Enter a valid Solana address." : to === wallet.address ? "That's your own address." : amt && lamports === null ? "Enter an amount in SOL." : state.value && lamports && lamports > BigInt(max) ? "That's more than your balance." : "";
   const ready = !!to && !!lamports && !err && !!state.value?.active && !busy;
@@ -24,13 +24,13 @@ function Send({ wallet }: { wallet: Stored }) {
   }, [q]);
   useEffect(() => { if (sent) waitFor(sent).then(setResult, () => setResult("unknown")); }, [sent]);
   const review = async () => { setBusy("Checking…"); setFail(""); try { setQ(await quote(wallet, to, lamports!)); } catch (e) { setFail((e as Error).message); } setBusy(""); };
-  const sign = async () => { setBusy("Signing…"); setFail(""); try { setSent(await signAndSend(wallet, q!, pw)); setPw(""); } catch (e) { setFail((e as Error).message); } setBusy(""); };
+  const sign = async () => { setBusy("Signing…"); setFail(""); try { const id = await signAndSend(wallet, q!, pw); if (!id) setResult("confirmed"); setSent(id ?? ""); setPw(""); } catch (e) { setFail((e as Error).message); } setBusy(""); };
   const mm = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-  if (sent && q) return (
+  if (sent !== null && q) return (
     <main><Header title={result === "confirmed" ? "Sent" : "Sending"} /><div className="px-5"><div className={`grid h-14 w-14 place-items-center rounded-full border ${result === "failed" ? "border-warn/40 text-warn" : "border-ice/40 text-ice"}`}><Icon n={result === "confirmed" ? "check" : "clock"} s={26} /></div>
       <p role="status" className="mt-6 font-display text-3xl font-semibold">{result === "confirmed" ? `${sol(Number(q.lamports))} SOL sent` : result === "failed" ? "This transfer failed" : `${sol(Number(q.lamports))} SOL on its way`}</p>
       <p className="mt-2 text-mute">{result === "confirmed" ? "Confirmed on Solana devnet, signed by your Falcon key." : result === "failed" ? "Nothing left your wallet." : result === "unknown" ? "Devnet is slow to confirm. Check Activity before you send again." : "The network is confirming it."}</p>
-      <div className="mt-8 space-y-2"><Btn href="/">Back to wallet</Btn><a href={explorer("tx", sent)} target="_blank" rel="noreferrer" className="block py-3 text-center text-sm text-ice">See it on Solana Explorer</a></div></div></main>
+      <div className="mt-8 space-y-2"><Btn href="/">Back to wallet</Btn><a href={sent ? explorer("tx", sent) : explorer("address", wallet.address)} target="_blank" rel="noreferrer" className="block py-3 text-center text-sm text-ice">See it on Solana Explorer</a></div></div></main>
   );
   return (
     <main>

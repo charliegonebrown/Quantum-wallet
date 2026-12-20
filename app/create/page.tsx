@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { AddressBlock, Btn, Field, Fingerprint, Header, Icon } from "@/components/ui";
 import { programsLocked } from "@/lib/chain";
-import { MIN_PASSWORD, backupText, createVault, parseBackup, store, unlock, type Stored } from "@/lib/vault";
+import { backupText, createVault, parseBackup, store, unlock, weakness, type Stored } from "@/lib/vault";
 import { activate, useStored } from "@/lib/wallet";
 
 const message = (e: unknown) => (e as Error).message;
@@ -24,7 +24,7 @@ export default function Page() {
 
 function Create({ other }: { other: () => void }) {
   const [pw, setPw] = useState(""); const [pw2, setPw2] = useState(""); const [busy, setBusy] = useState(false); const [fail, setFail] = useState("");
-  const err = pw && pw.length < MIN_PASSWORD ? `Use at least ${MIN_PASSWORD} characters. A few random words work well.` : pw2 && pw !== pw2 ? "Passwords don't match." : "";
+  const err = pw && weakness(pw) ? weakness(pw) : pw2 && pw !== pw2 ? "Passwords don't match." : "";
   const go = async () => {
     setBusy(true); setFail(""); await paint();
     try { const wallet = { ...(await createVault(pw)), backedUp: false }; store(wallet); activate(wallet).catch(() => {}); } catch (e) { setFail(message(e)); setBusy(false); }

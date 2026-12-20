@@ -1,6 +1,8 @@
 /**
  * Pays the network fee for a Falcon account. It can refuse to send, and no
- * more: the Falcon signature covers the receiver, the amount and this payer.
+ * more: the Falcon signature covers every instruction, so the receiver, the
+ * amount and the expiry. Someone else may pay for the same transaction: it
+ * does the same thing, once.
  *
  * It takes a few values, never instructions, and builds the transaction
  * itself, so nobody can have its key sign anything else.
@@ -141,6 +143,9 @@ export const GET = () => respond(async () => ({ payer: (await relayer()).publicK
 
 export const POST = (request: Request) =>
   respond(async () => {
+    // Other websites can't make their visitors spend this relayer.
+    if (!request.headers.get("content-type")?.startsWith("application/json")) throw new Refused("Send JSON.", 415);
+    limit(request, "any", 300);
     const text = await request.text();
     if (text.length > 8_000) throw new Refused("Too large.", 413);
     let body: any;

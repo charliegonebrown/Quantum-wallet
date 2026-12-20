@@ -44,8 +44,16 @@ async function passwordKey(password: string, salt: Uint8Array<ArrayBuffer>) {
   );
 }
 
+/** What is wrong with a new password, if anything. The backup file can be guessed at offline, for years. */
+export function weakness(password: string): string {
+  if (password.length < MIN_PASSWORD) return `Use at least ${MIN_PASSWORD} characters. A few random words work well.`;
+  if (new Set(password.toLowerCase()).size < 6 || /^[\d\s.+-]+$/.test(password)) return "Too easy to guess. Try four random words.";
+  if (/^(.{1,5})\1+$/i.test(password) || /password|qwerty|12345678/i.test(password)) return "Too easy to guess. Try four random words.";
+  return "";
+}
+
 export async function createVault(password: string): Promise<Vault> {
-  if (password.length < MIN_PASSWORD) throw new Error(`Use at least ${MIN_PASSWORD} characters.`);
+  if (weakness(password)) throw new Error(weakness(password));
   const keys = falcon.keygen(crypto.getRandomValues(new Uint8Array(48)));
   try {
     const address = falconAccount(keys.publicKey).address.toBase58();

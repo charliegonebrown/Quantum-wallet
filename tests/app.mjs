@@ -21,7 +21,7 @@ const context = await browser.newContext({ viewport: { width: 390, height: 844 }
 const page = await context.newPage();
 const problems = [];
 page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
-page.on("console", (m) => { if (m.type() === "error" && !/429|Failed to load resource/.test(m.text())) problems.push(m.text()); });
+page.on("console", (m) => { if (m.type() === "error" && !/429|Failed to load resource|ERR_FAILED/.test(m.text())) problems.push(m.text()); });
 /** Saved, and printed small, so a run can be looked at from its log alone. */
 const shot = async (name) => {
   await page.screenshot({ path: `shots/${name}.png`, fullPage: true });
@@ -37,6 +37,8 @@ try {
   await shot("1-welcome");
 
   await page.getByRole("link", { name: "Create wallet" }).click();
+  await page.getByLabel("Password", { exact: true }).fill("aaaaaaaaaaaaaa");
+  await page.getByText("Too easy to guess").waitFor();
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Confirm password").fill(PASSWORD);
   await shot("2-create");
@@ -101,7 +103,7 @@ try {
   await shot("7-sent");
   check(Number(await connection.getBalance(friend)) === 5_000_000, "the Falcon-signed transfer arrives in full");
 
-  const post = async (body) => { const r = await fetch(`${APP}/api/relay`, { method: "POST", body: JSON.stringify(body) }); return [r.status, (await r.json()).error]; };
+  const post = async (body, type = "application/json") => { const r = await fetch(`${APP}/api/relay`, { method: "POST", headers: { "content-type": type }, body: JSON.stringify(body) }); return [r.status, (await r.json()).error]; };
   const thief = (await Keypair.generate()).publicKey.toBase58();
   for (const [what, change] of [["another receiver", { to: thief }], ["another amount", { lamports: "9000000" }], ["another expiry", { validUntil: String(BigInt(sendBody.validUntil) + 1n) }]]) {
     const [status, error] = await post({ ...sendBody, ...change });
@@ -109,8 +111,34 @@ try {
   }
   const [again, why] = await post(sendBody);
   check(again === 400, `the relayer can't send it twice  (${why})`);
+  check((await post(sendBody, "text/plain"))[0] === 415, "another website can't use the relayer through its visitors");
   check((await post({ action: "anything" }))[0] === 400, "the relayer refuses unknown requests");
   check(Number(await connection.getBalance(friend)) === 5_000_000, "and the friend was paid once");
+
+  // The answer gets lost after the transfer is sent: it must not look like a failure.
+  await page.route("**/api/relay", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await page.goto(`${APP}/send`);
+  await page.getByText("Available 0.015 SOL").waitFor({ timeout: 90_000 });
+  await page.getByPlaceholder("0", { exact: true }).fill("1,500");
+  await page.getByText("Enter an amount in SOL").waitFor();
+  check(true, "an ambiguous amount is refused");
+  await page.getByPlaceholder("0", { exact: true }).fill("0.002");
+  await page.getByLabel("Recipient").fill("4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn");
+  await page.getByRole("button", { name: "Review" }).click();
+  await page.getByText("isn't a wallet").waitFor({ timeout: 60_000 });
+  check(true, "sending to a program is refused");
+  await page.getByLabel("Recipient").fill(friend.toBase58());
+  await page.getByRole("button", { name: "Review" }).click();
+  await page.getByText("You send").waitFor({ timeout: 60_000 });
+  await page.getByLabel("Wallet password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign and send" }).click();
+  await page.getByText("0.002 SOL sent").waitFor({ timeout: 120_000 });
+  check(Number(await connection.getBalance(friend)) === 7_000_000, "a lost answer is recognised as sent, so nobody pays twice");
+  await page.unroute("**/api/relay");
 
   await page.goto(`${APP}/activity`);
   await page.getByText("Sent", { exact: false }).first().waitFor({ timeout: 90_000 });

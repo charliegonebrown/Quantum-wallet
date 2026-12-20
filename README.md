@@ -32,6 +32,7 @@ replace them. That must be locked before this could protect anything of value.
 | File | Purpose |
 |---|---|
 | `tests/falcon-vault.ts` | Spends from a Falcon account, and checks that four attacks fail |
+| `tests/attacks.ts` | 14 attacks straight on the programs, all of which must fail |
 | `.github/workflows/falcon-test.yml` | Runs it on GitHub Actions |
 | `.github/workflows/devnet.yml` | Builds, deploys and tests the programs on devnet (started by hand) |
 

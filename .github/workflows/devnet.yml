@@ -81,6 +81,7 @@ jobs:
           (cd vendor/vector && bun install --frozen-lockfile)
           ln -s vendor/vector/node_modules node_modules
           bun tests/falcon-vault.ts
+          bun tests/attacks.ts
       - if: failure()
         run: tail -n 100 validator.log || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -176,7 +177,9 @@ jobs:
           VECTOR_ID: ${{ needs.addresses.outputs.vector }}
           FALCON_ID: ${{ needs.addresses.outputs.falcon }}
       - name: Test on devnet
-        run: bun tests/falcon-vault.ts
+        run: |
+          bun tests/falcon-vault.ts
+          bun tests/attacks.ts
         env:
           RPC_URL: ${{ env.DEVNET_RPC }}
           PAYER_FILE: ${{ runner.temp }}/keys/test.json

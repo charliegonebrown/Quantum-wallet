@@ -65,13 +65,19 @@ export function useHistory(address: string | undefined, limit: number) {
   return useLive<Tx[]>(address ? load : null, 45);
 }
 
+/** The relayer said no: nothing was sent. Any other failure leaves that open. */
+class Declined extends Error {}
+
 async function relay<T>(body?: object): Promise<T> {
   const response = await fetch("/api/relay", {
     method: body ? "POST" : "GET",
     ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   });
   const answer = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(answer.error ?? "The relayer isn't answering. Try again shortly.");
+  if (!response.ok) {
+    const text = answer.error ?? "The relayer isn't answering. Try again shortly.";
+    throw response.status < 500 && answer.error ? new Declined(text) : new Error(text);
+  }
   return answer;
 }
 
@@ -83,6 +89,8 @@ export async function activate(wallet: Stored) {
 
 /** SOL as typed, in lamports. Null if it isn't an amount. */
 export function parseAmount(text: string): bigint | null {
+  // "1,500" is fifteen hundred to some and one and a half to others.
+  if (/,\d{3}$/.test(text.trim())) return null;
   const match = /^(\d{0,9})(?:[.,](\d{0,9}))?$/.exec(text.trim());
   if (!match || !(match[1] || match[2])) return null;
   return BigInt(match[1] || 0) * 1_000_000_000n + BigInt((match[2] ?? "").padEnd(9, "0"));
@@ -106,7 +114,11 @@ export async function quote(wallet: Stored, to: string, lamports: bigint): Promi
   return { to, lamports, nonce: state.nonce, validUntil, feePayer: payer };
 }
 
-export async function signAndSend(wallet: Stored, q: Quote, password: string): Promise<string> {
+/**
+ * Signs and sends. Returns the transaction, or null if it landed but its
+ * signature got lost on the way back.
+ */
+export async function signAndSend(wallet: Stored, q: Quote, password: string): Promise<string | null> {
   const publicKey = fromBase64(wallet.publicKey, 897);
   const prepared = prepareTransfer({ ...q, publicKey });
   const secret = await unlock(wallet, password);
@@ -116,14 +128,26 @@ export async function signAndSend(wallet: Stored, q: Quote, password: string): P
   } finally {
     secret.fill(0);
   }
-  const sent = await relay<{ signature: string }>({
-    action: "send",
-    publicKey: wallet.publicKey,
-    to: q.to,
-    lamports: q.lamports.toString(),
-    validUntil: q.validUntil.toString(),
-    nonce: toBase64(q.nonce),
-    falconSignature: toBase64(signature),
-  });
-  return sent.signature;
+  try {
+    const sent = await relay<{ signature: string }>({
+      action: "send",
+      publicKey: wallet.publicKey,
+      to: q.to,
+      lamports: q.lamports.toString(),
+      validUntil: q.validUntil.toString(),
+      nonce: toBase64(q.nonce),
+      falconSignature: toBase64(signature),
+    });
+    return sent.signature;
+  } catch (error) {
+    if (error instanceof Declined) throw error;
+    // The answer was lost, perhaps after it was sent. Paying again could pay
+    // twice, so ask the chain: once it lands, its digest is the account's nonce.
+    for (let i = 0; i < 12; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      const state = await walletState(wallet.address).catch(() => null);
+      if (state?.nonce && toBase64(state.nonce) === toBase64(prepared.digest)) return null;
+    }
+    throw new Error("The connection dropped, so this may still arrive. Wait two minutes and check your balance before you send again.");
+  }
 }
