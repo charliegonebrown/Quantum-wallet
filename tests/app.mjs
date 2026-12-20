@@ -73,6 +73,10 @@ try {
   check(!ran, "injected code doesn't run");
   problems.length = 0; // The browser reports the injection it just blocked.
 
+  await page.goto(APP);
+  await page.getByText("Add SOL").waitFor({ timeout: 90_000 });
+  await page.getByText("Your balance shows here").waitFor({ timeout: 90_000 });
+  await shot("3b-home-empty");
   const publicKey = (await stored()).publicKey;
   const early = await fetch(`${APP}/api/relay`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "activate", publicKey }) });
   check(early.status === 400, `the relayer won't pay for an account  (${(await early.json()).error})`);

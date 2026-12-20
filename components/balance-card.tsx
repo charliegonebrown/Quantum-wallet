@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Pills } from "@/components/ui";
+import { Fingerprint, Pills } from "@/components/ui";
 import { short, sol, type Tx } from "@/lib/wallet";
 
 const RANGES = { "1D": 1, "1W": 7, "1M": 30, All: 0 } as const;
@@ -13,6 +13,18 @@ function steps(txs: Tx[], now: number): { time: number; value: number }[] {
   for (const t of txs) { if (!t.time) continue; points.unshift({ time: t.time, value: Math.max(0, value) }); value += t.kind === "sent" ? t.amount : -t.amount; }
   if (points.length) points.unshift({ time: 0, value: Math.max(0, value) });
   return points;
+}
+
+/** The chart before there is anything to draw: its dotted lines, and liquid at rest. */
+function Empty() {
+  // One period is as wide as the view, so moving by it loops without a seam.
+  const wave = (level: number, height: number) => { const q = (W + 7) / 4; return `M0 ${level}${[0, 1, 2, 3].map(() => `q${q / 2} ${-height} ${q} 0t${q} 0`).join("")}V${H}H0Z`; };
+  return (
+    <svg viewBox={`0 -26 ${W + 7} ${H + 33}`} className="w-full overflow-hidden rounded-b-2xl" aria-hidden>
+      {[0, 0.5, 1].map((g) => <line key={g} x1="0" x2={W + 7} y1={H * g} y2={H * g} stroke="#0b0b0a" strokeOpacity=".22" strokeDasharray="3 5" />)}
+      <path className="wave-slow" d={wave(88, 12)} fill="#0b0b0a" fillOpacity=".08" /><path className="wave" d={wave(97, 9)} fill="#0b0b0a" fillOpacity=".13" />
+    </svg>
+  );
 }
 
 export function BalanceCard({ address, spendable, txs }: { address: string; spendable?: number; txs?: Tx[] }) {
@@ -32,9 +44,9 @@ export function BalanceCard({ address, spendable, txs }: { address: string; spen
   const move = (e: React.PointerEvent<SVGSVGElement>) => { const box = e.currentTarget.getBoundingClientRect(); setAt(Math.min(W, Math.max(0, ((e.clientX - box.left) / box.width) * (W + 7)))); };
   const px = x(time), bubble = Math.min(W - 34, Math.max(34, px));
   return (
-    <section className="mt-5 rounded-[32px] bg-gold p-5 text-ink">
-      <div className="flex items-center justify-between text-sm font-medium"><span>Balance</span><span className="rounded-full bg-ink/10 px-3 py-1 font-mono text-xs">{short(address)}</span></div>
-      <p className="mt-1 font-display text-[52px] font-semibold leading-none tracking-tight">{part ? Number(whole).toLocaleString("en-US") : whole}{part && <span className="text-3xl">.{part}</span>}<span className="ml-2 text-xl">SOL</span></p>
+    <section className="mt-5 rounded-[32px] gold p-5 text-ink">
+      <div className="flex items-center justify-between text-sm font-medium"><span>Balance</span><span className="rounded-full gold-clear px-3 py-1 font-mono text-xs">{short(address)}</span></div>
+      <div className="mt-2 flex items-center justify-between gap-3"><p className={`font-display font-semibold leading-none tracking-tight ${whole.length > 2 ? "text-[38px]" : "text-[52px]"}`}>{part ? Number(whole).toLocaleString("en-US") : whole}{part && <span className="text-3xl">.{part}</span>}<span className="ml-2 text-xl">SOL</span></p><Fingerprint address={address} size={54} className="text-ink" /></div>
       {all.length ? (
         <svg viewBox={`0 -26 ${W + 7} ${H + 33}`} className="mt-4 w-full touch-pan-y" role="img" aria-label={`Balance over time, now ${sol(spendable!)} SOL`} onPointerMove={move} onPointerDown={move} onPointerLeave={() => setAt(null)}>
           <defs><linearGradient id="fade" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#0b0b0a" stopOpacity=".22" /><stop offset="1" stopColor="#0b0b0a" stopOpacity="0" /></linearGradient></defs>
@@ -43,7 +55,9 @@ export function BalanceCard({ address, spendable, txs }: { address: string; spen
           <line x1={px} x2={px} y1={y(point.value)} y2={H} stroke="#0b0b0a" strokeDasharray="3 4" /><circle cx={px} cy={y(point.value)} r="5" fill="#0b0b0a" stroke="#ffd500" strokeWidth="2" />
           <g transform={`translate(${bubble} ${y(point.value) - 20})`}><rect x="-34" y="-11" width="68" height="22" rx="11" fill="#0b0b0a" /><text textAnchor="middle" y="4" fontSize="12" fontWeight="600" fill="#ffd500">{point.value.toFixed(4)}</text></g>
         </svg>
-      ) : <p className="mt-4 grid h-28 place-items-center rounded-2xl border border-dashed border-ink/30 px-6 text-center text-sm">{txs ? "Your balance over time shows here after your first deposit." : "Loading your balance history…"}</p>}
+      ) : (
+        <div className="relative mt-4"><Empty /><p className="absolute inset-x-0 top-[26%] text-center text-[13px] font-medium">{txs ? "Your balance shows here after a deposit" : "Loading…"}</p></div>
+      )}
       <div className="mt-4"><Pills dark options={Object.keys(RANGES) as Range[]} value={range} onChange={setRange} /></div>
     </section>
   );

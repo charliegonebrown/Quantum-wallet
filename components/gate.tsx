@@ -1,10 +1,9 @@
 "use client";
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { WalletState } from "@/lib/chain";
-import { Btn, Mark, NetworkTag, Notice } from "@/components/ui";
+import { Btn, Mark, NetworkTag, Strip } from "@/components/ui";
 import type { Stored } from "@/lib/vault";
-import { activate, sol, useStored } from "@/lib/wallet";
+import { activate, useStored } from "@/lib/wallet";
 
 /** Shows `children` once there is a wallet on this device, and a way to make one until then. */
 export function Gate({ children }: { children: (wallet: Stored) => React.ReactNode }) {
@@ -14,7 +13,7 @@ export function Gate({ children }: { children: (wallet: Stored) => React.ReactNo
   return (
     <main className="px-5 pt-5">
       <div className="flex items-center justify-between"><span className="font-display text-lg font-semibold">Quantum</span><NetworkTag /></div>
-      <div className="mt-5 grid h-64 place-items-center rounded-[32px] bg-gold text-ink"><Mark size={208} /></div>
+      <div className="mt-5 grid h-64 place-items-center rounded-[32px] gold text-ink"><Mark size={208} /></div>
       <h1 className="mt-7 font-display text-4xl font-semibold leading-tight">A Solana wallet held by a post-quantum key</h1>
       <p className="mb-6 mt-3 text-mute">Your Falcon-512 key is made on this device. Only its signature can move your SOL.</p>
       <div className="space-y-2"><Btn href="/create">Create wallet</Btn><Btn href="/create?restore" kind="ghost">Restore from backup</Btn></div>
@@ -28,6 +27,8 @@ export function Activate({ wallet, state, done }: { wallet: Stored; state: Walle
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const started = useRef(false);
   const go = async () => { setBusy(true); setErr(""); try { await activate(wallet); done(); } catch (e) { setErr((e as Error).message); } setBusy(false); };
   useEffect(() => { if (state.funded && !started.current) { started.current = true; void go(); } });
-  if (!state.funded) return <Notice action={<Link href="/receive" className="shrink-0 rounded-full bg-warn px-4 py-2 font-semibold text-ink">Receive</Link>}>Receive SOL to activate this wallet. Solana keeps {sol(state.deposit)} SOL of it as a deposit.</Notice>;
-  return <Notice action={!busy && <button onClick={go} className="shrink-0 rounded-full bg-warn px-4 py-2 font-semibold text-ink">Activate</button>}>{busy ? "Activating your wallet…" : err || "Activate this wallet so it can send."}</Notice>;
+  // Rounded up: a deposit a little too small would not activate it.
+  if (!state.funded) return <Strip icon="key" href="/receive" action="Add SOL">Activate with <span className="font-semibold">{(Math.ceil(state.deposit / 1e5) / 1e4).toFixed(4)} SOL</span></Strip>;
+  if (busy || !err) return <Strip icon="clock">Activating your wallet…</Strip>;
+  return <Strip icon="key" onClick={go} action="Try again">{err}</Strip>;
 }
