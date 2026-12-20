@@ -23,6 +23,7 @@ jobs:
     outputs:
       vector: ${{ steps.keys.outputs.vector }}
       falcon: ${{ steps.keys.outputs.falcon }}
+      guard: ${{ steps.keys.outputs.guard }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - id: keys
@@ -59,12 +60,14 @@ jobs:
         env:
           VECTOR_ID: ${{ needs.addresses.outputs.vector }}
           FALCON_ID: ${{ needs.addresses.outputs.falcon }}
+          GUARD_ID: ${{ needs.addresses.outputs.guard }}
       - name: Start a local validator with these builds
         run: |
           solana-test-validator --reset \
             --clone-feature-set --url "$DEVNET_RPC" \
             --upgradeable-program "$VECTOR_ID" programs-out/vector.so EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
             --upgradeable-program "$FALCON_ID" programs-out/falcon.so EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
+            --upgradeable-program "$GUARD_ID" programs-out/guard.so EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
             --account SysvarRent111111111111111111111111111111111 vendor/vector/fixtures/rent.json \
             --mint EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
             > validator.log 2>&1 &
@@ -76,6 +79,7 @@ jobs:
         env:
           VECTOR_ID: ${{ needs.addresses.outputs.vector }}
           FALCON_ID: ${{ needs.addresses.outputs.falcon }}
+          GUARD_ID: ${{ needs.addresses.outputs.guard }}
       - name: Test them locally
         run: |
           (cd vendor/vector && bun install --frozen-lockfile)
@@ -83,6 +87,11 @@ jobs:
           bun tests/falcon-vault.ts
           bun scripts/guardian.ts test
           bun tests/attacks.ts
+          bun tests/guard.ts
+        env:
+          GUARD_ID: ${{ needs.addresses.outputs.guard }}
+      - name: Print the lockfile if it isn't committed
+        run: git ls-files --error-unmatch programs/guard/Cargo.lock 2> /dev/null || { echo LOCK-BEGIN; gzip -9c programs/guard/Cargo.lock | base64 -w 4000; echo LOCK-END; }
       - if: failure()
         run: tail -n 100 validator.log || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -115,12 +124,13 @@ jobs:
           set -euo pipefail
           keys="$RUNNER_TEMP/keys"
           mkdir -m 700 "$keys"
-          node scripts/devnet-keys.mjs "$keys" payer guardian vector falcon vector-buffer falcon-buffer
+          node scripts/devnet-keys.mjs "$keys" payer guardian vector falcon guard vector-buffer falcon-buffer guard-buffer
           trap 'rm -rf "$keys"' EXIT
           solana config set --url "$DEVNET_RPC" --keypair "$keys/payer.json" > /dev/null
+          export GUARD_ID="$(solana-keygen pubkey "$keys/guard.json")"
           export PAYER_FILE="$keys/payer.json" GUARDIAN_FILE="$keys/guardian.json" RPC_URL="$DEVNET_RPC"
           echo "Balance before: $(solana balance)"
-          for name in vector falcon; do
+          for name in vector falcon guard; do
             so="programs-out/$name.so"
             id=$(solana-keygen pubkey "$keys/$name.json")
             if solana program dump "$id" "$RUNNER_TEMP/$name.live" > /dev/null 2>&1 &&
@@ -187,11 +197,14 @@ jobs:
         env:
           VECTOR_ID: ${{ needs.addresses.outputs.vector }}
           FALCON_ID: ${{ needs.addresses.outputs.falcon }}
+          GUARD_ID: ${{ needs.addresses.outputs.guard }}
       - name: Test on devnet
         run: |
           bun tests/falcon-vault.ts
           bun tests/attacks.ts
+          bun tests/guard.ts
         env:
+          GUARD_ID: ${{ needs.addresses.outputs.guard }}
           RPC_URL: ${{ env.DEVNET_RPC }}
           PAYER_FILE: ${{ runner.temp }}/keys/test.json
       - if: always()

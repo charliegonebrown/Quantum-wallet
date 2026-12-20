@@ -27,7 +27,11 @@ const keys = falcon.keygen(local ? new Uint8Array(48).fill(7) : read(process.env
 const guardian = falconAccount(keys.publicKey);
 
 const LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
-const PROGRAMS = { falcon: FALCON512, vector: PROGRAM_ID };
+const PROGRAMS: Record<string, PublicKey> = {
+  falcon: FALCON512,
+  vector: PROGRAM_ID,
+  ...(process.env.GUARD_ID && { guard: new PublicKey(process.env.GUARD_ID) }),
+};
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function retry<T>(work: () => Promise<T>): Promise<T> {
@@ -119,6 +123,7 @@ async function take() {
 
 async function release() {
   for (const [name, program] of Object.entries(PROGRAMS)) {
+    if (!(await connection.getAccountInfo(program))) continue; // Not deployed yet.
     const data = await programData(program);
     if ((await authority(data)) === guardian.address.toBase58()) {
       await asGuardian(setAuthority(data, guardian.address, payer.publicKey));

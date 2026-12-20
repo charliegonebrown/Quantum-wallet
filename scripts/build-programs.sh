@@ -40,6 +40,9 @@ build() {
 }
 build vector programs/vector
 build vector-falcon512 program
+(cd ../programs/guard && cargo test --lib)
+build ../programs/guard .
+cp ../programs/guard/target/deploy/talon_guard.so ../programs-out/guard.so
 cp vector/target/deploy/vector_program.so ../programs-out/vector.so
 cp vector-falcon512/target/deploy/vector_falcon512_program.so ../programs-out/falcon.so
 cd ../programs-out && ls -l && sha256sum *.so
