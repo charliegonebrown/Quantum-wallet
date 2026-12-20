@@ -274,6 +274,66 @@ try {
   await page.getByText("Manage tokens").waitFor({ timeout: 90_000 });
   await sleep(3000);
   check((await page.getByText("Unverified token").count()) === 0, "a hidden token leaves the home screen");
+  check((await page.getByText("Devnet · unaudited").count()) === 0, "the network tag is gone");
+
+  // An NFT: one token, no decimals, with Metaplex metadata pointing at a picture.
+  const META = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
+  const nft = await Keypair.generate(), nftHeld = await ata(me, nft.publicKey);
+  const metadata = (await PublicKey.findProgramAddress([new TextEncoder().encode("metadata"), META.toBytes(), nft.publicKey.toBytes()], META))[0];
+  const str = (t) => { const b = new TextEncoder().encode(t); return [...new Uint8Array(new Uint32Array([b.length]).buffer), ...b]; };
+  const uri = `https://raw.githubusercontent.com/charliegonebrown/Quantum-wallet/${process.env.GITHUB_REF_NAME ?? "main"}/public/nft-test.json`;
+  const mintNft = new VersionedTransaction(new TransactionMessage({
+    payerKey: payer.publicKey, recentBlockhash: (await connection.getLatestBlockhash()).blockhash,
+    instructions: [
+      SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: nft.publicKey, space: 82, lamports: Number(await connection.getMinimumBalanceForRentExemption(82)), programId: TOKEN }),
+      ix(TOKEN, [[nft.publicKey, false, true]], [20, 0, ...payer.publicKey.toBytes(), 0]),
+      ix(ATA, [[payer.publicKey, true, true], [nftHeld, false, true], [me, false, false], [nft.publicKey, false, false], [SystemProgram.programId, false, false], [TOKEN, false, false]], [1]),
+      ix(TOKEN, [[nft.publicKey, false, true], [nftHeld, false, true], [payer.publicKey, true, false]], [7, 1, 0, 0, 0, 0, 0, 0, 0]),
+      ix(META, [[metadata, false, true], [nft.publicKey, false, false], [payer.publicKey, true, false], [payer.publicKey, true, true], [payer.publicKey, true, false], [SystemProgram.programId, false, false], [new PublicKey("SysvarRent111111111111111111111111111111111"), false, false]],
+        [33, ...str("Talon Test Falcon"), ...str("TALON"), ...str(uri), 0, 0, 0, 0, 0, 1, 0]),
+    ],
+  }).compileToV0Message());
+  await mintNft.sign([payer, nft]);
+  await connection.sendTransaction(mintNft);
+  await sleep(6000);
+  await page.goto(`${APP}/nfts`);
+  await page.getByText("Talon Test Falcon").waitFor({ timeout: 90_000 });
+  await page.waitForFunction(() => [...document.images].some((i) => i.alt === "Talon Test Falcon" && i.complete && i.naturalWidth > 0), null, { timeout: 60_000 });
+  check(true, "an NFT shows with its name and picture, through our own server");
+  await shot("19-nfts");
+  const blocked = await fetch(`${APP}/api/nft?uri=${encodeURIComponent("https://localhost/x.json")}`);
+  check(blocked.status === 404, "the picture fetcher refuses addresses it mustn't reach");
+  await page.getByText("Talon Test Falcon").click();
+  await page.getByText("Available 1 ").waitFor({ timeout: 90_000 });
+  await page.getByPlaceholder("0", { exact: true }).fill("1");
+  await page.getByRole("button", { name: "Ada" }).click();
+  await page.getByRole("button", { name: "Review" }).click();
+  await page.getByText("You send").waitFor({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Sign with fingerprint" }).click();
+  await page.getByText(/ sent$/).waitFor({ timeout: 120_000 });
+  for (let i = 0; i < 20 && !(await connection.getAccountInfo(await ata(friend, nft.publicKey))); i++) await sleep(2000);
+  const theirNft = await connection.getAccountInfo(await ata(friend, nft.publicKey));
+  check(!!theirNft && new DataView(Uint8Array.from(theirNft.data).buffer).getBigUint64(64, true) === 1n, "the NFT is sent and arrives");
+
+  // Staking: a little, to the busiest validator, then out again in the same epoch.
+  await page.goto(`${APP}/stake`);
+  await page.getByRole("button", { name: "Stake SOL" }).click();
+  await page.getByRole("radio").first().waitFor({ timeout: 90_000 });
+  await page.getByLabel(/Amount in SOL/).fill("0.01");
+  await shot("20-stake");
+  const staked = Number(await connection.getBalance(me));
+  await page.getByRole("button", { name: "Stake", exact: true }).click();
+  await page.getByText(/staked\. It starts earning/).waitFor({ timeout: 120_000 });
+  await page.getByText("Starting next epoch").waitFor({ timeout: 90_000 });
+  check(true, "SOL is staked with a validator, signed with Falcon");
+  await page.getByRole("button", { name: "Unstake" }).click();
+  await page.getByRole("button", { name: "Unstake" }).last().click();
+  await page.getByText("Ready to withdraw").waitFor({ timeout: 120_000 });
+  await page.getByRole("button", { name: "Withdraw" }).click();
+  await page.getByRole("button", { name: "Withdraw" }).last().click();
+  await page.getByText(/is back in your wallet/).waitFor({ timeout: 120_000 });
+  for (let i = 0; i < 20 && Number(await connection.getBalance(me)) < staked; i++) await sleep(2000);
+  check(Number(await connection.getBalance(me)) === staked, "unstaked and withdrawn: every lamport comes back");
   await shot("8-activity");
 
   await page.goto(`${APP}/create`);
