@@ -59,7 +59,7 @@ function NewStake({ wallet, spendable, back, done }: { wallet: Stored; spendable
       <h2 className="font-display text-lg font-semibold">Stake SOL</h2>
       <Field label={`Amount in SOL (you have ${sol(spendable)})`} inputMode="decimal" placeholder="0" value={text} onChange={(e) => setText(e.target.value)} />
       <div><p className="mb-2 text-sm text-mute">Validator</p>
-        {!list ? <p className="text-sm text-mute">{fail || "Loading validators…"}</p> : <div role="radiogroup" aria-label="Validator" className="divide-y divide-line rounded-2xl bg-ink/40">{list.map((v) => (
+        {!list ? <p className="text-sm text-mute">{fail || "Loading validators…"}</p> : !list.length ? <p className="text-sm text-mute">No validator with a fair fee is up right now. Try again later.</p> : <div role="radiogroup" aria-label="Validator" className="divide-y divide-line rounded-2xl bg-ink/40">{list.map((v) => (
           <button key={v.vote} role="radio" aria-checked={v.vote === vote} onClick={() => setVote(v.vote)} className="flex w-full items-center justify-between px-4 py-3 text-left text-sm">
             <span className="font-mono">{short(v.vote)}</span><span className="text-mute">{v.commission}% fee · {Math.round(v.stake / 1e9).toLocaleString("en-US")} SOL staked</span><span className={`ml-3 h-4 w-4 shrink-0 rounded-full border ${v.vote === vote ? "border-bone bg-bone" : "border-mute"}`} />
           </button>))}</div>}

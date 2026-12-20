@@ -34,8 +34,8 @@ jobs:
           test=$(solana-keygen pubkey "$keys/test.json")
           lamports=$(solana balance --lamports "$test" | cut -d' ' -f1)
           echo "Deployer: $(solana balance), tests: $lamports lamports"
-          if [ "$lamports" -lt 300000000 ]; then
-            solana transfer "$test" 0.5 --allow-unfunded-recipient
+          if [ "$lamports" -lt 1500000000 ]; then
+            solana transfer "$test" 1.2 --allow-unfunded-recipient
           fi
         env:
           DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}

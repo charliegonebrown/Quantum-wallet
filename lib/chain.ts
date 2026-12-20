@@ -108,10 +108,10 @@ export async function holdings(address: string): Promise<Holding[]> {
 // ── Staking ──────────────────────────────────────────────────────────
 
 export type Validator = { vote: string; stake: number; commission: number };
-/** The busiest validators, which are likely to stay up. */
+/** The busiest validators that keep at most 10% of rewards: they are likely to stay up, and to pay. */
 export async function validators(): Promise<Validator[]> {
   const { current } = await rpc<{ current: { votePubkey: string; activatedStake: number; commission: number }[] }>("getVoteAccounts", [confirmed]);
-  return current.sort((a, b) => b.activatedStake - a.activatedStake).slice(0, 8).map((v) => ({ vote: v.votePubkey, stake: v.activatedStake, commission: v.commission }));
+  return current.filter((v) => v.commission <= 10).sort((a, b) => b.activatedStake - a.activatedStake).slice(0, 8).map((v) => ({ vote: v.votePubkey, stake: v.activatedStake, commission: v.commission }));
 }
 export const minimumStake = async () => (await rpc<{ value: number }>("getStakeMinimumDelegation", [confirmed])).value;
 

@@ -316,11 +316,16 @@ try {
   check(!!theirNft && new DataView(Uint8Array.from(theirNft.data).buffer).getBigUint64(64, true) === 1n, "the NFT is sent and arrives");
 
   // Staking: a little, to the busiest validator, then out again in the same epoch.
+  // Devnet's least stake is 1 SOL: lend it, and take it back after.
+  const loan = new VersionedTransaction(new TransactionMessage({ payerKey: payer.publicKey, recentBlockhash: (await connection.getLatestBlockhash()).blockhash, instructions: [SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: me, lamports: 1_010_000_000 })] }).compileToV0Message());
+  await loan.sign([payer]); await connection.sendTransaction(loan); await sleep(6000);
   await page.goto(`${APP}/stake`);
   await page.getByRole("button", { name: "Stake SOL" }).click();
   await page.getByRole("radio").first().waitFor({ timeout: 90_000 });
-  await page.getByLabel(/Amount in SOL/).fill("0.01");
+  await page.getByLabel(/Amount in SOL/).fill("1");
   await shot("20-stake");
+  const fees = (await page.getByText(/% fee/).allInnerTexts()).map((t) => parseInt(t));
+  check(fees.length > 0 && fees.every((f) => f <= 10), `only validators with a fair fee are offered  (${fees.join("%, ")}%)`);
   const staked = Number(await connection.getBalance(me));
   await page.getByRole("button", { name: "Stake", exact: true }).click();
   await page.getByText(/staked\. It starts earning/).waitFor({ timeout: 120_000 });
@@ -334,6 +339,13 @@ try {
   await page.getByText(/is back in your wallet/).waitFor({ timeout: 120_000 });
   for (let i = 0; i < 20 && Number(await connection.getBalance(me)) < staked; i++) await sleep(2000);
   check(Number(await connection.getBalance(me)) === staked, "unstaked and withdrawn: every lamport comes back");
+  await page.goto(`${APP}/send?to=${payer.publicKey.toBase58()}`);
+  await page.getByText(/Available 1\.0/).waitFor({ timeout: 90_000 });
+  await page.getByPlaceholder("0", { exact: true }).fill("1.01");
+  await page.getByRole("button", { name: "Review" }).click();
+  await page.getByText("You send").waitFor({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Sign with fingerprint" }).click();
+  await page.getByText(/ sent$/).waitFor({ timeout: 120_000 });
   await shot("8-activity");
 
   await page.goto(`${APP}/create`);
