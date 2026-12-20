@@ -6,6 +6,7 @@ import { Scanner, type Scanned } from "@/components/scanner";
 import { AddressBlock, Btn, Field, Fingerprint, Header, Icon, Notice } from "@/components/ui";
 import { isAddress } from "@/lib/account";
 import { waitFor } from "@/lib/chain";
+import { isSolName, resolveName } from "@/lib/names";
 import { lookalike, saveContact, useContacts } from "@/lib/contacts";
 import { hasPasskey, openWithPasskey } from "@/lib/passkey";
 import { useHidden } from "@/lib/hidden";
@@ -16,7 +17,7 @@ const TTL = 110; // A little less than the 300 slots the signature allows.
 export default function Page() { return <Gate>{(wallet) => <Send wallet={wallet} />}</Gate>; }
 function Send({ wallet }: { wallet: Stored }) {
   const state = useWalletState(wallet.address), held = useTokens(wallet.address), contacts = useContacts(), hidden = useHidden();
-  const [asset, setAsset] = useState(""); const [to, setTo] = useState(""); const [amt, setAmt] = useState(""); const [scan, setScan] = useState(false);
+  const [asset, setAsset] = useState(""); const [typed, setTo] = useState(""); const [amt, setAmt] = useState(""); const [scan, setScan] = useState(false);
   const [q, setQ] = useState<Quote | null>(null); const [left, setLeft] = useState(TTL); const [pw, setPw] = useState(""); const [usePw, setUsePw] = useState(false);
   const [busy, setBusy] = useState(""); const [fail, setFail] = useState(""); const [finger, setFinger] = useState(false);
   const [sent, setSent] = useState<string | null>(null); const [result, setResult] = useState<"pending" | "confirmed" | "failed" | "unknown">("pending");
@@ -29,6 +30,16 @@ function Send({ wallet }: { wallet: Stored }) {
   const token = held.value?.find((t) => t.mint === asset);
   const symbol = token?.symbol ?? "SOL", decimals = token?.decimals ?? 9;
   const balance = asset ? token?.amount : state.value && BigInt(state.value.spendable);
+  // A .sol name is looked up as it is typed, and only its owner is ever sent to.
+  const named = isSolName(typed), name = typed.trim().toLowerCase();
+  const [lookup, setLookup] = useState<{ name: string; address?: string; error?: string } | null>(null);
+  useEffect(() => {
+    if (!named) return setLookup(null);
+    setLookup(null);
+    const t = setTimeout(() => resolveName(name).then((address) => setLookup({ name, address }), (e) => setLookup({ name, error: (e as Error).message })), 350);
+    return () => clearTimeout(t);
+  }, [named, name]);
+  const to = named ? (lookup?.name === name && lookup.address) || "" : typed;
   const units = parseUnits(amt, decimals), contact = contacts.find((c) => c.address === to), twin = isAddress(to) ? lookalike(to, contacts) : undefined;
   const err = to && !isAddress(to) ? "Enter a valid Solana address." : to === wallet.address ? "That's your own address." : amt && units === null ? `Enter an amount in ${symbol}.` : balance !== undefined && units && units > balance ? "That's more than your balance." : "";
   const ready = !!to && !!units && !err && !!state.value?.active && balance !== undefined && !busy;
@@ -69,7 +80,8 @@ function Send({ wallet }: { wallet: Stored }) {
               <span className="whitespace-nowrap font-display text-2xl">{symbol}</span></div></label>
           <p className="mb-6 mt-3 flex justify-between px-1 text-sm text-mute"><span>{balance !== undefined ? `Available ${formatUnits(balance, decimals)} ${symbol}` : asset && held.value ? "You don't hold this token" : state.error || held.error || "Loading balance…"}</span><button onClick={() => setAmt(formatUnits(balance ?? 0n, decimals).replace(/\s/g, ""))} className="text-silver">Use max</button></p>
           {token && !token.known && <div className="mb-4"><Notice>This token is unverified. Anyone can make one and call it anything.</Notice></div>}
-          <div className="flex items-end gap-2"><div className="min-w-0 flex-1"><Field label="Recipient" value={to} onChange={(e) => setTo(e.target.value.trim())} placeholder="Paste a Solana address" spellCheck={false} autoCapitalize="none" autoCorrect="off" autoComplete="off" /></div><button onClick={() => setScan(true)} aria-label="Scan a QR code" className="grid h-[54px] w-[54px] shrink-0 place-items-center rounded-2xl bg-panel"><Icon n="scan" /></button></div>
+          <div className="flex items-end gap-2"><div className="min-w-0 flex-1"><Field label="Recipient" value={typed} onChange={(e) => setTo(e.target.value.trim())} placeholder="Address or name.sol" spellCheck={false} autoCapitalize="none" autoCorrect="off" autoComplete="off" /></div><button onClick={() => setScan(true)} aria-label="Scan a QR code" className="grid h-[54px] w-[54px] shrink-0 place-items-center rounded-2xl bg-panel"><Icon n="scan" /></button></div>
+          {named && <p role="status" className="mt-3 flex items-center gap-2 px-1 text-sm">{lookup?.address ? <><Fingerprint address={lookup.address} size={22} /><span className="text-silver">{lookup.name} is <span className="font-mono">{short(lookup.address)}</span></span></> : <span className={lookup?.error ? "text-warn" : "text-mute"}>{lookup?.error ?? "Looking up the name…"}</span>}</p>}
           {contacts.length > 0 ? <div aria-label="Contacts" role="group" className="mt-3 flex gap-2 overflow-x-auto">{contacts.map((c) => <button key={c.address} aria-pressed={c.address === to} onClick={() => setTo(c.address)} className={`flex shrink-0 items-center gap-2 rounded-full py-1.5 pl-2 pr-4 text-sm ${c.address === to ? "bg-bone text-ink" : "bg-panel"}`}><Fingerprint address={c.address} size={24} className={c.address === to ? "text-ink" : "text-silver"} />{c.name}</button>)}</div> : <p className="mt-3 px-1 text-sm text-mute"><Link href="/contacts" className="text-silver">Add contacts</Link> to send without pasting.</p>}
           {twin && <div className="mt-4"><Notice>This looks like {twin.name}&apos;s address, but it&apos;s a different one. Check every character.</Notice></div>}
           {(err || fail) && <p role="alert" className="mt-3 text-sm text-warn">{err || fail}</p>}
@@ -78,7 +90,7 @@ function Send({ wallet }: { wallet: Stored }) {
           <div className="rounded-[28px] card p-5"><p className="text-sm font-medium">You send</p>
           <p className="break-all font-display text-5xl font-semibold leading-tight">{formatUnits(q.lamports, q.decimals)}<span className="ml-2 text-2xl">{q.symbol}</span></p></div>
           <dl className="mt-6 divide-y divide-line rounded-[28px] bg-panel px-5 text-[15px]">
-            <div className="py-4"><div className="mb-3 flex items-center justify-between"><dt className="text-mute">To {contact && <span className="font-medium text-bone">{contact.name}</span>}</dt><Fingerprint address={q.to} size={48} /></div><dd><AddressBlock address={q.to} /></dd></div>
+            <div className="py-4"><div className="mb-3 flex items-center justify-between"><dt className="text-mute">To {contact ? <span className="font-medium text-bone">{contact.name}</span> : named && <span className="font-medium text-bone">{name}</span>}</dt><Fingerprint address={q.to} size={48} /></div><dd><AddressBlock address={q.to} /></dd></div>
             {!!q.token?.rent && <div className="flex justify-between gap-4 py-4"><dt className="text-mute">Opening their {q.symbol} account</dt><dd className="whitespace-nowrap">{sol(Number(q.token.rent))} SOL</dd></div>}
             <div className="flex justify-between py-4"><dt className="text-mute">Network fee</dt><dd>Paid for you</dd></div>
             <div className="py-4"><div className="flex justify-between"><dt className="text-mute">Expires in</dt><dd className={left === 0 ? "text-warn" : ""}>{mm}</dd></div>

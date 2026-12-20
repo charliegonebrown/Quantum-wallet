@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { FilePick } from "@/components/file-pick";
+import { Install } from "@/components/install";
 import { AddressBlock, Btn, Field, Fingerprint, Header, Icon } from "@/components/ui";
 import { addPasskey, hasPasskey, passkeySupported, removePasskey } from "@/lib/passkey";
 import { programControl, type Control } from "@/lib/chain";
@@ -127,6 +128,7 @@ function Manage({ wallet }: { wallet: Stored }) {
 
     <FingerprintLock wallet={wallet} />
     <LockTimer />
+    <Install />
 
     <h2 className="mt-12 font-display text-lg font-semibold">How quantum-safe is this?</h2>
     <ul className="mt-4 divide-y divide-line rounded-[28px] bg-panel px-5">

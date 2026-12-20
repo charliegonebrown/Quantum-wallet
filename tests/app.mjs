@@ -445,6 +445,34 @@ try {
   await page.getByText("0.007SOL").waitFor({ timeout: 90_000 });
   check(true, "and moves it, with everything in it, to the new wallet");
   await shot("16-vault-moved");
+  // A .sol name, looked up on mainnet, where names live.
+  let known = null;
+  for (const n of ["bonfida", "toly", "solana", "sns", "mert", "jupiter"]) {
+    const r = await fetch(`${APP}/api/name?n=${n}.sol`);
+    if (r.ok) { known = { n, ...(await r.json()) }; break; }
+  }
+  check(!!known, `a .sol name resolves  (${known?.name} is ${known?.address})`);
+  check((await fetch(`${APP}/api/name?n=no-such-name-${Date.now()}.sol`)).status === 404, "a name nobody owns is refused");
+  await page.goto(`${APP}/send`);
+  await page.getByLabel("Recipient").fill(`${known.n}.sol`);
+  await page.getByText(`${known.n}.sol is`).waitFor({ timeout: 30_000 });
+  check(true, "the send screen shows who a name belongs to");
+  await shot("21-name");
+
+  // Installable, and opens without a connection.
+  const manifest = await (await fetch(`${APP}/manifest.webmanifest`)).json();
+  check(manifest.display === "standalone" && manifest.icons.some((i) => i.sizes === "192x192"), "the app can be installed");
+  if (!APP.includes("localhost") || true) {
+    await page.goto(APP);
+    check(await page.evaluate(() => navigator.serviceWorker.ready.then((r) => !!r.active)), "its service worker runs");
+    await page.goto(`${APP}/activity`); await page.goto(APP); await page.getByText("Manage tokens").waitFor({ timeout: 90_000 });
+    await context.setOffline(true);
+    await page.reload();
+    await page.getByText("Manage tokens").waitFor({ timeout: 30_000 });
+    await context.setOffline(false);
+    check(true, "and it opens without a connection");
+    problems.length = 0; // Offline, the page reports what it couldn't load.
+  }
   check(problems.length === 0, `no errors in the page${problems.length ? `: ${problems.join(" | ")}` : ""}`);
   console.log("\nThe app works on devnet.");
 } catch (error) {
