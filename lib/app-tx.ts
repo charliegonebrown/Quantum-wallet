@@ -43,9 +43,11 @@ export const encodeIx = (ix: TransactionInstruction): AppIx => ({
 });
 
 /** Why Talon won't sign an instruction, or null. */
-export function refusal(ix: TransactionInstruction, mine: Set<string>, relayer: string): string | null {
+export function refusal(ix: TransactionInstruction, mine: Set<string>, relayer: string, address: string): string | null {
   const program = ix.programId.toBase58();
-  if (FORBIDDEN[program]) return FORBIDDEN[program];
+  // One Vector instruction is fine: paying SOL out of this wallet, which is how an app's SOL transfer is done.
+  const withdrawal = program === PROGRAM_ID.toBase58() && ix.data.length === 9 && ix.data[0] === 3 && ix.keys.length === 2 && ix.keys[0].pubkey.toBase58() === address && ix.keys[0].isSigner && !ix.keys[1].isSigner;
+  if (FORBIDDEN[program] && !withdrawal) return FORBIDDEN[program];
   if (program === relayer || ix.keys.some((k) => k.pubkey.toBase58() === relayer)) return "It uses Talon's fee payer.";
   const other = ix.keys.find((k) => k.isSigner && !mine.has(k.pubkey.toBase58()));
   if (other) return "It needs a signature from another key as well. Talon can't do that yet.";
@@ -78,7 +80,7 @@ export function readAppIxs(raw: unknown, publicKey: Uint8Array, relayer: string)
       }),
       data: Buffer.from(data),
     });
-    const why = refusal(ix, mine, relayer);
+    const why = refusal(ix, mine, relayer, account.address.toBase58());
     if (why) throw new Error(`Talon won't sign this. ${why}`);
     return ix;
   });
