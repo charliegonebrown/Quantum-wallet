@@ -2,9 +2,10 @@
  * The question everything else depends on: can a Falcon-512 key made in
  * JavaScript control SOL on Solana, and can nobody else move it?
  *
- * Runs against a local validator with Vector's published builds. The workflow
- * puts Vector in vendor/vector.
+ * Runs against a local validator, or the cluster RPC_URL names with the fee
+ * payer in the PAYER_FILE keypair. The workflow puts Vector in vendor/vector.
  */
+import { readFileSync } from "node:fs";
 import { Connection, Keypair, SystemProgram, TransactionInstruction, type PublicKey } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import {
@@ -17,17 +18,34 @@ import {
 } from "../vendor/vector/sdk/ts/src/index.js";
 import { falcon512 } from "../vendor/vector/sdk/ts/test/schemes/falcon512.js";
 
-const connection = new Connection("http://localhost:8899", {
+const RPC_URL = process.env.RPC_URL ?? "http://localhost:8899";
+const local = RPC_URL.includes("localhost");
+if (!local && !RPC_URL.includes("devnet")) throw new Error("This test runs on devnet or a local validator only.");
+const connection = new Connection(RPC_URL, {
   commitment: "confirmed",
-  wsEndpoint: "ws://localhost:8900",
+  ...(local ? { wsEndpoint: "ws://localhost:8900" } : {}),
 });
 
-// The local validator funds this fixed key (--mint). It is public: local only.
-const payerSeed = new Uint8Array(32);
-payerSeed[0] = 1;
-const payer = await Keypair.fromSeed(payerSeed);
+/** The local validator funds this fixed key (--mint). It is public: local only. */
+const localSeed = Uint8Array.from({ length: 32 }, (_, i) => (i === 0 ? 1 : 0));
+const payer = await Keypair.fromSeed(
+  local ? localSeed : Uint8Array.from(JSON.parse(readFileSync(process.env.PAYER_FILE!, "utf8"))).slice(0, 32)
+);
 
 const balance = async (address: PublicKey) => Number(await connection.getBalance(address));
+
+/** Public nodes lag behind each other: read again until `done`, for up to 30 seconds. */
+async function settled<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const value = await read();
+      if (done(value) || attempt === 15) return value;
+    } catch (error) {
+      if (attempt === 15) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+}
 
 async function send(instructions: TransactionInstruction[]): Promise<string> {
   const { blockhash } = await connection.getLatestBlockhash();
@@ -36,6 +54,7 @@ async function send(instructions: TransactionInstruction[]): Promise<string> {
   const signature = await connection.sendTransaction(tx);
   const { value } = await connection.confirmTransaction(signature, "confirmed");
   if (value.err) throw new Error(`Transaction failed: ${JSON.stringify(value.err)}`);
+  if (!local) console.log(`      https://explorer.solana.com/tx/${signature}?cluster=devnet`);
   return signature;
 }
 
@@ -51,21 +70,24 @@ await send(account.initialize(payer.publicKey));
 console.log(`Falcon account: ${account.address.toBase58()}`);
 
 // 2. Deposit: an ordinary transfer to its address.
-const DEPOSIT = 50_000_000;
-const rent = await balance(account.address);
+const DEPOSIT = 10_000_000;
+const rent = await settled(() => balance(account.address), (lamports) => lamports > 0);
 await send([
   SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: account.address, lamports: DEPOSIT }),
 ]);
-const funded = await balance(account.address);
+const funded = await settled(() => balance(account.address), (lamports) => lamports === rent + DEPOSIT);
 check(funded === rent + DEPOSIT, "an ordinary transfer funds the Falcon account");
 
 // 3. Attacks. Each must be refused by the programs, and move nothing.
 const friend = (await Keypair.generate()).publicKey;
 const thief = (await Keypair.generate()).publicKey;
-const AMOUNT = 10_000_000n;
+const AMOUNT = 2_000_000n;
 
 async function withdrawal(receiver: PublicKey, lamports: bigint, secretKey: Uint8Array, until: bigint) {
-  const { nonce } = await fetchVectorAccount(connection, account.address);
+  const { nonce } = await settled(
+    () => fetchVectorAccount(connection, account.address),
+    () => true
+  );
   const { instructions } = await execute({
     signers: [{ ...account.at(nonce), sign: (message: Uint8Array) => falcon.sign(message, secretKey) }],
     feePayer: payer.publicKey,
@@ -104,11 +126,13 @@ await refused("signing with another Falcon key", await withdrawal(thief, AMOUNT,
 
 // 4. The untouched withdrawal still lands: the refusals were about the tampering.
 await send(good);
-check((await balance(friend)) === Number(AMOUNT), "the owner's withdrawal arrives in full");
-check((await balance(account.address)) === funded - Number(AMOUNT), "and only that amount left the account");
+const arrived = await settled(() => balance(friend), (lamports) => lamports === Number(AMOUNT));
+check(arrived === Number(AMOUNT), "the owner's withdrawal arrives in full");
+const left = await settled(() => balance(account.address), (lamports) => lamports === funded - Number(AMOUNT));
+check(left === funded - Number(AMOUNT), "and only that amount left the account");
 
 // 5. Once.
 await refused("sending the same withdrawal twice", good);
 
-console.log("\nFalcon-512 controls this account. Local validator only: not devnet yet.");
+console.log(`\nFalcon-512 controls this account, on ${local ? "a local validator" : "Solana devnet"}.`);
 process.exit(0);

@@ -1,0 +1,154 @@
+name: Devnet deploy
+
+# Started by hand. Builds the programs at our addresses, tests those exact
+# builds on a local validator, deploys them to devnet and tests them there.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: devnet
+
+env:
+  VECTOR_COMMIT: fddfd82eff8a610cc5957167e9a39538f556e5e6
+  FALCON_COMMIT: 8d7ce6516b8850e304802535d7b8d6f0619ba83a
+  SOLANA_VERSION: 4.3.0
+  DEVNET_RPC: https://api.devnet.solana.com
+
+jobs:
+  addresses:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      vector: ${{ steps.keys.outputs.vector }}
+      falcon: ${{ steps.keys.outputs.falcon }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: keys
+        run: node scripts/devnet-keys.mjs | tee -a "$GITHUB_OUTPUT"
+        env:
+          DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}
+
+  # No secret enters this job: it runs other people's build code.
+  build:
+    needs: addresses
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: blueshift-gg/vector
+          ref: ${{ env.VECTOR_COMMIT }}
+          path: vendor/vector
+      - uses: actions/checkout@v4
+        with:
+          repository: blueshift-gg/vector-falcon512
+          ref: ${{ env.FALCON_COMMIT }}
+          path: vendor/vector-falcon512
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.2.23
+      - name: Install Solana
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v$SOLANA_VERSION/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Build at our addresses
+        run: scripts/build-programs.sh "$VECTOR_ID" "$FALCON_ID"
+        env:
+          VECTOR_ID: ${{ needs.addresses.outputs.vector }}
+          FALCON_ID: ${{ needs.addresses.outputs.falcon }}
+      - name: Start a local validator with these builds
+        run: |
+          solana-test-validator --reset \
+            --clone-feature-set --url "$DEVNET_RPC" \
+            --bpf-program "$VECTOR_ID" programs-out/vector.so \
+            --bpf-program "$FALCON_ID" programs-out/falcon.so \
+            --account SysvarRent111111111111111111111111111111111 vendor/vector/fixtures/rent.json \
+            --mint EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
+            > validator.log 2>&1 &
+          for _ in $(seq 1 90); do
+            solana -u localhost cluster-version > /dev/null 2>&1 && break
+            sleep 2
+          done
+          solana -u localhost cluster-version
+        env:
+          VECTOR_ID: ${{ needs.addresses.outputs.vector }}
+          FALCON_ID: ${{ needs.addresses.outputs.falcon }}
+      - name: Test them locally
+        run: |
+          (cd vendor/vector && bun install --frozen-lockfile)
+          ln -s vendor/vector/node_modules node_modules
+          bun tests/falcon-vault.ts
+      - if: failure()
+        run: tail -n 100 validator.log || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs
+          path: programs-out/*.so
+          if-no-files-found: error
+
+  deploy:
+    needs: [addresses, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: blueshift-gg/vector
+          ref: ${{ env.VECTOR_COMMIT }}
+          path: vendor/vector
+      - uses: actions/download-artifact@v4
+        with:
+          name: programs
+          path: programs-out
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.2.23
+      - name: Install Solana and the libraries
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v$SOLANA_VERSION/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+          (cd vendor/vector && bun install --frozen-lockfile)
+          ln -s vendor/vector/node_modules node_modules
+          grep -rlE 'vectorcLBXJ2TuoKuUygkEi6FWqvBnbHDEDWoYamfjV|Fa1con512JSkR6QYzxz7Sm3GVs6ETLwoSyexMSrMcHMb' vendor/vector/sdk/ts |
+            xargs sed -i "s/vectorcLBXJ2TuoKuUygkEi6FWqvBnbHDEDWoYamfjV/$VECTOR_ID/g; s/Fa1con512JSkR6QYzxz7Sm3GVs6ETLwoSyexMSrMcHMb/$FALCON_ID/g"
+        env:
+          VECTOR_ID: ${{ needs.addresses.outputs.vector }}
+          FALCON_ID: ${{ needs.addresses.outputs.falcon }}
+      - name: Deploy what changed
+        run: |
+          set -euo pipefail
+          keys="$RUNNER_TEMP/keys"
+          mkdir -m 700 "$keys"
+          node scripts/devnet-keys.mjs "$keys"
+          solana config set --url "$DEVNET_RPC" --keypair "$keys/payer.json" > /dev/null
+          echo "Balance before: $(solana balance)"
+          for name in vector falcon; do
+            so="programs-out/$name.so"
+            id=$(solana-keygen pubkey "$keys/$name.json")
+            if solana program dump "$id" "$RUNNER_TEMP/$name.live" > /dev/null 2>&1 &&
+              cmp -s -n "$(stat -c %s "$so")" "$so" "$RUNNER_TEMP/$name.live"; then
+              echo "$name is already live at $id"
+              continue
+            fi
+            solana program deploy "$so" --program-id "$keys/$name.json" --use-rpc --max-sign-attempts 30
+            solana program show "$id"
+          done
+          echo "Balance after: $(solana balance)"
+        env:
+          DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}
+      - name: Take back the SOL of an unfinished deploy
+        if: failure()
+        run: solana program close --buffers || true
+      - name: Test on devnet
+        run: |
+          sleep 15
+          bun tests/falcon-vault.ts
+        env:
+          RPC_URL: ${{ env.DEVNET_RPC }}
+          PAYER_FILE: ${{ runner.temp }}/keys/payer.json
+      - if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"

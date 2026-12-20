@@ -1,0 +1,66 @@
+/**
+ * The keypairs of our devnet programs, derived from DEVNET_PAYER, so every run
+ * gets the same addresses and there is no second secret to look after.
+ *
+ *   node scripts/devnet-keys.mjs             prints the public addresses
+ *   node scripts/devnet-keys.mjs <folder>    also writes the keypair files there
+ *
+ * Devnet only: whoever has DEVNET_PAYER can replace these programs.
+ */
+import { createHmac, createPrivateKey, createPublicKey } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+function base58Decode(text) {
+  let number = 0n;
+  for (const char of text) {
+    const digit = ALPHABET.indexOf(char);
+    if (digit < 0) throw new Error("not base58");
+    number = number * 58n + BigInt(digit);
+  }
+  const hex = number === 0n ? "" : number.toString(16);
+  const body = Buffer.from(hex.length % 2 ? `0${hex}` : hex, "hex");
+  return Buffer.concat([Buffer.alloc(text.match(/^1*/)[0].length), body]);
+}
+
+function base58Encode(bytes) {
+  let number = BigInt(`0x${Buffer.from(bytes).toString("hex")}`);
+  let text = "";
+  for (; number > 0n; number /= 58n) text = ALPHABET[Number(number % 58n)] + text;
+  for (const byte of bytes) {
+    if (byte !== 0) break;
+    text = `1${text}`;
+  }
+  return text;
+}
+
+/** The 64 bytes Solana keeps: the seed, then its public key. */
+function keypair(seed) {
+  const der = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]);
+  const key = createPrivateKey({ key: der, format: "der", type: "pkcs8" });
+  const spki = createPublicKey(key).export({ format: "der", type: "spki" });
+  return Buffer.concat([seed, spki.subarray(-32)]);
+}
+
+const text = process.env.DEVNET_PAYER?.trim();
+if (!text) throw new Error("The DEVNET_PAYER secret is missing from this repository.");
+let secret;
+try {
+  secret = text.startsWith("[") ? Buffer.from(JSON.parse(text)) : base58Decode(text);
+} catch {
+  // The original error could quote part of the secret, so it is dropped.
+}
+if (secret?.length !== 64) throw new Error("DEVNET_PAYER is not a private key.");
+
+const seed = secret.subarray(0, 32);
+const derive = (name) => keypair(createHmac("sha256", seed).update(`quantum-wallet/devnet/${name}/v1`).digest());
+const keys = { payer: keypair(seed), vector: derive("vector"), falcon: derive("falcon") };
+if (!keys.payer.equals(secret)) throw new Error("DEVNET_PAYER is damaged: its two halves do not match.");
+
+const folder = process.argv[2];
+for (const [name, bytes] of Object.entries(keys)) {
+  console.log(`${name}=${base58Encode(bytes.subarray(32))}`);
+  if (folder) writeFileSync(join(folder, `${name}.json`), JSON.stringify([...bytes]), { mode: 0o600 });
+}

@@ -11,3 +11,4 @@ test-ledger/
 # Never commit keys
 *keypair*.json
 *.key
+programs-out/
