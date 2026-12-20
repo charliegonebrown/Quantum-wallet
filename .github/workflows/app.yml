@@ -41,7 +41,7 @@ jobs:
             need=$(( 1500000000 - lamports ))
             give=$(( spare < need ? spare : need ))
             if [ "$give" -gt 0 ]; then solana transfer "$test" "$(awk "BEGIN{printf \"%.9f\", $give/1e9}")" --allow-unfunded-recipient; fi
-            [ "$(( lamports + (give > 0 ? give : 0) ))" -ge 150000000 ] || { echo "::error::Top up $(solana address) on devnet."; exit 1; }
+            [ "$(( lamports + (give > 0 ? give : 0) ))" -ge 100000000 ] || { echo "::error::Top up $(solana address) on devnet."; exit 1; }
           fi
         env:
           DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}
