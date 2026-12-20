@@ -5,7 +5,7 @@
  * moves SOL from the wallet the way ordinary wallets do, that becomes a
  * withdrawal from the Vector account, which is where Talon keeps its SOL.
  */
-import { Connection, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { Connection, type MessageAddressTableLookup, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { falconAccount } from "./account";
 import { COMPUTE_BUDGET, SYSTEM, encodeIx, prepareApp, readAppIxs, type AppChanges } from "./app-tx";
@@ -28,7 +28,7 @@ export async function importTransaction(wallet: Stored, bytes: Uint8Array): Prom
     throw new Error("The app sent something that isn't a Solana transaction.");
   }
   const lookups = await Promise.all(
-    (tx.message.addressTableLookups ?? []).map(async (l) => {
+    ("addressTableLookups" in tx.message ? tx.message.addressTableLookups : []).map(async (l: MessageAddressTableLookup) => {
       const table = (await connection.getAddressLookupTable(l.accountKey)).value;
       if (!table) throw new Error("The app's transaction uses an address table that devnet doesn't have.");
       return table;
@@ -43,9 +43,9 @@ export async function importTransaction(wallet: Stored, bytes: Uint8Array): Prom
     const program = ix.programId.toBase58();
     if (program === COMPUTE_BUDGET) continue; // Talon pays the fee, so it sets it.
     // The app's fee payer, if it was this wallet, isn't a signer of any instruction.
-    const kind = ix.data.length >= 4 ? ix.data.readUInt32LE(0) : -1;
+    const data = Buffer.from(ix.data), kind = data.length >= 4 ? data.readUInt32LE(0) : -1;
     if (program === SYSTEM && kind === 2 && ix.keys[0]?.pubkey.toBase58() === me) {
-      out.push(createWithdrawInstruction(account.address, ix.keys[1].pubkey, ix.data.readBigUInt64LE(4)));
+      out.push(createWithdrawInstruction(account.address, ix.keys[1].pubkey, data.readBigUInt64LE(4)));
       continue;
     }
     // A token account paid for by the wallet: the system address pays, with SOL moved there first.
