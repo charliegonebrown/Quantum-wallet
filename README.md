@@ -5,13 +5,24 @@ Built by Charliebrown.
 
 > **Experimental and unaudited. Test networks only. Do not use it with real money.**
 
-It builds on Blueshift's [Vector](https://github.com/blueshift-gg/vector), which is
-itself unaudited and not yet deployed.
+It builds on Blueshift's [Vector](https://github.com/blueshift-gg/vector) (MIT),
+which is itself unaudited. We run our own devnet copy, changed only in its addresses.
+
+## Devnet programs
+
+| Program | Address |
+|---|---|
+| Vector | `4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn` |
+| Falcon-512 verifier | `Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE` |
+
+Both can still be upgraded by an ordinary Ed25519 key,
+`7YK6p2FDr4TBueKxxa6HaknNv9FH8GGkzasJtYXaHZ7i`. Whoever holds it, or breaks it, can
+replace them. That must be locked before this could protect anything of value.
 
 ## Status
 
-- [ ] Falcon account: create, fund, withdraw on a local validator
-- [ ] The same on devnet
+- [x] Falcon account: create, fund, withdraw on a local validator
+- [x] The same on devnet
 - [ ] Web wallet: keys, encrypted backup, send and receive
 - [ ] Relayer that pays the fees
 
@@ -22,6 +33,7 @@ itself unaudited and not yet deployed.
 | `tests/falcon-vault.ts` | Spends from a Falcon account, and checks that four attacks fail |
 | `scripts/check-payer.ts` | Checks the `DEVNET_PAYER` secret and its devnet balance |
 | `.github/workflows/falcon-test.yml` | Runs both on GitHub Actions |
+| `.github/workflows/devnet.yml` | Builds, deploys and tests the programs on devnet (started by hand) |
 
 The network fee is still paid by an ordinary Ed25519 key. That key can refuse to
 send a transaction, but it can't change one or move the Falcon account's funds.
