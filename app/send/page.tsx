@@ -8,13 +8,14 @@ import { isAddress } from "@/lib/account";
 import { waitFor } from "@/lib/chain";
 import { lookalike, saveContact, useContacts } from "@/lib/contacts";
 import { hasPasskey, openWithPasskey } from "@/lib/passkey";
+import { useHidden } from "@/lib/hidden";
 import { formatUnits, parseUnits } from "@/lib/units";
 import { unlock, type Stored } from "@/lib/vault";
 import { explorer, quote, short, signAndSend, sol, useTokens, useWalletState, type Quote } from "@/lib/wallet";
 const TTL = 110; // A little less than the 300 slots the signature allows.
 export default function Page() { return <Gate>{(wallet) => <Send wallet={wallet} />}</Gate>; }
 function Send({ wallet }: { wallet: Stored }) {
-  const state = useWalletState(wallet.address), held = useTokens(wallet.address), contacts = useContacts();
+  const state = useWalletState(wallet.address), held = useTokens(wallet.address), contacts = useContacts(), hidden = useHidden();
   const [asset, setAsset] = useState(""); const [to, setTo] = useState(""); const [amt, setAmt] = useState(""); const [scan, setScan] = useState(false);
   const [q, setQ] = useState<Quote | null>(null); const [left, setLeft] = useState(TTL); const [pw, setPw] = useState(""); const [usePw, setUsePw] = useState(false);
   const [busy, setBusy] = useState(""); const [fail, setFail] = useState(""); const [finger, setFinger] = useState(false);
@@ -61,7 +62,7 @@ function Send({ wallet }: { wallet: Stored }) {
       <div className="px-5">
         {!q ? (<>
           {state.value && !state.value.active && <div className="mb-4"><Activate wallet={wallet} state={state.value} done={state.refresh} /></div>}
-          {!!held.value?.length && <div role="group" aria-label="What to send" className="mb-3 flex gap-2 overflow-x-auto">{[{ mint: "", symbol: "SOL" }, ...held.value].map((t) => <button key={t.mint} aria-pressed={asset === t.mint} onClick={() => { setAsset(t.mint); setAmt(""); }} className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${asset === t.mint ? "bg-bone text-ink" : "bg-panel text-silver"}`}>{t.symbol}</button>)}</div>}
+          {!!held.value?.length && <div role="group" aria-label="What to send" className="mb-3 flex gap-2 overflow-x-auto">{[{ mint: "", symbol: "SOL" }, ...held.value.filter((t) => !hidden.includes(t.mint) || t.mint === asset)].map((t) => <button key={t.mint} aria-pressed={asset === t.mint} onClick={() => { setAsset(t.mint); setAmt(""); }} className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${asset === t.mint ? "bg-bone text-ink" : "bg-panel text-silver"}`}>{t.symbol}</button>)}</div>}
           <label className="block rounded-[28px] card p-5 text-sm font-medium">Amount
             <div className="mt-1 flex items-baseline gap-2">
               <input value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="0" className="w-full min-w-0 bg-transparent font-display text-6xl font-semibold text-bone outline-none placeholder:text-bone/30" />

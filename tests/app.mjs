@@ -79,6 +79,17 @@ try {
   await page.getByRole("button", { name: "Test my backup" }).click();
   await page.getByText("Your backup works").waitFor({ timeout: 60_000 });
   check(true, "the backup opens with its password");
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  await page.getByText("Talon is locked").waitFor({ timeout: 30_000 });
+  await shot("2b-locked");
+  await page.getByLabel("Wallet password").fill("not-the-password-1");
+  await page.getByRole("button", { name: "Unlock" }).click();
+  await page.getByText("Wrong password").waitFor({ timeout: 60_000 });
+  await page.getByLabel("Wallet password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Unlock" }).click();
+  await page.getByText("Your backup works").waitFor({ timeout: 60_000 });
+  check(true, "the app locks, and opens with the wallet's password only");
   await page.getByText(/An ordinary key can|with a Falcon-512 signature|Locked forever/).waitFor({ timeout: 60_000 });
   console.log(`      programs: ${await page.getByText(/An ordinary key can|with a Falcon-512 signature|Locked forever/).innerText()}`);
   await shot("3-security");
@@ -195,7 +206,7 @@ try {
   const TOKEN = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"), ATA = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
   const ata = async (owner, mint) => (await PublicKey.findProgramAddress([owner.toBytes(), TOKEN.toBytes(), mint.toBytes()], ATA))[0];
   const ix = (programId, keys, data) => new TransactionInstruction({ programId, keys: keys.map(([pubkey, isSigner, isWritable]) => ({ pubkey, isSigner, isWritable })), data: Uint8Array.from(data) });
-  const mint = await Keypair.generate(), me = new PublicKey(address), mine = await ata(me, mint.publicKey);
+  const mint = await Keypair.generate(), spam = await Keypair.generate(), me = new PublicKey(address), mine = await ata(me, mint.publicKey);
   const setup = new VersionedTransaction(new TransactionMessage({
     payerKey: payer.publicKey, recentBlockhash: (await connection.getLatestBlockhash()).blockhash,
     instructions: [
@@ -203,9 +214,13 @@ try {
       ix(TOKEN, [[mint.publicKey, false, true]], [20, 6, ...payer.publicKey.toBytes(), 0]),
       ix(ATA, [[payer.publicKey, true, true], [mine, false, true], [me, false, false], [mint.publicKey, false, false], [SystemProgram.programId, false, false], [TOKEN, false, false]], [1]),
       ix(TOKEN, [[mint.publicKey, false, true], [mine, false, true], [payer.publicKey, true, false]], [7, 0x80, 0x96, 0x98, 0, 0, 0, 0, 0]),
+      // An empty token account, as spam leaves behind.
+      SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: spam.publicKey, space: 82, lamports: Number(await connection.getMinimumBalanceForRentExemption(82)), programId: TOKEN }),
+      ix(TOKEN, [[spam.publicKey, false, true]], [20, 0, ...payer.publicKey.toBytes(), 0]),
+      ix(ATA, [[payer.publicKey, true, true], [await ata(me, spam.publicKey), false, true], [me, false, false], [spam.publicKey, false, false], [SystemProgram.programId, false, false], [TOKEN, false, false]], [1]),
     ],
   }).compileToV0Message());
-  await setup.sign([payer, mint]);
+  await setup.sign([payer, mint, spam]);
   await connection.sendTransaction(setup);
 
   await page.goto(`${APP}/create`);
@@ -245,12 +260,26 @@ try {
   await page.getByText("−2.5").waitFor({ timeout: 90_000 });
   await page.getByText("+10").waitFor({ timeout: 90_000 });
   check(true, "activity shows tokens coming and going");
+
+  await page.goto(`${APP}/tokens`);
+  await page.getByRole("button", { name: /Close 1 empty account/ }).waitFor({ timeout: 90_000 });
+  await page.getByRole("button", { name: /^Hide / }).first().click();
+  await shot("17-tokens");
+  const empty = await ata(me, spam.publicKey), before = Number(await connection.getBalance(me));
+  await page.getByRole("button", { name: /Close 1 empty account/ }).click();
+  await page.getByText(/Closed\./).waitFor({ timeout: 120_000 });
+  for (let i = 0; i < 20 && (await connection.getAccountInfo(empty)); i++) await sleep(2000);
+  check(!(await connection.getAccountInfo(empty)) && Number(await connection.getBalance(me)) > before, "an empty token account closes, and its rent comes back");
+  await page.goto(APP);
+  await page.getByText("Manage tokens").waitFor({ timeout: 90_000 });
+  await sleep(3000);
+  check((await page.getByText("Unverified token").count()) === 0, "a hidden token leaves the home screen");
   await shot("8-activity");
 
   await page.goto(`${APP}/create`);
   await page.getByRole("button", { name: "Remove wallet from this device" }).click();
   await page.getByRole("button", { name: "Remove from this device" }).click();
-  check((await page.evaluate(() => localStorage.getItem("quantum-wallet/passkey"))) === null, "removing the wallet removes the fingerprint copy of its key");
+  check((await page.evaluate((a) => localStorage.getItem(`quantum-wallet/passkey/${a}`), address)) === null, "removing the wallet removes the fingerprint copy of its key");
   await page.getByRole("button", { name: "I have a backup file" }).click();
   await page.locator('input[type="file"]').setInputFiles(backup);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
@@ -307,15 +336,23 @@ try {
 
   // The phone is stolen: a new wallet, and the recovery file.
   const vaultOf = async () => (await page.evaluate(() => JSON.parse(localStorage.getItem("quantum-wallet/v1")))).address;
-  await page.goto(`${APP}/create`);
-  await page.getByRole("button", { name: "Remove wallet from this device" }).click();
-  await page.getByRole("button", { name: "Remove from this device" }).click();
+  await page.goto(`${APP}/wallets`);
+  await page.getByRole("link", { name: "Create a new wallet" }).click();
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Confirm password").fill(PASSWORD);
   await page.getByRole("button", { name: "Create wallet" }).click();
   await page.getByText("Save your backup file").waitFor({ timeout: 60_000 });
   const second = await vaultOf();
-  check(second !== address, "a new wallet after the old phone is gone");
+  check(second !== address, "a second wallet is added beside the first");
+  await page.goto(`${APP}/wallets`);
+  await shot("18-wallets");
+  await page.getByRole("button", { name: /^Wallet 1/ }).click();
+  await page.waitForURL(`${APP}/`);
+  check((await vaultOf()) === address, "switching to the first wallet");
+  await page.goto(`${APP}/wallets`);
+  await page.getByRole("button", { name: /^Wallet 2/ }).click();
+  await page.waitForURL(`${APP}/`);
+  check((await vaultOf()) === second, "and back to the second");
   await fund(second, 10_000_000);
   await page.goto(APP);
   for (let i = 0; i < 40 && (await connection.getAccountInfo(new PublicKey(second)))?.owner.toBase58() !== "4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn"; i++) await sleep(2000);
