@@ -29,14 +29,14 @@ export function BalanceCard({ address, spendable, txs }: { address: string; spen
   const time = at === null ? today : start + (at / W) * (today - start);
   const point = line.filter((p) => p.time <= time).at(-1) ?? line[0];
   const [whole, part] = spendable === undefined ? ["–", ""] : now.toFixed(4).split(".");
-  const move = (e: React.PointerEvent<SVGSVGElement>) => { const box = e.currentTarget.getBoundingClientRect(); setAt(Math.min(W, Math.max(0, ((e.clientX - box.left) / box.width) * W))); };
+  const move = (e: React.PointerEvent<SVGSVGElement>) => { const box = e.currentTarget.getBoundingClientRect(); setAt(Math.min(W, Math.max(0, ((e.clientX - box.left) / box.width) * (W + 7)))); };
   const px = x(time), bubble = Math.min(W - 34, Math.max(34, px));
   return (
     <section className="mt-5 rounded-[32px] bg-gold p-5 text-ink">
       <div className="flex items-center justify-between text-sm font-medium"><span>Balance</span><span className="rounded-full bg-ink/10 px-3 py-1 font-mono text-xs">{short(address)}</span></div>
       <p className="mt-1 font-display text-[52px] font-semibold leading-none tracking-tight">{part ? Number(whole).toLocaleString("en-US") : whole}{part && <span className="text-3xl">.{part}</span>}<span className="ml-2 text-xl">SOL</span></p>
       {all.length ? (
-        <svg viewBox={`0 -26 ${W} ${H + 30}`} className="mt-4 w-full touch-pan-y" role="img" aria-label={`Balance over time, now ${sol(spendable!)} SOL`} onPointerMove={move} onPointerDown={move} onPointerLeave={() => setAt(null)}>
+        <svg viewBox={`0 -26 ${W + 7} ${H + 33}`} className="mt-4 w-full touch-pan-y" role="img" aria-label={`Balance over time, now ${sol(spendable!)} SOL`} onPointerMove={move} onPointerDown={move} onPointerLeave={() => setAt(null)}>
           <defs><linearGradient id="fade" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#0b0b0a" stopOpacity=".22" /><stop offset="1" stopColor="#0b0b0a" stopOpacity="0" /></linearGradient></defs>
           {[0, 0.5, 1].map((g) => <line key={g} x1="0" x2={W} y1={H * g} y2={H * g} stroke="#0b0b0a" strokeOpacity=".18" strokeDasharray="3 5" />)}
           <path d={`${path}V${H}H0Z`} fill="url(#fade)" /><path d={path} fill="none" stroke="#0b0b0a" strokeWidth="2.5" strokeLinejoin="round" />

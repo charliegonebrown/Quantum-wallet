@@ -34,7 +34,7 @@ function Send({ wallet }: { wallet: Stored }) {
   );
   return (
     <main>
-      <Header title={q ? "Review and sign" : "Send"} back />
+      <Header title={q ? "Review" : "Send"} back />
       <div className="px-5">
         {!q ? (<>
           {state.value && !state.value.active && <div className="mb-6"><Activate wallet={wallet} state={state.value} done={state.refresh} /></div>}
@@ -56,7 +56,7 @@ function Send({ wallet }: { wallet: Stored }) {
               <div className="mt-3 h-1 rounded-full bg-line"><div className="h-1 rounded-full bg-gold transition-all duration-500 ease-linear" style={{ width: `${(left / TTL) * 100}%` }} /></div></div>
           </dl>
           <p className="mb-5 mt-4 text-sm text-mute">{left === 0 ? "This request expired. Edit and review again." : "Check every character of the address. Your password unlocks the Falcon key for this one signature."}</p>
-          <Field label="Wallet password" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+          <Field label="Wallet password" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setFail(""); }} />
           {fail && <p role="alert" className="mt-3 text-sm text-warn">{fail}</p>}
           <div className="mt-6 space-y-2"><Btn disabled={left === 0 || !pw || !!busy} onClick={sign}>{busy || "Sign and send"}</Btn><Btn kind="ghost" disabled={!!busy} onClick={() => { setQ(null); setPw(""); setFail(""); }}>Edit</Btn></div>
         </>)}

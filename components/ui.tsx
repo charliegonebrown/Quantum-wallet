@@ -29,7 +29,7 @@ export function AddressBlock({ address }: { address: string }) {
 }
 export const chunks = (a: string) => a.match(/.{1,4}/g)!.join(" ");
 export function NetworkTag() {
-  return <span className="flex items-center gap-1.5 rounded-full bg-panel px-3 py-1.5 text-xs text-mute"><span className="h-1.5 w-1.5 rounded-full bg-warn" />{NETWORK} · unaudited</span>;
+  return <span className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-panel px-3 py-1.5 text-xs text-mute"><span className="h-1.5 w-1.5 rounded-full bg-warn" />{NETWORK} · unaudited</span>;
 }
 export function Header({ title, back }: { title: string; back?: boolean }) {
   return (
@@ -61,10 +61,10 @@ export function TxRow({ t }: { t: Tx }) {
     <a href={explorer("tx", t.id)} target="_blank" rel="noreferrer" className="flex items-center gap-3 py-3.5">
       <div className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${sent ? "bg-raised text-bone" : "bg-gold/15 text-gold"}`}><Icon n={sent ? "send" : "receive"} s={18} /></div>
       <div className="min-w-0 flex-1">
-        <p className="text-[15px]">{sent ? "Sent" : "Received"} <span className="font-mono text-sm text-mute">{short(t.peer)}</span></p>
+        <p className="truncate text-[15px]">{sent ? "Sent" : "Received"} <span className="font-mono text-sm text-mute">{short(t.peer)}</span></p>
         <p className="text-xs text-mute">{ago(t.time)}{t.status === "pending" && <span className="ml-2 text-warn">Confirming</span>}</p>
       </div>
-      <p className={`text-[15px] tabular-nums ${sent ? "" : "text-gold"}`}>{sent ? "−" : "+"}{t.amount} <span className="text-mute">{t.token}</span></p>
+      <p className={`whitespace-nowrap text-[15px] tabular-nums ${sent ? "" : "text-gold"}`}>{sent ? "−" : "+"}{Number(t.amount.toFixed(5))} <span className="text-mute">{t.token}</span></p>
     </a>
   );
 }

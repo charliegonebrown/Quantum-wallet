@@ -103,7 +103,7 @@ try {
   const cost = relayerBefore - Number(await connection.getBalance(relayer));
   check(cost > 0 && cost <= 20_000, `activation costs the relayer its network fee alone  (${cost} lamports, deposit ${deposit})`);
   check(Number((await on()).lamports) === deposit + 20_000_000, "and the owner keeps every lamport");
-  await page.getByText(/\+0\.0232548/).waitFor({ timeout: 90_000 });
+  await page.getByText(/\+0\.02325/).waitFor({ timeout: 90_000 });
   await shot("5-home");
 
   const friend = (await Keypair.generate()).publicKey;
