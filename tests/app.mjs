@@ -399,9 +399,10 @@ try {
   check(true, "a site that loads connect.js finds Talon in its wallet list");
   const talonWindow = async (click) => {
     const [popup] = await Promise.all([context.waitForEvent("page"), site.click(click)]);
-    const unlock = popup.getByRole("button", { name: "Unlock with fingerprint" });
+    // The test's fingerprint reader belongs to the first tab only, so the password here.
+    const unlock = popup.getByLabel("Wallet password");
     await popup.getByText("127.0.0.1:4555").or(unlock).first().waitFor({ timeout: 60_000 });
-    if (await unlock.isVisible()) await unlock.click();
+    if (await unlock.isVisible()) { await unlock.fill(PASSWORD); await popup.getByRole("button", { name: "Unlock", exact: true }).click(); }
     await popup.getByText("127.0.0.1:4555").waitFor({ timeout: 60_000 }).catch(async (e) => { await shot("failed-popup", popup); throw e; });
     return popup;
   };
@@ -420,6 +421,8 @@ try {
   await appTx([SystemProgram.transfer({ fromPubkey: me, toPubkey: friend, lamports: 1_000_000 }), memo]);
   const friendBefore = Number(await connection.getBalance(friend));
   popup = await talonWindow("#s");
+  await popup.getByRole("button", { name: "Use password" }).click();
+  await popup.getByLabel("Wallet password").fill(PASSWORD);
   await popup.getByRole("button", { name: "Sign and check" }).click();
   await popup.getByText("Solana checked it").waitFor({ timeout: 60_000 });
   await popup.getByText("−0.001 SOL").waitFor();
