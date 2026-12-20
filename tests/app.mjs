@@ -402,7 +402,7 @@ try {
     const unlock = popup.getByRole("button", { name: "Unlock with fingerprint" });
     await popup.getByText("127.0.0.1:4555").or(unlock).first().waitFor({ timeout: 60_000 });
     if (await unlock.isVisible()) await unlock.click();
-    await popup.getByText("127.0.0.1:4555").waitFor({ timeout: 60_000 });
+    await popup.getByText("127.0.0.1:4555").waitFor({ timeout: 60_000 }).catch(async (e) => { await shot("failed-popup", popup); throw e; });
     return popup;
   };
   let popup = await talonWindow("#c");
