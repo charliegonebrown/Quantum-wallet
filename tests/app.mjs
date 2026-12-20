@@ -267,6 +267,7 @@ try {
   const paid = async (wanted, what) => { for (let i = 0; i < 30 && Number(await connection.getBalance(friend)) !== wanted; i++) await sleep(2000); check(Number(await connection.getBalance(friend)) === wanted, what); };
   await fund(address, 40_000_000);
   await page.goto(`${APP}/vault`);
+  await page.getByRole("button", { name: "Set up a vault" }).waitFor({ timeout: 90_000 });
   await shot("13-vault-intro");
   await page.getByRole("button", { name: "Set up a vault" }).click();
   await page.getByLabel("Daily limit in SOL").fill("0.005");
@@ -284,6 +285,7 @@ try {
   await page.getByText("In your vault").waitFor({ timeout: 120_000 });
   check(true, "a vault opens with a tested recovery file");
 
+  await shot("13b-vault");
   const sign = async (button) => { await page.getByLabel("Wallet password").fill(PASSWORD); await page.getByRole("button", { name: button }).click(); };
   await page.getByRole("button", { name: "Deposit" }).click();
   await page.getByLabel(/Amount in SOL/).fill("0.02");
@@ -291,7 +293,7 @@ try {
   await page.getByText("0.02SOL").waitFor({ timeout: 120_000 });
   check(true, "a deposit arrives in the vault");
   const had = Number(await connection.getBalance(friend));
-  const out = async (amount, button) => { await page.getByRole("button", { name: "Send out" }).click(); await page.getByLabel("Amount in SOL").fill(amount); await page.getByRole("button", { name: "Ada" }).click(); await sign(button); };
+  const out = async (amount, button) => { await page.getByRole("button", { name: "Send out" }).click(); await page.getByLabel("Amount in SOL").fill(amount); if (amount === "0.01") await shot("14a-vault-send"); await page.getByRole("button", { name: "Ada" }).click(); await sign(button); };
   await out("0.003", "Send now");
   await paid(had + 3_000_000, "spending within the limit goes out at once");
   await page.getByText("0.002 of 0.005 SOL").waitFor({ timeout: 90_000 });

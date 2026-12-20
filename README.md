@@ -6,7 +6,7 @@ Built by Charliebrown.
 > **Experimental and unaudited. Test networks only. Do not use it with real money.**
 
 It builds on Blueshift's [Vector](https://github.com/blueshift-gg/vector) (MIT),
-which is itself unaudited. We run our own devnet copy, changed only in its addresses.
+which is itself unaudited. We run our own devnet copy, changed only in its addresses. Talon Guard is ours.
 
 ## Devnet programs
 
@@ -14,6 +14,7 @@ which is itself unaudited. We run our own devnet copy, changed only in its addre
 |---|---|
 | Vector | `4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn` |
 | Falcon-512 verifier | `Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE` |
+| Talon Guard, the vault | `G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR` |
 
 Their upgrade authority is a Falcon-512 account (`scripts/guardian.ts`), so no ordinary
 key can replace them. Its key comes from the `DEVNET_PAYER` secret: whoever has that
@@ -26,7 +27,7 @@ secret can still upgrade. See [SECURITY.md](SECURITY.md).
 - [x] Web wallet: keys, encrypted backup, send and receive SOL
 - [x] Relayer that pays the fees
 - [x] SPL tokens, contacts, QR scanning, fingerprint signing
-- [ ] Spending limits and recovery (need a program of our own)
+- [x] Vault: daily limit, waiting period and recovery key, enforced on chain (`programs/guard`)
 - [x] Upgrades need a Falcon-512 signature
 - [ ] Independent audit
 - [ ] Programs locked for good
@@ -55,5 +56,5 @@ which can replace the programs. Or locally, with Node 24: `npm ci && npm run dev
 
 **Not yet.** Vector is still in audit, and a locked program can't take its fixes.
 
-Actions → **Lock programs forever** rebuilds both programs from source, checks that devnet
+Actions → **Lock programs forever** rebuilds Vector and its verifier from source, checks that devnet
 runs exactly those builds, and removes their upgrade key. It can't be undone.

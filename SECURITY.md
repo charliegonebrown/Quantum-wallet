@@ -12,6 +12,12 @@ Report a problem privately: this repository → Security → Report a vulnerabil
 3. Get the key from the encrypted backup without the password.
 4. Replace the on-chain programs without a Falcon-512 signature.
 5. Take more from the relayer than network fees.
+6. With a wallet's key alone, take more from its vault than the daily limit, or loosen
+   the vault's rules without the waiting period. Two windows can meet, so up to two
+   limits can go within 24 hours.
+
+A vault's recovery key is stronger than its owner's: whoever has the recovery file and
+its password can take the vault over, though not its SOL beyond the daily limit at once.
 
 ## What is trusted
 
@@ -35,6 +41,8 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 
 | Files | What to check |
 |---|---|
+| `programs/guard/src/rules.rs`, then `lib.rs` | The vault's rules, and how it reads accounts and moves SOL |
+| `lib/vault-ops.ts`, `lib/vault-client.ts` | What vault requests sign, and the recovery file |
 | `lib/vault.ts` | Key creation, PBKDF2 and AES-GCM use, backup parsing |
 | `lib/passkey.ts` | The second, passkey-encrypted copy of the key |
 | `lib/wallet.ts`, `lib/account.ts`, `lib/token.ts` | What is reviewed is what is signed; lost answers |
@@ -44,7 +52,7 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 | `proxy.ts`, `next.config.mjs` | Script injection and headers |
 | `lib/vector/` | Unchanged from upstream but for addresses and imports |
 
-About 2,000 lines besides `lib/vector`. Tests: `tests/falcon-vault.ts`, `tests/attacks.ts`
+About 3,000 lines besides `lib/vector`. Tests: `tests/falcon-vault.ts`, `tests/attacks.ts`, `tests/guard.ts`
 (14 attacks on the programs) and `tests/app.mjs` (the app in a browser), all on live devnet.
 
 ## Found and fixed

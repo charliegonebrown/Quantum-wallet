@@ -45,7 +45,7 @@ export function Btn({ children, onClick, href, kind = "primary", disabled }: { c
   return href ? <Link href={href} className={c}>{children}</Link> : <button onClick={onClick} disabled={disabled} className={c}>{children}</button>;
 }
 export function Field({ label, ...p }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
-  return <label className="block text-sm text-mute">{label}<input {...p} className="mt-2 w-full rounded-2xl border border-transparent bg-panel px-4 py-4 text-[15px] text-bone outline-none focus:border-silver" /></label>;
+  return <label className="block text-sm text-mute">{label}<input {...p} className="mt-2 w-full rounded-2xl border border-[#63636e]/60 bg-ink/40 px-4 py-4 text-[15px] text-bone outline-none focus:border-silver" /></label>;
 }
 export function Notice({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return <div role="alert" className="flex items-center gap-3 rounded-2xl bg-warn/10 px-4 py-3 text-sm text-warn"><span className="flex-1">{children}</span>{action}</div>;
