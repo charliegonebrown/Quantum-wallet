@@ -42,6 +42,7 @@ function Position({ wallet, stake, done }: { wallet: Stored; stake: StakeAccount
         {act && !open && <button onClick={() => setOpen(true)} className="rounded-full bg-raised px-4 py-2 text-sm font-semibold">{act}</button>}</div>
       {open && <div className="mt-4"><Sign wallet={wallet} label={act} back={() => setOpen(false)} act={async (key) => {
         await actOnVault(act === "Withdraw" ? { type: "withdrawStake", stake: stake.address, lamports: String(stake.lamports) } : { type: "unstake", stake: stake.address }, [{ vault: wallet, open: key }]);
+        setOpen(false);
         await done(act === "Withdraw" ? `${sol(stake.lamports)} SOL is back in your wallet.` : "Unstaking. You can withdraw once it's free.");
       }} /></div>}
     </section>
