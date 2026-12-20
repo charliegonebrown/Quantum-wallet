@@ -3,6 +3,9 @@ name: App
 on:
   push:
   workflow_dispatch:
+    inputs:
+      app_url:
+        description: "Test this address instead, such as the live site"
 
 permissions:
   contents: read
@@ -62,9 +65,14 @@ jobs:
           export PAYER_FILE="$RUNNER_TEMP/keys/test.json"
           npm install --no-save --package-lock=false playwright@1.56.1
           npx playwright install --with-deps chromium
-          RELAYER_KEY="$(cat "$PAYER_FILE")" npx next start -p 3000 > server.log 2>&1 &
-          for _ in $(seq 30); do curl -sf localhost:3000 > /dev/null && break; sleep 1; done
+          if [ -z "$APP_URL" ]; then
+            export APP_URL=http://localhost:3000
+            RELAYER_KEY="$(cat "$PAYER_FILE")" npx next start -p 3000 > server.log 2>&1 &
+            for _ in $(seq 30); do curl -sf localhost:3000 > /dev/null && break; sleep 1; done
+          fi
           node tests/app.mjs
+        env:
+          APP_URL: ${{ inputs.app_url }}
       - if: always()
         run: tail -n 40 server.log || true; rm -rf "$RUNNER_TEMP/keys"
       - if: always()

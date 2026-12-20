@@ -10,6 +10,8 @@ import { Connection, Keypair, PublicKey, SystemProgram, TransactionMessage, Vers
 
 const APP = process.env.APP_URL ?? "http://localhost:3000";
 const PASSWORD = "correct-horse-devnet-9";
+const relayer = new PublicKey((await (await fetch(`${APP}/api/relay`)).json()).payer);
+console.log(`      ${APP}, relayer ${relayer.toBase58()}`);
 const connection = new Connection("https://api.devnet.solana.com", "confirmed");
 const payer = await Keypair.fromSeed(Uint8Array.from(JSON.parse(readFileSync(process.env.PAYER_FILE, "utf8"))).slice(0, 32));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -86,7 +88,8 @@ try {
   const on = async () => connection.getAccountInfo(new PublicKey(address));
   for (let i = 0; i < 40 && !(await on()); i++) await sleep(2000);
   await sleep(3000);
-  const relayerBefore = Number(await connection.getBalance(payer.publicKey));
+  const relayerBefore = Number(await connection.getBalance(relayer));
+  console.log(`      relayer holds ${relayerBefore / 1e9} SOL`);
 
   await page.goto(`${APP}/receive`);
   await page.locator("svg[shape-rendering]").waitFor();
@@ -97,7 +100,7 @@ try {
   for (let i = 0; i < 40 && (await on())?.owner.toBase58() !== "4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn"; i++) await sleep(2000);
   check((await on())?.owner.toBase58() === "4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn", "the wallet activates itself");
   await sleep(3000);
-  const cost = relayerBefore - Number(await connection.getBalance(payer.publicKey));
+  const cost = relayerBefore - Number(await connection.getBalance(relayer));
   check(cost > 0 && cost <= 20_000, `activation costs the relayer its network fee alone  (${cost} lamports, deposit ${deposit})`);
   check(Number((await on()).lamports) === deposit + 20_000_000, "and the owner keeps every lamport");
   await page.getByText("Received").first().waitFor({ timeout: 90_000 });
