@@ -29,19 +29,19 @@ export function AddressBlock({ address }: { address: string }) {
 }
 export const chunks = (a: string) => a.match(/.{1,4}/g)!.join(" ");
 export function NetworkTag() {
-  return <span className="flex items-center gap-1.5 whitespace-nowrap rounded-full glass px-3 py-1.5 text-xs text-mute"><span className="h-1.5 w-1.5 rounded-full bg-warn" />{NETWORK} · unaudited</span>;
+  return <span className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-panel px-3 py-1.5 text-xs text-mute"><span className="h-1.5 w-1.5 rounded-full bg-warn" />{NETWORK} · unaudited</span>;
 }
 export function Header({ title, back }: { title: string; back?: boolean }) {
   return (
     <header className="flex items-center gap-2 px-5 pb-6 pt-5">
-      {back && <Link href="/" aria-label="Back" className="-ml-1 mr-1 grid h-10 w-10 place-items-center rounded-full glass text-bone"><Icon n="back" /></Link>}
+      {back && <Link href="/" aria-label="Back" className="-ml-1 mr-1 grid h-10 w-10 place-items-center rounded-full bg-panel text-bone"><Icon n="back" /></Link>}
       <h1 className="font-display text-xl font-semibold">{title}</h1>
       <div className="ml-auto"><NetworkTag /></div>
     </header>
   );
 }
 export function Btn({ children, onClick, href, kind = "primary", disabled }: { children: React.ReactNode; onClick?: () => void; href?: string; kind?: "primary" | "ghost"; disabled?: boolean }) {
-  const c = `flex w-full items-center justify-center gap-2 rounded-full py-4 text-[15px] font-semibold transition disabled:opacity-35 ${kind === "primary" ? "gold text-ink active:brightness-90" : "glass text-bone active:brightness-125"}`;
+  const c = `flex w-full items-center justify-center gap-2 rounded-full py-4 text-[15px] font-semibold transition disabled:opacity-35 ${kind === "primary" ? "bg-gold text-ink active:bg-gold/80" : "bg-panel text-bone active:bg-raised"}`;
   return href ? <Link href={href} className={c}>{children}</Link> : <button onClick={onClick} disabled={disabled} className={c}>{children}</button>;
 }
 export function Field({ label, ...p }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
@@ -59,7 +59,7 @@ export function TxRow({ t }: { t: Tx }) {
   const sent = t.kind === "sent";
   return (
     <a href={explorer("tx", t.id)} target="_blank" rel="noreferrer" className="flex items-center gap-3 py-3.5">
-      <div className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${sent ? "bg-bone/[.08] text-bone" : "glass-drop text-gold"}`}><Icon n={sent ? "send" : "receive"} s={18} /></div>
+      <div className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${sent ? "bg-bone/[.08] text-bone" : "bg-gold/15 text-gold"}`}><Icon n={sent ? "send" : "receive"} s={18} /></div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[15px]">{sent ? "Sent" : "Received"} <span className="font-mono text-sm text-mute">{short(t.peer)}</span></p>
         <p className="text-xs text-mute">{ago(t.time)}{t.status === "pending" && <span className="ml-2 text-warn">Confirming</span>}</p>
@@ -72,10 +72,10 @@ const items = [{ href: "/", label: "Wallet", icon: "home" }, { href: "/activity"
 export function Nav() {
   const p = usePathname();
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-10 bg-gradient-to-t from-ink/90 to-transparent pb-4 pt-6">
-      <ul className="mx-auto flex w-[calc(100%-40px)] max-w-[390px] justify-between rounded-full glass glass-blur p-1.5">
+    <nav className="fixed inset-x-0 bottom-0 z-10 bg-gradient-to-t from-ink via-ink to-transparent pb-4 pt-6">
+      <ul className="mx-auto flex w-[calc(100%-40px)] max-w-[390px] justify-between rounded-full bg-panel p-1.5">
         {items.map((i) => { const on = i.href === "/" ? p === "/" : p.startsWith(i.href); return (
-          <li key={i.href} className={on ? "flex-[1.5]" : "flex-1"}><Link href={i.href} aria-label={i.label} aria-current={on ? "page" : undefined} className={`flex h-12 items-center justify-center gap-2 rounded-full text-sm font-semibold ${on ? "gold text-ink" : "text-mute"}`}><Icon n={i.icon} />{on && i.label}</Link></li>
+          <li key={i.href} className={on ? "flex-[1.5]" : "flex-1"}><Link href={i.href} aria-label={i.label} aria-current={on ? "page" : undefined} className={`flex h-12 items-center justify-center gap-2 rounded-full text-sm font-semibold ${on ? "bg-gold text-ink" : "text-mute"}`}><Icon n={i.icon} />{on && i.label}</Link></li>
         ); })}
       </ul>
     </nav>
@@ -83,11 +83,11 @@ export function Nav() {
 }
 /** A row of choices, one of them on. */
 export function Pills<T extends string>({ options, value, onChange, dark }: { options: readonly T[]; value: T; onChange: (v: T) => void; dark?: boolean }) {
-  return <div role="group" className="flex gap-1.5">{options.map((o) => <button key={o} aria-pressed={o === value} onClick={() => onChange(o)} className={`min-h-9 rounded-full px-3.5 text-[13px] font-semibold ${dark ? (o === value ? "bg-ink text-gold" : "gold-clear text-ink") : o === value ? "glass-drop text-gold" : "bg-bone/[.07] text-mute"}`}>{o}</button>)}</div>;
+  return <div role="group" className="flex gap-1.5">{options.map((o) => <button key={o} aria-pressed={o === value} onClick={() => onChange(o)} className={`min-h-9 rounded-full px-3.5 text-[13px] font-semibold ${dark ? (o === value ? "bg-ink text-gold" : "bg-ink/10 text-ink") : o === value ? "bg-gold/15 text-gold" : "bg-bone/[.07] text-mute"}`}>{o}</button>)}</div>;
 }
 /** One slim line that says what to do next, and does it. */
 export function Strip({ icon, children, action, href, onClick }: { icon: string; children: React.ReactNode; action?: string; href?: string; onClick?: () => void }) {
-  const c = "glass flex w-full items-center gap-2.5 rounded-full py-2 pl-4 pr-2 text-left text-[13px]";
-  const body = <><span className="text-gold"><Icon n={icon} s={16} /></span><span className="min-w-0 flex-1 py-1">{children}</span>{action && <span className="gold shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold text-ink">{action}</span>}</>;
+  const c = "bg-panel flex w-full items-center gap-2.5 rounded-full py-2 pl-4 pr-2 text-left text-[13px]";
+  const body = <><span className="text-gold"><Icon n={icon} s={16} /></span><span className="min-w-0 flex-1 py-1">{children}</span>{action && <span className="bg-gold shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold text-ink">{action}</span>}</>;
   return href ? <Link href={href} className={c}>{body}</Link> : onClick ? <button onClick={onClick} className={c}>{body}</button> : <div role="status" className={c}>{body}</div>;
 }

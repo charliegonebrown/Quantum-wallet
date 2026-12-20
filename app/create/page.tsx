@@ -88,11 +88,11 @@ function Manage({ wallet }: { wallet: Stored }) {
     <h2 className="mt-10 font-display text-3xl font-semibold leading-tight">{wallet.backedUp ? "Your backup works" : "Save your backup file"}</h2>
     <p className="mb-6 mt-3 text-mute">Keep it somewhere safe and offline. Lose the file or the password and nobody can recover this wallet.</p>
     <Btn onClick={download} kind={wallet.backedUp ? "ghost" : "primary"}>Download backup file</Btn>
-    {!wallet.backedUp && <div className="mt-8 rounded-[28px] glass p-5"><h3 className="mb-4 font-display text-lg font-semibold">{saved ? "Now test that it opens" : "Then test that it opens"}</h3><OpenBackup label="Test my backup" onOpen={tested} />{fail && <p role="alert" className="mt-3 text-sm text-warn">{fail}</p>}</div>}
+    {!wallet.backedUp && <div className="mt-8 rounded-[28px] bg-panel p-5"><h3 className="mb-4 font-display text-lg font-semibold">{saved ? "Now test that it opens" : "Then test that it opens"}</h3><OpenBackup label="Test my backup" onOpen={tested} />{fail && <p role="alert" className="mt-3 text-sm text-warn">{fail}</p>}</div>}
     {wallet.backedUp && <div className="mt-2"><Btn href="/">Go to wallet</Btn></div>}
 
     <h2 className="mt-12 font-display text-lg font-semibold">How quantum-safe is this?</h2>
-    <ul className="mt-4 divide-y divide-line rounded-[28px] glass px-5">
+    <ul className="mt-4 divide-y divide-line rounded-[28px] bg-panel px-5">
       {row(true, "Spending your SOL", "Needs your Falcon-512 signature, checked on chain.")}
       {row(true, "Key on this device", "Encrypted with AES-256. Only as strong as your password.")}
       {row(control === "locked" || control === "falcon", "The programs holding your SOL", control === undefined ? "Checking on chain…" : control === null ? "Couldn't check right now." : control === "locked" ? "Locked forever. Nobody can change their rules." : control === "falcon" ? "Only this app's maintainer can update them, with a Falcon-512 signature. No ordinary key can." : "An ordinary key can still replace them, so this wallet isn't fully quantum-safe yet.")}
@@ -100,7 +100,7 @@ function Manage({ wallet }: { wallet: Stored }) {
     </ul>
 
     <div className="mt-8">{removing
-      ? <div className="space-y-2 rounded-[28px] glass p-5"><p className="mb-4 text-sm text-warn">{wallet.backedUp ? "This removes the key from this device. You'll need your backup file and password to return." : "You haven't tested a backup. If you remove this wallet now, its SOL may be lost forever."}</p><Btn onClick={() => store(null)}>Remove from this device</Btn><Btn kind="ghost" onClick={() => setRemoving(false)}>Keep it</Btn></div>
+      ? <div className="space-y-2 rounded-[28px] bg-panel p-5"><p className="mb-4 text-sm text-warn">{wallet.backedUp ? "This removes the key from this device. You'll need your backup file and password to return." : "You haven't tested a backup. If you remove this wallet now, its SOL may be lost forever."}</p><Btn onClick={() => store(null)}>Remove from this device</Btn><Btn kind="ghost" onClick={() => setRemoving(false)}>Keep it</Btn></div>
       : <button onClick={() => setRemoving(true)} className="w-full py-3 text-sm text-mute">Remove wallet from this device</button>}</div>
   </>);
 }
