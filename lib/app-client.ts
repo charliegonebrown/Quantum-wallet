@@ -43,9 +43,9 @@ export async function importTransaction(wallet: Stored, bytes: Uint8Array): Prom
     const program = ix.programId.toBase58();
     if (program === COMPUTE_BUDGET) continue; // Talon pays the fee, so it sets it.
     // The app's fee payer, if it was this wallet, isn't a signer of any instruction.
-    const data = Buffer.from(ix.data), kind = data.length >= 4 ? data.readUInt32LE(0) : -1;
+    const data = new DataView(ix.data.buffer, ix.data.byteOffset, ix.data.byteLength), kind = data.byteLength >= 4 ? data.getUint32(0, true) : -1;
     if (program === SYSTEM && kind === 2 && ix.keys[0]?.pubkey.toBase58() === me) {
-      out.push(createWithdrawInstruction(account.address, ix.keys[1].pubkey, data.readBigUInt64LE(4)));
+      out.push(createWithdrawInstruction(account.address, ix.keys[1].pubkey, data.getBigUint64(4, true)));
       continue;
     }
     // A token account paid for by the wallet: the system address pays, with SOL moved there first.
