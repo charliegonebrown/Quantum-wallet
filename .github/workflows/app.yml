@@ -34,8 +34,14 @@ jobs:
           test=$(solana-keygen pubkey "$keys/test.json")
           lamports=$(solana balance --lamports "$test" | cut -d' ' -f1)
           echo "Deployer: $(solana balance), tests: $lamports lamports"
-          if [ "$lamports" -lt 1500000000 ]; then
-            solana transfer "$test" 1.2 --allow-unfunded-recipient
+          # Tests need about 1.1 SOL (staking borrows 1.01 and returns it).
+          if [ "$lamports" -lt 1200000000 ]; then
+            solana airdrop 2 >/dev/null 2>&1 || true   # The faucet often says no; that's fine.
+            spare=$(( $(solana balance --lamports | cut -d' ' -f1) - 100000000 ))
+            need=$(( 1500000000 - lamports ))
+            give=$(( spare < need ? spare : need ))
+            if [ "$give" -gt 0 ]; then solana transfer "$test" "$(awk "BEGIN{printf \"%.9f\", $give/1e9}")" --allow-unfunded-recipient; fi
+            [ "$(( lamports + (give > 0 ? give : 0) ))" -ge 1150000000 ] || { echo "::error::Top up $(solana address) on devnet."; exit 1; }
           fi
         env:
           DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}

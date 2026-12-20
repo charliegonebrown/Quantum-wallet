@@ -31,15 +31,15 @@ function Send({ wallet }: { wallet: Stored }) {
   const symbol = token?.symbol ?? "SOL", decimals = token?.decimals ?? 9;
   const balance = asset ? token?.amount : state.value && BigInt(state.value.spendable);
   // A .sol name is looked up as it is typed, and only its owner is ever sent to.
-  const named = isSolName(typed), name = typed.trim().toLowerCase();
+  const named = isSolName(typed), solName = typed.trim().toLowerCase();
   const [lookup, setLookup] = useState<{ name: string; address?: string; error?: string } | null>(null);
   useEffect(() => {
     if (!named) return setLookup(null);
     setLookup(null);
-    const t = setTimeout(() => resolveName(name).then((address) => setLookup({ name, address }), (e) => setLookup({ name, error: (e as Error).message })), 350);
+    const t = setTimeout(() => resolveName(solName).then((address) => setLookup({ name: solName, address }), (e) => setLookup({ name: solName, error: (e as Error).message })), 350);
     return () => clearTimeout(t);
-  }, [named, name]);
-  const to = named ? (lookup?.name === name && lookup.address) || "" : typed;
+  }, [named, solName]);
+  const to = named ? (lookup?.name === solName && lookup.address) || "" : typed;
   const units = parseUnits(amt, decimals), contact = contacts.find((c) => c.address === to), twin = isAddress(to) ? lookalike(to, contacts) : undefined;
   const err = to && !isAddress(to) ? "Enter a valid Solana address." : to === wallet.address ? "That's your own address." : amt && units === null ? `Enter an amount in ${symbol}.` : balance !== undefined && units && units > balance ? "That's more than your balance." : "";
   const ready = !!to && !!units && !err && !!state.value?.active && balance !== undefined && !busy;
@@ -90,7 +90,7 @@ function Send({ wallet }: { wallet: Stored }) {
           <div className="rounded-[28px] card p-5"><p className="text-sm font-medium">You send</p>
           <p className="break-all font-display text-5xl font-semibold leading-tight">{formatUnits(q.lamports, q.decimals)}<span className="ml-2 text-2xl">{q.symbol}</span></p></div>
           <dl className="mt-6 divide-y divide-line rounded-[28px] bg-panel px-5 text-[15px]">
-            <div className="py-4"><div className="mb-3 flex items-center justify-between"><dt className="text-mute">To {contact ? <span className="font-medium text-bone">{contact.name}</span> : named && <span className="font-medium text-bone">{name}</span>}</dt><Fingerprint address={q.to} size={48} /></div><dd><AddressBlock address={q.to} /></dd></div>
+            <div className="py-4"><div className="mb-3 flex items-center justify-between"><dt className="text-mute">To {contact ? <span className="font-medium text-bone">{contact.name}</span> : named && <span className="font-medium text-bone">{solName}</span>}</dt><Fingerprint address={q.to} size={48} /></div><dd><AddressBlock address={q.to} /></dd></div>
             {!!q.token?.rent && <div className="flex justify-between gap-4 py-4"><dt className="text-mute">Opening their {q.symbol} account</dt><dd className="whitespace-nowrap">{sol(Number(q.token.rent))} SOL</dd></div>}
             <div className="flex justify-between py-4"><dt className="text-mute">Network fee</dt><dd>Paid for you</dd></div>
             <div className="py-4"><div className="flex justify-between"><dt className="text-mute">Expires in</dt><dd className={left === 0 ? "text-warn" : ""}>{mm}</dd></div>
