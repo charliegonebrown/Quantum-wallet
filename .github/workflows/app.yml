@@ -37,7 +37,7 @@ jobs:
           # Tests need about 0.15 SOL, and 1.1 for the staking part (it borrows 1.01 and returns it).
           if [ "$lamports" -lt 1200000000 ]; then
             solana airdrop 2 >/dev/null 2>&1 || true   # The faucet often says no; that's fine.
-            spare=$(( $(solana balance --lamports | cut -d' ' -f1) - 100000000 ))
+            spare=$(( $(solana balance --lamports | cut -d' ' -f1) - 15000000 ))
             need=$(( 1500000000 - lamports ))
             give=$(( spare < need ? spare : need ))
             if [ "$give" -gt 0 ]; then solana transfer "$test" "$(awk "BEGIN{printf \"%.9f\", $give/1e9}")" --allow-unfunded-recipient; fi
