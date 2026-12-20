@@ -10,7 +10,7 @@ const W = 330, H = 120;
 /** What the balance was after each transfer, worked back from what it is now. */
 function steps(txs: Tx[], now: number): { time: number; value: number }[] {
   const points: { time: number; value: number }[] = []; let value = now;
-  for (const t of txs) { if (!t.time) continue; points.unshift({ time: t.time, value: Math.max(0, value) }); value += t.kind === "sent" ? t.amount : -t.amount; }
+  for (const t of txs) { if (!t.time) continue; points.unshift({ time: t.time, value: Math.max(0, value) }); value -= t.sol; }
   if (points.length) points.unshift({ time: 0, value: Math.max(0, value) });
   return points;
 }

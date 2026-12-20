@@ -99,6 +99,14 @@ async function activate(body: any, request: Request) {
 async function transfer(body: any, request: Request) {
   if (typeof body.to !== "string" || !isAddress(body.to)) throw new Refused("Bad receiver.");
   if (!/^\d{1,19}$/.test(body.lamports) || !/^\d{1,19}$/.test(body.validUntil)) throw new Refused("Bad amount.");
+  let token;
+  if (body.token !== undefined) {
+    const { mint, decimals, rent } = body.token ?? {};
+    if (typeof mint !== "string" || !isAddress(mint)) throw new Refused("Bad token.");
+    if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) throw new Refused("Bad token.");
+    if (!/^\d{1,12}$/.test(rent)) throw new Refused("Bad token.");
+    token = { mint, decimals, rent: BigInt(rent) };
+  }
   const publicKey = fromBase64(body.publicKey, 897);
   const [key, slot] = await Promise.all([relayer(), connection.getSlot()]);
   const validUntil = BigInt(body.validUntil);
@@ -113,6 +121,7 @@ async function transfer(body: any, request: Request) {
     lamports: BigInt(body.lamports),
     validUntil,
     feePayer: key.publicKey.toBase58(),
+    token,
   });
   if (typeof body.falconSignature !== "string" || body.falconSignature.length > 888) throw new Refused("Bad signature.");
   const signature = Uint8Array.from(atob(body.falconSignature), (c) => c.charCodeAt(0));

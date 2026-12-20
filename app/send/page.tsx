@@ -1,21 +1,36 @@
 "use client";
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { Activate, Gate } from "@/components/gate";
-import { AddressBlock, Btn, Field, Fingerprint, Header, Icon } from "@/components/ui";
+import { Scanner, type Scanned } from "@/components/scanner";
+import { AddressBlock, Btn, Field, Fingerprint, Header, Icon, Notice } from "@/components/ui";
 import { isAddress } from "@/lib/account";
 import { waitFor } from "@/lib/chain";
-import type { Stored } from "@/lib/vault";
-import { explorer, parseAmount, quote, signAndSend, sol, useWalletState, type Quote } from "@/lib/wallet";
+import { lookalike, saveContact, useContacts } from "@/lib/contacts";
+import { hasPasskey, openWithPasskey } from "@/lib/passkey";
+import { formatUnits, parseUnits } from "@/lib/units";
+import { unlock, type Stored } from "@/lib/vault";
+import { explorer, quote, short, signAndSend, sol, useTokens, useWalletState, type Quote } from "@/lib/wallet";
 const TTL = 110; // A little less than the 300 slots the signature allows.
 export default function Page() { return <Gate>{(wallet) => <Send wallet={wallet} />}</Gate>; }
 function Send({ wallet }: { wallet: Stored }) {
-  const state = useWalletState(wallet.address);
-  const [to, setTo] = useState(""); const [amt, setAmt] = useState(""); const [q, setQ] = useState<Quote | null>(null);
-  const [left, setLeft] = useState(TTL); const [pw, setPw] = useState(""); const [busy, setBusy] = useState(""); const [fail, setFail] = useState("");
+  const state = useWalletState(wallet.address), held = useTokens(wallet.address), contacts = useContacts();
+  const [asset, setAsset] = useState(""); const [to, setTo] = useState(""); const [amt, setAmt] = useState(""); const [scan, setScan] = useState(false);
+  const [q, setQ] = useState<Quote | null>(null); const [left, setLeft] = useState(TTL); const [pw, setPw] = useState(""); const [usePw, setUsePw] = useState(false);
+  const [busy, setBusy] = useState(""); const [fail, setFail] = useState(""); const [finger, setFinger] = useState(false);
   const [sent, setSent] = useState<string | null>(null); const [result, setResult] = useState<"pending" | "confirmed" | "failed" | "unknown">("pending");
-  const lamports = parseAmount(amt); const max = state.value?.spendable ?? 0;
-  const err = to && !isAddress(to) ? "Enter a valid Solana address." : to === wallet.address ? "That's your own address." : amt && lamports === null ? "Enter an amount in SOL." : state.value && lamports && lamports > BigInt(max) ? "That's more than your balance." : "";
-  const ready = !!to && !!lamports && !err && !!state.value?.active && !busy;
+  const [name, setName] = useState(""); const [nameFail, setNameFail] = useState("");
+  const signing = useRef(false);
+  useEffect(() => {
+    const query = new URLSearchParams(location.search);
+    setAsset(query.get("asset") ?? ""); setTo(query.get("to") ?? ""); setScan(query.has("scan")); setFinger(hasPasskey(wallet.address));
+  }, [wallet.address]);
+  const token = held.value?.find((t) => t.mint === asset);
+  const symbol = token?.symbol ?? "SOL", decimals = token?.decimals ?? 9;
+  const balance = asset ? token?.amount : state.value && BigInt(state.value.spendable);
+  const units = parseUnits(amt, decimals), contact = contacts.find((c) => c.address === to), twin = isAddress(to) ? lookalike(to, contacts) : undefined;
+  const err = to && !isAddress(to) ? "Enter a valid Solana address." : to === wallet.address ? "That's your own address." : amt && units === null ? `Enter an amount in ${symbol}.` : balance !== undefined && units && units > balance ? "That's more than your balance." : "";
+  const ready = !!to && !!units && !err && !!state.value?.active && balance !== undefined && !busy;
   useEffect(() => {
     if (!q) return;
     const end = Date.now() + TTL * 1000; setLeft(TTL);
@@ -23,42 +38,59 @@ function Send({ wallet }: { wallet: Stored }) {
     return () => clearInterval(i);
   }, [q]);
   useEffect(() => { if (sent) waitFor(sent).then(setResult, () => setResult("unknown")); }, [sent]);
-  const review = async () => { setBusy("Checking…"); setFail(""); try { setQ(await quote(wallet, to, lamports!)); } catch (e) { setFail((e as Error).message); } setBusy(""); };
-  const sign = async () => { setBusy("Signing…"); setFail(""); try { const id = await signAndSend(wallet, q!, pw); if (!id) setResult("confirmed"); setSent(id ?? ""); setPw(""); } catch (e) { setFail((e as Error).message); } setBusy(""); };
+  const scanned = (s: Scanned) => { setScan(false); setTo(s.address); if (s.amount) setAmt(s.amount); setAsset(s.mint ?? ""); };
+  const review = async () => { setBusy("Checking…"); setFail(""); try { setQ(await quote(wallet, to, units!, token)); } catch (e) { setFail((e as Error).message); } setBusy(""); };
+  const sign = async (open: () => Promise<Uint8Array>) => {
+    if (signing.current) return; signing.current = true; setBusy("Signing…"); setFail("");
+    try { const id = await signAndSend(wallet, q!, open); if (!id) setResult("confirmed"); setSent(id ?? ""); setPw(""); } catch (e) { setFail((e as Error).message); }
+    setBusy(""); signing.current = false;
+  };
   const mm = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-  if (sent !== null && q) return (
+  if (sent !== null && q) { const what = `${formatUnits(q.lamports, q.decimals)} ${q.symbol}`; return (
     <main><Header title={result === "confirmed" ? "Sent" : "Sending"} /><div className="px-5"><div className={`grid h-16 w-16 place-items-center rounded-full ${result === "failed" ? "bg-warn text-ink" : "bg-bone text-ink"}`}><Icon n={result === "confirmed" ? "check" : "clock"} s={26} /></div>
-      <p role="status" className="mt-6 font-display text-3xl font-semibold">{result === "confirmed" ? `${sol(Number(q.lamports))} SOL sent` : result === "failed" ? "This transfer failed" : `${sol(Number(q.lamports))} SOL on its way`}</p>
+      <p role="status" className="mt-6 font-display text-3xl font-semibold">{result === "confirmed" ? `${what} sent` : result === "failed" ? "This transfer failed" : `${what} on its way`}</p>
       <p className="mt-2 text-mute">{result === "confirmed" ? "Confirmed on Solana devnet, signed by your Falcon key." : result === "failed" ? "Nothing left your wallet." : result === "unknown" ? "Devnet is slow to confirm. Check Activity before you send again." : "The network is confirming it."}</p>
+      {result === "confirmed" && !contact && <div className="mt-6 rounded-[28px] border border-line p-5"><Field label={`Save ${short(q.to)} as a contact`} placeholder="Name" maxLength={30} value={name} onChange={(e) => { setName(e.target.value); setNameFail(""); }} />{nameFail && <p role="alert" className="mt-2 text-sm text-warn">{nameFail}</p>}<div className="mt-3"><Btn kind="ghost" disabled={!name.trim()} onClick={() => { try { saveContact(name, q.to); } catch (e) { setNameFail((e as Error).message); } }}>Save contact</Btn></div></div>}
+      {result === "confirmed" && contact && name && <p className="mt-6 text-sm text-silver">Saved as {contact.name}.</p>}
       <div className="mt-8 space-y-2"><Btn href="/">Back to wallet</Btn><a href={sent ? explorer("tx", sent) : explorer("address", wallet.address)} target="_blank" rel="noreferrer" className="block py-3 text-center text-sm text-silver">See it on Solana Explorer</a></div></div></main>
-  );
+  ); }
   return (
     <main>
+      {scan && <Scanner onClose={() => setScan(false)} onScan={scanned} />}
       <Header title={q ? "Review" : "Send"} back />
       <div className="px-5">
         {!q ? (<>
-          {state.value && !state.value.active && <div className="mb-6"><Activate wallet={wallet} state={state.value} done={state.refresh} /></div>}
+          {state.value && !state.value.active && <div className="mb-4"><Activate wallet={wallet} state={state.value} done={state.refresh} /></div>}
+          {!!held.value?.length && <div role="group" aria-label="What to send" className="mb-3 flex gap-2 overflow-x-auto">{[{ mint: "", symbol: "SOL" }, ...held.value].map((t) => <button key={t.mint} aria-pressed={asset === t.mint} onClick={() => { setAsset(t.mint); setAmt(""); }} className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${asset === t.mint ? "bg-bone text-ink" : "bg-panel text-silver"}`}>{t.symbol}</button>)}</div>}
           <label className="block rounded-[28px] card p-5 text-sm font-medium">Amount
             <div className="mt-1 flex items-baseline gap-2">
               <input value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="0" className="w-full min-w-0 bg-transparent font-display text-6xl font-semibold text-bone outline-none placeholder:text-bone/30" />
-              <span className="font-display text-2xl">SOL</span></div></label>
-          <p className="mb-8 mt-3 flex justify-between text-sm text-mute"><span>{state.value ? `Available ${sol(max)} SOL` : state.error || "Loading balance…"}</span><button onClick={() => setAmt((max / 1e9).toFixed(9).replace(/\.?0+$/, ""))} className="text-silver">Use max</button></p>
-          <Field label="Recipient" value={to} onChange={(e) => setTo(e.target.value.trim())} placeholder="Paste a Solana address" spellCheck={false} autoCapitalize="none" autoCorrect="off" autoComplete="off" />
+              <span className="whitespace-nowrap font-display text-2xl">{symbol}</span></div></label>
+          <p className="mb-6 mt-3 flex justify-between px-1 text-sm text-mute"><span>{balance !== undefined ? `Available ${formatUnits(balance, decimals)} ${symbol}` : asset && held.value ? "You don't hold this token" : state.error || held.error || "Loading balance…"}</span><button onClick={() => setAmt(formatUnits(balance ?? 0n, decimals).replace(/\s/g, ""))} className="text-silver">Use max</button></p>
+          {token && !token.known && <div className="mb-4"><Notice>This token is unverified. Anyone can make one and call it anything.</Notice></div>}
+          <div className="flex items-end gap-2"><div className="min-w-0 flex-1"><Field label="Recipient" value={to} onChange={(e) => setTo(e.target.value.trim())} placeholder="Paste a Solana address" spellCheck={false} autoCapitalize="none" autoCorrect="off" autoComplete="off" /></div><button onClick={() => setScan(true)} aria-label="Scan a QR code" className="grid h-[54px] w-[54px] shrink-0 place-items-center rounded-2xl bg-panel"><Icon n="scan" /></button></div>
+          {contacts.length > 0 ? <div aria-label="Contacts" role="group" className="mt-3 flex gap-2 overflow-x-auto">{contacts.map((c) => <button key={c.address} aria-pressed={c.address === to} onClick={() => setTo(c.address)} className={`flex shrink-0 items-center gap-2 rounded-full py-1.5 pl-2 pr-4 text-sm ${c.address === to ? "bg-bone text-ink" : "bg-panel"}`}><Fingerprint address={c.address} size={24} className={c.address === to ? "text-ink" : "text-silver"} />{c.name}</button>)}</div> : <p className="mt-3 px-1 text-sm text-mute"><Link href="/contacts" className="text-silver">Add contacts</Link> to send without pasting.</p>}
+          {twin && <div className="mt-4"><Notice>This looks like {twin.name}&apos;s address, but it&apos;s a different one. Check every character.</Notice></div>}
           {(err || fail) && <p role="alert" className="mt-3 text-sm text-warn">{err || fail}</p>}
           <div className="mt-8"><Btn disabled={!ready} onClick={review}>{busy || "Review"}</Btn></div>
         </>) : (<>
           <div className="rounded-[28px] card p-5"><p className="text-sm font-medium">You send</p>
-          <p className="break-all font-display text-5xl font-semibold leading-tight">{sol(Number(q.lamports))}<span className="ml-2 text-2xl">SOL</span></p></div>
+          <p className="break-all font-display text-5xl font-semibold leading-tight">{formatUnits(q.lamports, q.decimals)}<span className="ml-2 text-2xl">{q.symbol}</span></p></div>
           <dl className="mt-6 divide-y divide-line rounded-[28px] bg-panel px-5 text-[15px]">
-            <div className="py-4"><div className="mb-3 flex items-center justify-between"><dt className="text-mute">To</dt><Fingerprint address={q.to} size={48} /></div><dd><AddressBlock address={q.to} /></dd></div>
+            <div className="py-4"><div className="mb-3 flex items-center justify-between"><dt className="text-mute">To {contact && <span className="font-medium text-bone">{contact.name}</span>}</dt><Fingerprint address={q.to} size={48} /></div><dd><AddressBlock address={q.to} /></dd></div>
+            {!!q.token?.rent && <div className="flex justify-between gap-4 py-4"><dt className="text-mute">Opening their {q.symbol} account</dt><dd className="whitespace-nowrap">{sol(Number(q.token.rent))} SOL</dd></div>}
             <div className="flex justify-between py-4"><dt className="text-mute">Network fee</dt><dd>Paid for you</dd></div>
             <div className="py-4"><div className="flex justify-between"><dt className="text-mute">Expires in</dt><dd className={left === 0 ? "text-warn" : ""}>{mm}</dd></div>
               <div className="mt-3 h-1 rounded-full bg-line"><div className="h-1 rounded-full bg-bone transition-all duration-500 ease-linear" style={{ width: `${(left / TTL) * 100}%` }} /></div></div>
           </dl>
-          <p className="mb-5 mt-4 text-sm text-mute">{left === 0 ? "This request expired. Edit and review again." : "Check every character of the address. Your password unlocks the Falcon key for this one signature."}</p>
-          <Field label="Wallet password" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setFail(""); }} />
+          {twin && <div className="mt-4"><Notice>This looks like {twin.name}&apos;s address, but it&apos;s a different one.</Notice></div>}
+          <p className="mb-5 mt-4 text-sm text-mute">{left === 0 ? "This request expired. Edit and review again." : "Check every character of the address. It can't be undone."}</p>
+          {(!finger || usePw) && <Field label="Wallet password" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setFail(""); }} />}
           {fail && <p role="alert" className="mt-3 text-sm text-warn">{fail}</p>}
-          <div className="mt-6 space-y-2"><Btn disabled={left === 0 || !pw || !!busy} onClick={sign}>{busy || "Sign and send"}</Btn><Btn kind="ghost" disabled={!!busy} onClick={() => { setQ(null); setPw(""); setFail(""); }}>Edit</Btn></div>
+          <div className="mt-6 space-y-2">
+            {finger && !usePw ? <><Btn disabled={left === 0 || !!busy} onClick={() => sign(() => openWithPasskey(wallet))}><Icon n="finger" />{busy || "Sign with fingerprint"}</Btn><Btn kind="ghost" disabled={!!busy} onClick={() => { setUsePw(true); setFail(""); }}>Use password</Btn></>
+              : <Btn disabled={left === 0 || !pw || !!busy} onClick={() => sign(() => unlock(wallet, pw))}>{busy || "Sign and send"}</Btn>}
+            <Btn kind="ghost" disabled={!!busy} onClick={() => { setQ(null); setPw(""); setFail(""); }}>Edit</Btn></div>
         </>)}
       </div>
     </main>

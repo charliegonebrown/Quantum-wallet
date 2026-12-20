@@ -18,7 +18,7 @@ function Receive({ address, backedUp }: { address: string; backedUp: boolean }) 
         <p className="mt-6 text-sm text-mute">Your address</p>
         <div className="mt-3 rounded-2xl bg-panel p-4"><AddressBlock address={address} /></div>
         <div className="mt-6"><Btn onClick={copy}>{ok ? "Copied" : "Copy address"}</Btn></div>
-        <p className="mt-4 text-sm text-warn">Only send devnet SOL here. Tokens, NFTs and real (mainnet) SOL would be stuck: this wallet can't move them.</p>
+        <p className="mt-4 text-sm text-warn">Devnet only: SOL and ordinary tokens like USDC. Anything from mainnet, and Token-2022 tokens or compressed NFTs, would be stuck here.</p>
       </div>
     </main>
   );

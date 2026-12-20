@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { AddressBlock, Btn, Field, Fingerprint, Header, Icon } from "@/components/ui";
+import { addPasskey, hasPasskey, passkeySupported, removePasskey } from "@/lib/passkey";
 import { programControl, type Control } from "@/lib/chain";
 import { backupText, createVault, parseBackup, store, unlock, weakness, type Stored } from "@/lib/vault";
 import { useStored } from "@/lib/wallet";
@@ -70,13 +71,35 @@ function Restore({ other }: { other: () => void }) {
   </>);
 }
 
+function FingerprintLock({ wallet }: { wallet: Stored }) {
+  const [state, setState] = useState<"" | "off" | "ask" | "on">(""); const [pw, setPw] = useState(""); const [busy, setBusy] = useState(false); const [fail, setFail] = useState("");
+  useEffect(() => { if (hasPasskey(wallet.address)) setState("on"); else passkeySupported().then((ok) => ok && setState("off")); }, [wallet.address]);
+  if (!state) return null;
+  const add = async () => {
+    setBusy(true); setFail(""); await paint();
+    try { const secret = await unlock(wallet, pw); try { await addPasskey(wallet, secret); } finally { secret.fill(0); } setPw(""); setState("on"); } catch (e) { setFail(message(e)); }
+    setBusy(false);
+  };
+  return (
+    <section className="mt-8 rounded-[28px] bg-panel p-5">
+      <div className="flex items-center gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-raised"><Icon n="finger" /></span><div className="flex-1"><h2 className="font-display text-lg font-semibold">Fingerprint</h2><p className="text-sm text-mute">{state === "on" ? "Signs your transfers on this device." : "Sign without typing your password."}</p></div>
+        {state === "off" && <button onClick={() => setState("ask")} className="rounded-full bg-bone px-4 py-2 text-sm font-semibold text-ink">Turn on</button>}
+        {state === "on" && <button onClick={() => { removePasskey(); setState("off"); }} className="rounded-full bg-raised px-4 py-2 text-sm font-semibold">Turn off</button>}</div>
+      {state === "ask" && <form className="mt-5" onSubmit={(e) => { e.preventDefault(); void add(); }}><label className="block text-sm text-mute">Your wallet password<input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} className="mt-2 w-full rounded-2xl bg-ink px-4 py-4 text-[15px] text-bone outline-none" /></label>
+        {fail && <p role="alert" className="mt-3 text-sm text-warn">{fail}</p>}
+        <p className="mt-3 text-sm text-mute">Anyone whose fingerprint or screen lock opens this phone will be able to send.</p>
+        <div className="mt-4"><Btn disabled={busy || !pw} onClick={add}>{busy ? "Setting up…" : "Turn on fingerprint"}</Btn></div></form>}
+    </section>
+  );
+}
+
 function Manage({ wallet }: { wallet: Stored }) {
   const [saved, setSaved] = useState(false); const [fail, setFail] = useState(""); const [removing, setRemoving] = useState(false);
   const [control, setControl] = useState<Control | null | undefined>(undefined);
   useEffect(() => { programControl().then(setControl, () => setControl(null)); }, []);
   const download = () => {
     const url = URL.createObjectURL(new Blob([backupText(wallet)], { type: "application/json" }));
-    const a = document.createElement("a"); a.href = url; a.download = `quantum-wallet-${wallet.address.slice(0, 6)}.json`; a.click();
+    const a = document.createElement("a"); a.href = url; a.download = `talon-${wallet.address.slice(0, 6)}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000); setSaved(true);
   };
   const tested = (opened: Stored) => { if (opened.address !== wallet.address) setFail("That file works, but it's for a different wallet."); else { setFail(""); store({ ...wallet, backedUp: true }); } };
@@ -90,6 +113,8 @@ function Manage({ wallet }: { wallet: Stored }) {
     <Btn onClick={download} kind={wallet.backedUp ? "ghost" : "primary"}>Download backup file</Btn>
     {!wallet.backedUp && <div className="mt-8 rounded-[28px] bg-panel p-5"><h3 className="mb-4 font-display text-lg font-semibold">{saved ? "Now test that it opens" : "Then test that it opens"}</h3><OpenBackup label="Test my backup" onOpen={tested} />{fail && <p role="alert" className="mt-3 text-sm text-warn">{fail}</p>}</div>}
     {wallet.backedUp && <div className="mt-2"><Btn href="/">Go to wallet</Btn></div>}
+
+    <FingerprintLock wallet={wallet} />
 
     <h2 className="mt-12 font-display text-lg font-semibold">How quantum-safe is this?</h2>
     <ul className="mt-4 divide-y divide-line rounded-[28px] bg-panel px-5">

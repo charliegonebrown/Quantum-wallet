@@ -1,6 +1,8 @@
 /** What the browser reads from devnet. It only reads: the relayer sends. */
 import { ACCOUNT_SIZE, FALCON512, PROGRAM_ID, VALID_SLOTS } from "./account";
 import { deserializeVectorAccount } from "./vector/index";
+import { PublicKey } from "@solana/web3.js";
+import { KNOWN, TOKEN_ACCOUNT_SIZE, TOKEN_PROGRAM, tokenAccount } from "./token";
 import type { Tx } from "./wallet";
 
 const RPC = "https://api.devnet.solana.com";
@@ -64,6 +66,31 @@ export async function walletState(address: string): Promise<WalletState> {
   };
 }
 
+export type Token = { mint: string; account: string; amount: bigint; decimals: number; symbol: string; name: string; known: boolean };
+const label = (mint: string) =>
+  KNOWN[mint] ?? { symbol: `${mint.slice(0, 4)}…${mint.slice(-4)}`, name: "Unverified token" };
+
+/** The tokens in the wallet's usual token accounts, the ones we name first. */
+export async function tokens(address: string): Promise<Token[]> {
+  const { value } = await rpc<{ value: any[] }>("getTokenAccountsByOwner", [
+    address,
+    { programId: TOKEN_PROGRAM.toBase58() },
+    { ...confirmed, encoding: "jsonParsed" },
+  ]);
+  const owner = new PublicKey(address);
+  return value
+    .map(({ pubkey, account }) => {
+      const { mint, tokenAmount } = account.data.parsed.info;
+      return { mint, account: pubkey, amount: BigInt(tokenAmount.amount), decimals: tokenAmount.decimals, ...label(mint), known: mint in KNOWN };
+    })
+    .filter((t) => t.amount > 0n && tokenAccount(owner, new PublicKey(t.mint)).toBase58() === t.account)
+    .sort((a, b) => Number(b.known) - Number(a.known) || a.mint.localeCompare(b.mint));
+}
+
+/** What making `owner`'s account for this token costs. 0 if it is there. */
+export const tokenAccountCost = async (owner: string, mint: string) =>
+  (await accountInfo(tokenAccount(new PublicKey(owner), new PublicKey(mint)).toBase58())) ? 0 : await rentFor(TOKEN_ACCOUNT_SIZE);
+
 export const expirySlot = async () => BigInt(await rpc<number>("getSlot", [confirmed])) + BigInt(VALID_SLOTS);
 
 /**
@@ -95,10 +122,14 @@ export async function waitFor(signature: string): Promise<"confirmed" | "failed"
 const seen = new Map<string, Tx | null>();
 
 export async function history(address: string, limit = 10): Promise<Tx[]> {
-  const list = await rpc<{ signature: string; blockTime: number | null; err: unknown }[]>("getSignaturesForAddress", [
-    address,
-    { ...confirmed, limit },
-  ]);
+  type Entry = { signature: string; blockTime: number | null; slot: number; err: unknown };
+  // A token sent to us names our token account, and not always our address.
+  const accounts = (await tokens(address).catch(() => [])).slice(0, 4).map((t) => t.account);
+  const lists: Entry[][] = [];
+  for (const account of [address, ...accounts]) lists.push(await rpc("getSignaturesForAddress", [account, { ...confirmed, limit }]));
+  const list = [...new Map(lists.flat().map((entry) => [entry.signature, entry])).values()]
+    .sort((a, b) => b.slot - a.slot)
+    .slice(0, limit);
   const txs: Tx[] = [];
   for (const { signature, blockTime, err } of list) {
     if (err) continue;
@@ -129,6 +160,30 @@ function readTransfer(address: string, id: string, time: number | null, tx: any)
   const creation =
     tx.meta.preBalances[keys.indexOf(address)] === 0 &&
     tx.transaction.message.instructions.some((ix: any) => keys[ix.programIdIndex] === PROGRAM_ID.toBase58());
+  // A token that came or went, whoever's account it is in.
+  const held = (list: any[] = []) => {
+    const sums = new Map<string, bigint>();
+    for (const b of list) sums.set(`${b.mint}/${b.owner}`, (sums.get(`${b.mint}/${b.owner}`) ?? 0n) + BigInt(b.uiTokenAmount.amount));
+    return sums;
+  };
+  const before = held(tx.meta.preTokenBalances), after = held(tx.meta.postTokenBalances);
+  for (const b of [...(tx.meta.postTokenBalances ?? []), ...(tx.meta.preTokenBalances ?? [])]) {
+    const delta = (owner: string) => (after.get(`${b.mint}/${owner}`) ?? 0n) - (before.get(`${b.mint}/${owner}`) ?? 0n);
+    if (b.owner !== address || delta(address) === 0n) continue;
+    const ours = delta(address);
+    const owners = [...new Set([...before.keys(), ...after.keys()].filter((k) => k.startsWith(`${b.mint}/`)).map((k) => k.split("/")[1]))];
+    const other = owners.find((owner) => owner !== address && delta(owner) !== 0n && delta(owner) > 0n !== ours > 0n);
+    return {
+      id,
+      kind: ours > 0n ? "received" : "sent",
+      peer: other ?? b.mint,
+      amount: Number(ours > 0n ? ours : -ours) / 10 ** b.uiTokenAmount.decimals,
+      token: label(b.mint).symbol,
+      sol: (mine || 0) / 1e9,
+      time,
+      status: "confirmed",
+    };
+  }
   if (!mine || creation) return null;
   let peer = -1;
   change.forEach((delta, i) => {
@@ -140,6 +195,7 @@ function readTransfer(address: string, id: string, time: number | null, tx: any)
     peer: keys[peer] ?? address,
     amount: Math.abs(mine) / 1e9,
     token: "SOL",
+    sol: mine / 1e9,
     time,
     status: "confirmed",
   };

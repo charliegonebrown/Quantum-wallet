@@ -2,10 +2,10 @@
 /** What the screens use: the stored wallet, its live state, and sending. */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
-import { isAddress, prepareTransfer } from "./account";
-import { expirySlot, history, minimumTo, waitFor, walletState, type WalletState } from "./chain";
+import { isAddress, prepareTransfer, type Transfer } from "./account";
+import { expirySlot, history, minimumTo, tokenAccountCost, tokens, waitFor, walletState, type Token, type WalletState } from "./chain";
 import { fromBase64, toBase64 } from "./encoding";
-import { readStored, subscribe, unlock, type Stored } from "./vault";
+import { readStored, subscribe, type Stored } from "./vault";
 
 export const NETWORK = "Devnet";
 export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
@@ -16,6 +16,8 @@ export type Tx = {
   peer: string;
   amount: number;
   token: string;
+  /** The change in SOL, for the balance chart: a token transfer can have one too. */
+  sol: number;
   time: number | null;
   status: "confirmed" | "pending";
 };
@@ -60,6 +62,10 @@ export function useWalletState(address: string | undefined) {
   const load = useCallback(() => walletState(address!), [address]);
   return useLive<WalletState>(address ? load : null, 20);
 }
+export function useTokens(address: string | undefined) {
+  const load = useCallback(() => tokens(address!), [address]);
+  return useLive<Token[]>(address ? load : null, 30);
+}
 export function useHistory(address: string | undefined, limit: number) {
   const load = useCallback(() => history(address!, limit), [address, limit]);
   return useLive<Tx[]>(address ? load : null, 45);
@@ -90,41 +96,41 @@ export async function activate(wallet: Stored) {
   if (signature && (await waitFor(signature)) === "failed") throw new Error("Activation failed. Try again.");
 }
 
-/** SOL as typed, in lamports. Null if it isn't an amount. */
-export function parseAmount(text: string): bigint | null {
-  // "1,500" is fifteen hundred to some and one and a half to others.
-  if (/,\d{3}$/.test(text.trim())) return null;
-  const match = /^(\d{0,9})(?:[.,](\d{0,9}))?$/.exec(text.trim());
-  if (!match || !(match[1] || match[2])) return null;
-  return BigInt(match[1] || 0) * 1_000_000_000n + BigInt((match[2] ?? "").padEnd(9, "0"));
-}
-
-export type Quote = { to: string; lamports: bigint; nonce: Uint8Array; validUntil: bigint; feePayer: string };
+export type Quote = Omit<Transfer, "publicKey"> & { symbol: string; decimals: number };
 
 /** Everything the signature will cover, checked before it is shown for review. */
-export async function quote(wallet: Stored, to: string, lamports: bigint): Promise<Quote> {
+export async function quote(wallet: Stored, to: string, amount: bigint, token?: Token): Promise<Quote> {
   if (!isAddress(to)) throw new Error("Enter a valid Solana address.");
   if (to === wallet.address) throw new Error("That's your own address.");
-  const [state, minimum, validUntil, { payer }] = await Promise.all([
+  const [state, minimum, rent, held, validUntil, { payer }] = await Promise.all([
     walletState(wallet.address),
     minimumTo(to),
+    token ? tokenAccountCost(to, token.mint) : 0,
+    token ? tokens(wallet.address) : [],
     expirySlot(),
     relay<{ payer: string }>(),
   ]);
   if (!state.nonce) throw new Error("Activate this wallet before sending.");
-  if (lamports > BigInt(state.spendable)) throw new Error("That's more than your balance.");
-  if (lamports < BigInt(minimum)) throw new Error(`That address is new, so it needs at least ${sol(minimum)} SOL.`);
-  return { to, lamports, nonce: state.nonce, validUntil, feePayer: payer };
+  const common = { to, lamports: amount, nonce: state.nonce, validUntil, feePayer: payer };
+  if (token) {
+    if (amount > (held.find((t) => t.mint === token.mint)?.amount ?? 0n)) throw new Error("That's more than your balance.");
+    if (rent > state.spendable) throw new Error(`They have no ${token.symbol} account yet. Opening one needs ${sol(rent)} SOL in your wallet.`);
+    return { ...common, symbol: token.symbol, decimals: token.decimals, token: { mint: token.mint, decimals: token.decimals, rent: BigInt(rent) } };
+  }
+  if (amount > BigInt(state.spendable)) throw new Error("That's more than your balance.");
+  if (amount < BigInt(minimum)) throw new Error(`That address is new, so it needs at least ${sol(minimum)} SOL.`);
+  return { ...common, symbol: "SOL", decimals: 9 };
 }
 
 /**
- * Signs and sends. Returns the transaction, or null if it landed but its
- * signature got lost on the way back.
+ * Signs and sends. `open` gives the Falcon key, from a password or a
+ * fingerprint. Returns the transaction, or null if it landed but its signature
+ * got lost on the way back.
  */
-export async function signAndSend(wallet: Stored, q: Quote, password: string): Promise<string | null> {
+export async function signAndSend(wallet: Stored, q: Quote, open: () => Promise<Uint8Array>): Promise<string | null> {
   const publicKey = fromBase64(wallet.publicKey, 897);
   const prepared = prepareTransfer({ ...q, publicKey });
-  const secret = await unlock(wallet, password);
+  const secret = await open();
   let signature: Uint8Array;
   try {
     signature = falcon.sign(prepared.messages[0], secret);
@@ -140,6 +146,7 @@ export async function signAndSend(wallet: Stored, q: Quote, password: string): P
       validUntil: q.validUntil.toString(),
       nonce: toBase64(q.nonce),
       falconSignature: toBase64(signature),
+      ...(q.token && { token: { ...q.token, rent: q.token.rent.toString() } }),
     });
     return sent.signature;
   } catch (error) {

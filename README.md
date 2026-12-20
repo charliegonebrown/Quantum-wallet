@@ -1,4 +1,4 @@
-# Quantum Wallet
+# Talon
 
 A Solana wallet whose funds are controlled by a Falcon-512 (post-quantum) key.
 Built by Charliebrown.
@@ -25,6 +25,8 @@ secret can still upgrade. See [SECURITY.md](SECURITY.md).
 - [x] The same on devnet
 - [x] Web wallet: keys, encrypted backup, send and receive SOL
 - [x] Relayer that pays the fees
+- [x] SPL tokens, contacts, QR scanning, fingerprint signing
+- [ ] Spending limits and recovery (need a program of our own)
 - [x] Upgrades need a Falcon-512 signature
 - [ ] Independent audit
 - [ ] Programs locked for good

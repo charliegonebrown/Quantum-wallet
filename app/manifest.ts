@@ -1,8 +1,8 @@
 import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Quantum Wallet",
-    short_name: "Quantum",
+    name: "Talon Wallet",
+    short_name: "Talon",
     description: "A Solana wallet secured by a post-quantum key. Devnet, unaudited.",
     start_url: "/",
     display: "standalone",

@@ -11,12 +11,13 @@ import { fromBase64, toBase64 } from "./encoding";
 
 export const MIN_PASSWORD = 12;
 const PUBLIC_LEN = 897;
-const SECRET_LEN = 1281;
+export const SECRET_LEN = 1281;
 const ITERATIONS = 600_000;
 const STORAGE_KEY = "quantum-wallet/v1";
 
 /** What is stored and backed up. Only `data` is secret, and it is encrypted. */
 export type Vault = {
+  /** The first name of this app. It stays, so that old backups go on opening. */
   app: "quantum-wallet";
   version: 1;
   network: "devnet";
@@ -118,7 +119,7 @@ export function parseBackup(text: string): Vault {
     value = null;
   }
   if (value?.app !== "quantum-wallet" || value.version !== 1 || value.network !== "devnet") {
-    throw new Error("This isn't a Quantum Wallet backup file.");
+    throw new Error("This isn't a Talon backup file.");
   }
   const { address, publicKey, salt, iv, data } = value;
   if ([address, publicKey, salt, iv, data].some((field) => typeof field !== "string")) {
@@ -159,6 +160,7 @@ export function store(vault: Stored | null) {
     void navigator.storage?.persist?.().catch(() => {});
   } else {
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem("quantum-wallet/passkey"); // lib/passkey.ts: the other copy of the key
   }
   listeners.forEach((listener) => listener());
 }

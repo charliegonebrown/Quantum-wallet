@@ -5,8 +5,8 @@
  * Needs the app on APP_URL, and TEST_PAYER: a devnet key that funds the wallet.
  */
 import { chromium } from "playwright";
-import { mkdirSync, readFileSync } from "node:fs";
-import { Connection, Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { Connection, Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 
 const APP = process.env.APP_URL ?? "http://localhost:3000";
 const PASSWORD = "correct-horse-devnet-9";
@@ -18,9 +18,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const check = (ok, what) => { if (!ok) throw new Error(`FAILED: ${what}`); console.log(`ok    ${what}`); };
 mkdirSync("shots", { recursive: true });
 
-const browser = await chromium.launch();
+const friend = (await Keypair.generate()).publicKey;
+// A camera that sees the friend's address: grey frames with its QR code.
+{
+  const { default: QRCode } = await import("qrcode");
+  const { modules } = QRCode.create(`solana:${friend.toBase58()}?amount=0.005`, { errorCorrectionLevel: "M" });
+  const size = 480, cell = Math.floor(360 / modules.size), edge = (size - cell * modules.size) >> 1;
+  const y = Buffer.alloc(size * size, 235);
+  for (let r = 0; r < cell * modules.size; r++) for (let c = 0; c < cell * modules.size; c++) if (modules.get((r / cell) | 0, (c / cell) | 0)) y[(r + edge) * size + c + edge] = 16;
+  const frame = Buffer.concat([Buffer.from("FRAME\n"), y, Buffer.alloc((size * size) / 2, 128)]);
+  writeFileSync("/tmp/camera.y4m", Buffer.concat([Buffer.from(`YUV4MPEG2 W${size} H${size} F10:1 Ip A1:1 C420\n`), frame, frame]));
+}
+const browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--use-file-for-fake-video-capture=/tmp/camera.y4m"] });
 const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, acceptDownloads: true });
+await context.grantPermissions(["camera"], { origin: APP });
 const page = await context.newPage();
+// A phone with a fingerprint reader that always recognises its owner.
+const cdp = await context.newCDPSession(page);
+await cdp.send("WebAuthn.enable");
+await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true, hasPrf: true, isUserVerified: true, automaticPresenceSimulation: true } });
 const problems = [];
 page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
 page.on("console", (m) => { if (m.type() === "error" && !/429|Failed to load resource|ERR_FAILED/.test(m.text())) problems.push(m.text()); });
@@ -110,11 +126,10 @@ try {
   await page.getByText(/\+0\.02325/).waitFor({ timeout: 90_000 });
   await shot("5-home");
 
-  const friend = (await Keypair.generate()).publicKey;
-  await page.goto(`${APP}/send`);
+  await page.getByRole("link", { name: "Scan" }).click();
   await page.getByText("Available 0.02 SOL").waitFor({ timeout: 90_000 });
-  await page.getByPlaceholder("0", { exact: true }).fill("0.005");
-  await page.getByLabel("Recipient").fill(friend.toBase58());
+  await page.waitForFunction((a) => [...document.querySelectorAll("input")].some((i) => i.value === a), friend.toBase58(), { timeout: 60_000 });
+  check((await page.getByPlaceholder("0", { exact: true }).inputValue()) === "0.005", "the camera reads an address and amount from a QR code");
   await page.getByRole("button", { name: "Review" }).click();
   await page.getByText("You send").waitFor({ timeout: 60_000 });
   await page.getByLabel("Wallet password").fill("not-the-password-1");
@@ -126,6 +141,9 @@ try {
   await page.getByRole("button", { name: "Sign and send" }).click();
   await page.getByText("0.005 SOL sent").waitFor({ timeout: 120_000 });
   await shot("7-sent");
+  await page.getByPlaceholder("Name").fill("Ada");
+  await page.getByRole("button", { name: "Save contact" }).click();
+  await page.getByText("Saved as Ada").waitFor();
   check(Number(await connection.getBalance(friend)) === 5_000_000, "the Falcon-signed transfer arrives in full");
 
   const post = async (body, type = "application/json") => { const r = await fetch(`${APP}/api/relay`, { method: "POST", headers: { "content-type": type }, body: JSON.stringify(body) }); return [r.status, (await r.json()).error]; };
@@ -156,7 +174,15 @@ try {
   await page.getByRole("button", { name: "Review" }).click();
   await page.getByText("isn't a wallet").waitFor({ timeout: 60_000 });
   check(true, "sending to a program is refused");
-  await page.getByLabel("Recipient").fill(friend.toBase58());
+  const twin = friend.toBase58().slice(0, 4);
+  let fake; do { fake = (await Keypair.generate()).publicKey.toBase58(); } while (fake.startsWith(twin));
+  await page.evaluate(([a, f]) => { const c = JSON.parse(localStorage.getItem("quantum-wallet/contacts")); c.push({ name: "Bola", address: f.slice(0, 4) + a.slice(4) }); localStorage.setItem("quantum-wallet/contacts", JSON.stringify(c)); }, [friend.toBase58(), fake]);
+  await page.evaluate(() => window.dispatchEvent(new Event("storage")));
+  await page.getByLabel("Recipient").fill(fake);
+  await page.getByText("This looks like Bola").waitFor();
+  check(true, "an address made to look like a contact's is pointed out");
+  await page.getByRole("button", { name: "Ada" }).click();
+  check((await page.getByLabel("Recipient").inputValue()) === friend.toBase58(), "a contact fills in the address");
   await page.getByRole("button", { name: "Review" }).click();
   await page.getByText("You send").waitFor({ timeout: 60_000 });
   await page.getByLabel("Wallet password").fill(PASSWORD);
@@ -165,13 +191,66 @@ try {
   check(Number(await connection.getBalance(friend)) === 7_000_000, "a lost answer is recognised as sent, so nobody pays twice");
   await page.unroute("**/api/relay");
 
+  // Tokens: a new one, ten of it for the wallet, and some sent on with a fingerprint.
+  const TOKEN = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"), ATA = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+  const ata = async (owner, mint) => (await PublicKey.findProgramAddress([owner.toBytes(), TOKEN.toBytes(), mint.toBytes()], ATA))[0];
+  const ix = (programId, keys, data) => new TransactionInstruction({ programId, keys: keys.map(([pubkey, isSigner, isWritable]) => ({ pubkey, isSigner, isWritable })), data: Uint8Array.from(data) });
+  const mint = await Keypair.generate(), me = new PublicKey(address), mine = await ata(me, mint.publicKey);
+  const setup = new VersionedTransaction(new TransactionMessage({
+    payerKey: payer.publicKey, recentBlockhash: (await connection.getLatestBlockhash()).blockhash,
+    instructions: [
+      SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: mint.publicKey, space: 82, lamports: Number(await connection.getMinimumBalanceForRentExemption(82)), programId: TOKEN }),
+      ix(TOKEN, [[mint.publicKey, false, true]], [20, 6, ...payer.publicKey.toBytes(), 0]),
+      ix(ATA, [[payer.publicKey, true, true], [mine, false, true], [me, false, false], [mint.publicKey, false, false], [SystemProgram.programId, false, false], [TOKEN, false, false]], [1]),
+      ix(TOKEN, [[mint.publicKey, false, true], [mine, false, true], [payer.publicKey, true, false]], [7, 0x80, 0x96, 0x98, 0, 0, 0, 0, 0]),
+    ],
+  }).compileToV0Message());
+  await setup.sign([payer, mint]);
+  await connection.sendTransaction(setup);
+
+  await page.goto(`${APP}/create`);
+  await page.getByRole("button", { name: "Turn on" }).click();
+  await page.getByLabel("Your wallet password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Turn on fingerprint" }).click();
+  await page.getByText("Signs your transfers on this device").waitFor({ timeout: 60_000 });
+  check(true, "a fingerprint can be turned on");
+  await shot("9-fingerprint");
+
+  await page.goto(APP);
+  await page.getByText("Unverified token").waitFor({ timeout: 90_000 });
+  await shot("10-home-token");
+  await page.getByText("Unverified token").click();
+  await page.getByText(/Available 10 /).waitFor({ timeout: 90_000 });
+  await page.getByPlaceholder("0", { exact: true }).fill("2.5");
+  await page.getByRole("button", { name: "Ada" }).click();
+  await shot("11-send-token");
+  await page.getByRole("button", { name: "Review" }).click();
+  await page.getByText("You send").waitFor({ timeout: 60_000 });
+  await page.getByText(/Opening their/).waitFor();
+  await shot("12-review-token");
+  const feeBefore = Number(await connection.getBalance(relayer));
+  await page.getByRole("button", { name: "Sign with fingerprint" }).click();
+  await page.getByText(/2\.5 .* sent/).waitFor({ timeout: 120_000 });
+  const theirs = await connection.getAccountInfo(await ata(friend, mint.publicKey));
+  check(new DataView(Uint8Array.from(theirs.data).buffer).getBigUint64(64, true) === 2_500_000n, "a token signed for with a fingerprint arrives in full");
+  const spent = feeBefore - Number(await connection.getBalance(relayer));
+  check(spent <= 20_000, `the sender pays for the receiver's token account, not the relayer  (${spent} lamports)`);
+  for (const [what, change] of [["another token amount", { lamports: "9000000" }], ["another token", { token: { ...sendBody.token, mint: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU" } }], ["SOL instead of the token", { token: undefined }]]) {
+    const [status, error] = await post({ ...sendBody, ...change });
+    check(status === 400 && /signature doesn't match/.test(error), `the relayer refuses ${what}  (${error})`);
+  }
+
   await page.goto(`${APP}/activity`);
   await page.getByText("−0.005").waitFor({ timeout: 90_000 });
+  await page.getByText("−2.5").waitFor({ timeout: 90_000 });
+  await page.getByText("+10").waitFor({ timeout: 90_000 });
+  check(true, "activity shows tokens coming and going");
   await shot("8-activity");
 
   await page.goto(`${APP}/create`);
   await page.getByRole("button", { name: "Remove wallet from this device" }).click();
   await page.getByRole("button", { name: "Remove from this device" }).click();
+  check((await page.evaluate(() => localStorage.getItem("quantum-wallet/passkey"))) === null, "removing the wallet removes the fingerprint copy of its key");
   await page.getByRole("button", { name: "I have a backup file" }).click();
   await page.locator('input[type="file"]').setInputFiles(backup);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);

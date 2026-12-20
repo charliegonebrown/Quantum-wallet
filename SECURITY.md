@@ -22,7 +22,8 @@ Report a problem privately: this repository → Security → Report a vulnerabil
 - **Whoever serves the website** (the GitHub and Vercel accounts). A changed page could
   take a password when it is typed. No web wallet can rule this out.
 - **The `DEVNET_PAYER` secret**, from which the upgrade guardian's key is derived.
-- **The person's device and browser.**
+- **The person's device and browser.** With fingerprint signing on, also its passkey provider:
+  whoever can pass the phone's screen lock can sign (`lib/passkey.ts`).
 
 ## Not quantum-safe, and not ours to fix
 
@@ -35,14 +36,15 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 | Files | What to check |
 |---|---|
 | `lib/vault.ts` | Key creation, PBKDF2 and AES-GCM use, backup parsing |
-| `lib/wallet.ts`, `lib/account.ts` | What is reviewed is what is signed; lost answers |
+| `lib/passkey.ts` | The second, passkey-encrypted copy of the key |
+| `lib/wallet.ts`, `lib/account.ts`, `lib/token.ts` | What is reviewed is what is signed; lost answers |
 | `app/api/relay/route.ts` | What the fee key can be made to sign or spend |
 | `scripts/guardian.ts`, `scripts/devnet-keys.mjs` | Upgrade authority and key derivation |
 | `scripts/build-programs.sh`, `.github/workflows/` | Build integrity, where secrets go |
 | `proxy.ts`, `next.config.mjs` | Script injection and headers |
 | `lib/vector/` | Unchanged from upstream but for addresses and imports |
 
-About 1,400 lines besides `lib/vector`. Tests: `tests/falcon-vault.ts`, `tests/attacks.ts`
+About 2,000 lines besides `lib/vector`. Tests: `tests/falcon-vault.ts`, `tests/attacks.ts`
 (14 attacks on the programs) and `tests/app.mjs` (the app in a browser), all on live devnet.
 
 ## Found and fixed
