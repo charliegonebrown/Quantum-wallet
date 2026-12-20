@@ -80,7 +80,9 @@ async function current() {
   const keys = await feeKeys();
   if (keys.length === 1) return keys[0];
   if (chosen && Date.now() - chosen.at < 30_000) return chosen.key;
-  const balances = await Promise.all(keys.map(async (k) => Number(await connection.getBalance(k.publicKey).catch(() => 0))));
+  const balances = await Promise.all(keys.map(async (k) => Number(await connection.getBalance(k.publicKey).catch(() => -1))));
+  // A balance devnet didn't give counts as unknown: stay with the first key, and ask again next time.
+  if (balances.includes(-1)) return chosen?.key ?? keys[0];
   const i = balances.findIndex((b) => b >= LOW);
   chosen = { key: keys[i >= 0 ? i : balances.indexOf(Math.max(...balances))], at: Date.now() };
   return chosen.key;
