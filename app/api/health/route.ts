@@ -12,7 +12,6 @@ export const maxDuration = 20;
 const PROVIDERS = [
   "https://api.devnet.solana.com",
   "https://solana-devnet.api.onfinality.io/public",
-  "https://solana-devnet-rpc.publicnode.com",
 ];
 /** Without a new final block for this long, Solana has stopped. Normally about half a second. */
 const STOPPED_AFTER = 150;
@@ -22,8 +21,8 @@ async function rpc<T>(url: string, method: string, params: unknown[]): Promise<T
     method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(6000),
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
-  const { result, error } = await response.json();
-  if (!response.ok || error) throw new Error("no answer");
+  const { result, error } = await response.json().catch(() => ({ result: undefined, error: { message: `HTTP ${response.status}` } }));
+  if (!response.ok || error) throw new Error(`${method}: ${error?.message ?? `HTTP ${response.status}`}`);
   return result;
 }
 
@@ -31,10 +30,9 @@ async function rpc<T>(url: string, method: string, params: unknown[]): Promise<T
 async function read(url: string, address?: string) {
   const slot = await rpc<number>(url, "getSlot", [{ commitment: "finalized" }]);
   if (!address) return { url, slot, state: "", at: slot, changed: 0 };
-  const [account, last] = await Promise.all([
-    rpc<{ context: { slot: number }; value: { lamports: number; data: [string, string] } | null }>(url, "getAccountInfo", [address, { commitment: "finalized", encoding: "base64" }]),
-    rpc<{ slot: number }[]>(url, "getSignaturesForAddress", [address, { commitment: "finalized", limit: 1 }]),
-  ]);
+  // One call at a time: public providers allow only a few a second.
+  const account = await rpc<{ context: { slot: number }; value: { lamports: number; data: [string, string] } | null }>(url, "getAccountInfo", [address, { commitment: "finalized", encoding: "base64" }]);
+  const last = await rpc<{ slot: number }[]>(url, "getSignaturesForAddress", [address, { commitment: "finalized", limit: 1 }]);
   return { url, slot, state: `${account.value?.lamports ?? 0}/${account.value?.data[0] ?? ""}`, at: account.context.slot, changed: last[0]?.slot ?? 0 };
 }
 
@@ -50,7 +48,8 @@ export async function GET(request: Request) {
   if (calls.size > 5000) calls.clear();
   calls.set(ip, [...recent, now]);
 
-  const answers = (await Promise.allSettled(PROVIDERS.map((url) => read(url, address)))).flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  const settled = await Promise.allSettled(PROVIDERS.map((url) => read(url, address)));
+  const answers = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
   let stopped = false, disagree = false;
   if (answers.length) {
     const newest = answers.reduce((a, b) => (b.slot > a.slot ? b : a));
@@ -63,7 +62,7 @@ export async function GET(request: Request) {
       disagree = new Set(answers.filter((a) => a.at >= changed).map((a) => a.state)).size > 1;
     }
   }
-  const body = { stopped, disagree, providers: answers.length };
+  const body = { stopped, disagree, providers: answers.length, silent: settled.flatMap((r, i) => (r.status === "rejected" ? [`${new URL(PROVIDERS[i]).host}: ${String(r.reason?.message ?? r.reason).slice(0, 80)}`] : [])) };
   cache.set(address ?? "", { at: Date.now(), body });
   return Response.json(body, { headers: { "cache-control": "no-store" } });
 }
