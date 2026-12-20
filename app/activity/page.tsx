@@ -1,6 +1,7 @@
 "use client";
+import { ActivityList } from "@/components/activity-list";
 import { Gate } from "@/components/gate";
-import { Header, TxRow } from "@/components/ui";
+import { Header } from "@/components/ui";
 import type { Stored } from "@/lib/vault";
 import { explorer, useHistory } from "@/lib/wallet";
 export default function Page() { return <Gate>{(wallet) => <Activity wallet={wallet} />}</Gate>; }
@@ -9,8 +10,10 @@ function Activity({ wallet }: { wallet: Stored }) {
   return (
     <main>
       <Header title="Activity" />
-      {value?.length ? <div className="divide-y divide-line px-5">{value.map((t) => <TxRow key={t.id} t={t} />)}</div> : <p className="px-5 text-mute">{error || (value ? "No transactions yet. Receive SOL to get started." : "Loading…")}</p>}
-      <p className="px-5 pt-6 text-sm"><a className="text-ice" href={explorer("address", wallet.address)} target="_blank" rel="noreferrer">See the full history on Solana Explorer</a></p>
+      <div className="px-5">
+        <ActivityList txs={value} error={error} />
+        <p className="pt-6 text-center text-sm"><a className="text-gold" href={explorer("address", wallet.address)} target="_blank" rel="noreferrer">See the full history on Solana Explorer</a></p>
+      </div>
     </main>
   );
 }

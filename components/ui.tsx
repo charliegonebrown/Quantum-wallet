@@ -10,41 +10,45 @@ const P: Record<string, string> = {
 export function Icon({ n, s = 20 }: { n: keyof typeof P | string; s?: number }) {
   return <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={P[n]} /></svg>;
 }
+/** The app's own mark: a falcon, for the Falcon-512 key. Takes the text colour. */
+export function Mark({ size = 28 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 64 64" fill="currentColor" fillRule="evenodd" aria-hidden><path d="M29.5 26L21 15L4 8L7 20L15 25.5L8.5 26L13 35.5L21 36L16.5 40.5L23 47L29 40.5ZM35 40.5L41 47L47.5 40.5L43 36L51 35.5L55.5 26L49 25.5L57 20L60 8L43 15L34.5 26Z" /><path d="M32 8L37.8 12.5L38.6 19L35 24.5L36.2 38L39.5 50L32 58L24.5 50L27.8 38L29 24.5L25.4 19L26.2 12.5ZM27.4 14.2L31 16.8L28.4 17.8ZM35.6 17.8L33 16.8L36.6 14.2ZM32 18.6L33.9 20.8L32 25.5L30.1 20.8Z" /></svg>;
+}
 // Deterministic 7x7 mirrored dot grid from an address: lets people recognise a key at a glance.
 export function Fingerprint({ address, size = 56 }: { address: string; size?: number }) {
   let h = 2166136261; for (const c of address) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
   const cells: React.JSX.Element[] = []; let s = h;
   for (let y = 0; y < 7; y++) for (let x = 0; x < 4; x++) {
     s = Math.imul(s ^ (s >>> 15), 2246822507) >>> 0; const on = ((s >>> 7) & 3) > 1;
-    for (const cx of x === 3 ? [3] : [x, 6 - x]) cells.push(<circle key={`${y}-${cx}`} cx={cx * 10 + 5} cy={y * 10 + 5} r={on ? 3.6 : 1} fill={on ? "#8fe3ff" : "#3a4048"} />);
+    for (const cx of x === 3 ? [3] : [x, 6 - x]) cells.push(<circle key={`${y}-${cx}`} cx={cx * 10 + 5} cy={y * 10 + 5} r={on ? 3.8 : 1} fill="currentColor" opacity={on ? 1 : 0.35} />);
   }
-  return <svg width={size} height={size} viewBox="0 0 70 70" role="img" aria-label="Key fingerprint">{cells}</svg>;
+  return <svg width={size} height={size} viewBox="0 0 70 70" role="img" aria-label="Key fingerprint" className="shrink-0 text-gold">{cells}</svg>;
 }
 export function AddressBlock({ address }: { address: string }) {
   return <div className="grid grid-cols-4 gap-x-3 gap-y-1 font-mono text-[15px]">{(address.match(/.{1,4}/g) ?? []).map((c, i) => <span key={i}>{c}</span>)}</div>;
 }
 export const chunks = (a: string) => a.match(/.{1,4}/g)!.join(" ");
 export function NetworkTag() {
-  return <span className="flex items-center gap-1.5 text-xs text-warn"><span className="h-1.5 w-1.5 rounded-full bg-warn" />{NETWORK} · unaudited</span>;
+  return <span className="flex items-center gap-1.5 rounded-full bg-panel px-3 py-1.5 text-xs text-mute"><span className="h-1.5 w-1.5 rounded-full bg-warn" />{NETWORK} · unaudited</span>;
 }
 export function Header({ title, back }: { title: string; back?: boolean }) {
   return (
     <header className="flex items-center gap-2 px-5 pb-6 pt-5">
-      {back && <Link href="/" aria-label="Back" className="-ml-2 grid h-10 w-10 place-items-center text-mute"><Icon n="back" /></Link>}
+      {back && <Link href="/" aria-label="Back" className="-ml-1 mr-1 grid h-10 w-10 place-items-center rounded-full bg-panel text-bone"><Icon n="back" /></Link>}
       <h1 className="font-display text-xl font-semibold">{title}</h1>
       <div className="ml-auto"><NetworkTag /></div>
     </header>
   );
 }
 export function Btn({ children, onClick, href, kind = "primary", disabled }: { children: React.ReactNode; onClick?: () => void; href?: string; kind?: "primary" | "ghost"; disabled?: boolean }) {
-  const c = `flex w-full items-center justify-center gap-2 rounded-[14px] py-3.5 text-[15px] font-medium transition disabled:opacity-35 ${kind === "primary" ? "bg-bone text-ink active:bg-bone/80" : "border border-line text-bone active:bg-panel"}`;
+  const c = `flex w-full items-center justify-center gap-2 rounded-full py-4 text-[15px] font-semibold transition disabled:opacity-35 ${kind === "primary" ? "bg-gold text-ink active:bg-gold/80" : "bg-panel text-bone active:bg-raised"}`;
   return href ? <Link href={href} className={c}>{children}</Link> : <button onClick={onClick} disabled={disabled} className={c}>{children}</button>;
 }
 export function Field({ label, ...p }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
-  return <label className="block text-sm text-mute">{label}<input {...p} className="mt-2 w-full rounded-[14px] border border-line bg-panel px-4 py-3.5 text-[15px] text-bone outline-none focus:border-ice" /></label>;
+  return <label className="block text-sm text-mute">{label}<input {...p} className="mt-2 w-full rounded-2xl border border-transparent bg-panel px-4 py-4 text-[15px] text-bone outline-none focus:border-gold" /></label>;
 }
 export function Notice({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
-  return <div role="alert" className="flex items-center gap-3 border-y border-warn/40 py-3 text-sm text-warn"><span className="flex-1">{children}</span>{action}</div>;
+  return <div role="alert" className="flex items-center gap-3 rounded-2xl bg-warn/10 px-4 py-3 text-sm text-warn"><span className="flex-1">{children}</span>{action}</div>;
 }
 export const ago = (time: number | null) => {
   if (!time) return "Just now";
@@ -55,12 +59,12 @@ export function TxRow({ t }: { t: Tx }) {
   const sent = t.kind === "sent";
   return (
     <a href={explorer("tx", t.id)} target="_blank" rel="noreferrer" className="flex items-center gap-3 py-3.5">
-      <div className={`grid h-10 w-10 place-items-center rounded-full border ${sent ? "border-line text-mute" : "border-ice/40 text-ice"}`}><Icon n={sent ? "send" : "receive"} s={18} /></div>
+      <div className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${sent ? "bg-raised text-bone" : "bg-gold/15 text-gold"}`}><Icon n={sent ? "send" : "receive"} s={18} /></div>
       <div className="min-w-0 flex-1">
         <p className="text-[15px]">{sent ? "Sent" : "Received"} <span className="font-mono text-sm text-mute">{short(t.peer)}</span></p>
         <p className="text-xs text-mute">{ago(t.time)}{t.status === "pending" && <span className="ml-2 text-warn">Confirming</span>}</p>
       </div>
-      <p className={`text-[15px] tabular-nums ${sent ? "" : "text-ice"}`}>{sent ? "−" : "+"}{t.amount} <span className="text-mute">{t.token}</span></p>
+      <p className={`text-[15px] tabular-nums ${sent ? "" : "text-gold"}`}>{sent ? "−" : "+"}{t.amount} <span className="text-mute">{t.token}</span></p>
     </a>
   );
 }
@@ -68,12 +72,16 @@ const items = [{ href: "/", label: "Wallet", icon: "home" }, { href: "/activity"
 export function Nav() {
   const p = usePathname();
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-ink/95 backdrop-blur">
-      <ul className="mx-auto flex max-w-[430px] pb-3">
+    <nav className="fixed inset-x-0 bottom-0 z-10 bg-gradient-to-t from-ink via-ink to-transparent pb-4 pt-6">
+      <ul className="mx-auto flex w-[calc(100%-40px)] max-w-[390px] justify-between rounded-full bg-panel p-1.5">
         {items.map((i) => { const on = i.href === "/" ? p === "/" : p.startsWith(i.href); return (
-          <li key={i.href} className="flex-1"><Link href={i.href} aria-current={on ? "page" : undefined} className={`flex flex-col items-center gap-1 pb-1 pt-3 text-xs ${on ? "text-bone" : "text-mute"}`}><Icon n={i.icon} />{i.label}</Link></li>
+          <li key={i.href} className={on ? "flex-[1.5]" : "flex-1"}><Link href={i.href} aria-label={i.label} aria-current={on ? "page" : undefined} className={`flex h-12 items-center justify-center gap-2 rounded-full text-sm font-semibold ${on ? "bg-gold text-ink" : "text-mute"}`}><Icon n={i.icon} />{on && i.label}</Link></li>
         ); })}
       </ul>
     </nav>
   );
+}
+/** A row of choices, one of them on. */
+export function Pills<T extends string>({ options, value, onChange, dark }: { options: readonly T[]; value: T; onChange: (v: T) => void; dark?: boolean }) {
+  return <div role="group" className="flex gap-1.5">{options.map((o) => <button key={o} aria-pressed={o === value} onClick={() => onChange(o)} className={`min-h-9 rounded-full px-3.5 text-[13px] font-semibold ${dark ? (o === value ? "bg-ink text-gold" : "bg-ink/10 text-ink") : o === value ? "bg-gold/15 text-gold" : "bg-raised text-mute"}`}>{o}</button>)}</div>;
 }
