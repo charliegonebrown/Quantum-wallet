@@ -2,6 +2,7 @@
 import { ACCOUNT_SIZE, FALCON512, PROGRAM_ID, VALID_SLOTS } from "./account";
 import { deserializeVectorAccount } from "./vector/index";
 import { PublicKey } from "@solana/web3.js";
+import { GUARD, VAULT_SIZE, readVault, type GuardVault } from "./guard";
 import { KNOWN, TOKEN_ACCOUNT_SIZE, TOKEN_PROGRAM, tokenAccount } from "./token";
 import type { Tx } from "./wallet";
 
@@ -91,6 +92,25 @@ export async function tokens(address: string): Promise<Token[]> {
 export const tokenAccountCost = async (owner: string, mint: string) =>
   (await accountInfo(tokenAccount(new PublicKey(owner), new PublicKey(mint)).toBase58())) ? 0 : await rentFor(TOKEN_ACCOUNT_SIZE);
 
+export type FoundVault = GuardVault & { address: string; balance: number };
+const found = async (address: string, info: NonNullable<Info>): Promise<FoundVault> => ({
+  ...readVault(bytesOf(info)),
+  address,
+  balance: Math.max(0, info.lamports - (await rentFor(VAULT_SIZE))),
+});
+export async function vaultAt(address: string): Promise<FoundVault | null> {
+  const info = await accountInfo(address);
+  return info?.owner === GUARD.toBase58() ? found(address, info) : null;
+}
+/** The vaults `owner` owns now, one it recovered from an older wallet included. */
+export async function findVaults(owner: string): Promise<FoundVault[]> {
+  const list = await rpc<{ pubkey: string; account: NonNullable<Info> }[]>("getProgramAccounts", [
+    GUARD.toBase58(),
+    { ...confirmed, encoding: "base64", filters: [{ dataSize: VAULT_SIZE }, { memcmp: { offset: 8, bytes: owner } }] },
+  ]);
+  return Promise.all(list.map(({ pubkey, account }) => found(pubkey, account)));
+}
+
 export const expirySlot = async () => BigInt(await rpc<number>("getSlot", [confirmed])) + BigInt(VALID_SLOTS);
 
 /**
@@ -100,7 +120,7 @@ export const expirySlot = async () => BigInt(await rpc<number>("getSlot", [confi
 export async function minimumTo(address: string) {
   const info = await accountInfo(address);
   if (!info) return rentFor(0);
-  if (info.owner !== "11111111111111111111111111111111" && info.owner !== PROGRAM_ID.toBase58()) {
+  if (info.owner !== "11111111111111111111111111111111" && info.owner !== PROGRAM_ID.toBase58() && info.owner !== GUARD.toBase58()) {
     throw new Error("That address isn't a wallet. It's a token, program or other account, and SOL sent there could be stuck.");
   }
   return 1;
@@ -210,7 +230,7 @@ export type Control = "locked" | "falcon" | "ordinary";
 export async function programControl(): Promise<Control> {
   const { encodeAddress } = await import("./program-data");
   const controls = await Promise.all(
-    [PROGRAM_ID, FALCON512].map(async (program): Promise<Control> => {
+    [PROGRAM_ID, FALCON512, GUARD].map(async (program): Promise<Control> => {
       const info = await accountInfo(program.toBase58());
       const data = info && (await accountInfo(encodeAddress(bytesOf(info).slice(4, 36))));
       if (!data) throw new Error("Program not found");

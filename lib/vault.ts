@@ -118,6 +118,7 @@ export function parseBackup(text: string): Vault {
   } catch {
     value = null;
   }
+  if (value?.app === "talon-recovery") throw new Error("That's a vault's recovery file. Use it under Vault, not here.");
   if (value?.app !== "quantum-wallet" || value.version !== 1 || value.network !== "devnet") {
     throw new Error("This isn't a Talon backup file.");
   }

@@ -257,6 +257,83 @@ try {
   await page.getByRole("button", { name: "Restore wallet" }).click();
   await page.getByText("Your backup works").waitFor({ timeout: 60_000 });
   check((await stored()).address === address, "the wallet comes back from its backup");
+
+  // The vault: open it, put SOL in, spend within the limit, wait for more.
+  const RECOVERY = "four-other-words-7";
+  const fund = async (to, lamports) => {
+    const tx = new VersionedTransaction(new TransactionMessage({ payerKey: payer.publicKey, recentBlockhash: (await connection.getLatestBlockhash()).blockhash, instructions: [SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: new PublicKey(to), lamports })] }).compileToV0Message());
+    await tx.sign([payer]); await connection.sendTransaction(tx); await sleep(6000);
+  };
+  const paid = async (wanted, what) => { for (let i = 0; i < 30 && Number(await connection.getBalance(friend)) !== wanted; i++) await sleep(2000); check(Number(await connection.getBalance(friend)) === wanted, what); };
+  await fund(address, 40_000_000);
+  await page.goto(`${APP}/vault`);
+  await shot("13-vault-intro");
+  await page.getByRole("button", { name: "Set up a vault" }).click();
+  await page.getByLabel("Daily limit in SOL").fill("0.005");
+  await page.getByRole("button", { name: "1 min (test)" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("Recovery password", { exact: true }).fill(RECOVERY);
+  await page.getByLabel("Confirm recovery password").fill(RECOVERY);
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Make and save recovery file" }).click()]);
+  await file.saveAs("shots/recovery.json");
+  await page.locator('input[type="file"]').setInputFiles("shots/recovery.json");
+  await page.getByLabel("Recovery password", { exact: true }).fill(RECOVERY);
+  await page.getByRole("button", { name: "Test recovery file" }).click();
+  await page.getByLabel("Wallet password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Open vault" }).click();
+  await page.getByText("In your vault").waitFor({ timeout: 120_000 });
+  check(true, "a vault opens with a tested recovery file");
+
+  const sign = async (button) => { await page.getByLabel("Wallet password").fill(PASSWORD); await page.getByRole("button", { name: button }).click(); };
+  await page.getByRole("button", { name: "Deposit" }).click();
+  await page.getByLabel(/Amount in SOL/).fill("0.02");
+  await sign("Deposit");
+  await page.getByText("0.02SOL").waitFor({ timeout: 120_000 });
+  check(true, "a deposit arrives in the vault");
+  const had = Number(await connection.getBalance(friend));
+  const out = async (amount, button) => { await page.getByRole("button", { name: "Send out" }).click(); await page.getByLabel("Amount in SOL").fill(amount); await page.getByRole("button", { name: "Ada" }).click(); await sign(button); };
+  await out("0.003", "Send now");
+  await paid(had + 3_000_000, "spending within the limit goes out at once");
+  await page.getByText("0.002 of 0.005 SOL").waitFor({ timeout: 90_000 });
+  await out("0.01", "Ask to send");
+  await page.getByText("Waiting", { exact: true }).waitFor({ timeout: 120_000 });
+  await shot("14-vault-waiting");
+  check(Number(await connection.getBalance(friend)) === had + 3_000_000, "more than the limit waits");
+  await page.getByText("Ready", { exact: true }).waitFor({ timeout: 120_000 });
+  await page.getByRole("button", { name: "Finish" }).click();
+  await paid(had + 13_000_000, "and goes out once it has waited");
+
+  // The phone is stolen: a new wallet, and the recovery file.
+  const vaultOf = async () => (await page.evaluate(() => JSON.parse(localStorage.getItem("quantum-wallet/v1")))).address;
+  await page.goto(`${APP}/create`);
+  await page.getByRole("button", { name: "Remove wallet from this device" }).click();
+  await page.getByRole("button", { name: "Remove from this device" }).click();
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Confirm password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Create wallet" }).click();
+  await page.getByText("Save your backup file").waitFor({ timeout: 60_000 });
+  const second = await vaultOf();
+  check(second !== address, "a new wallet after the old phone is gone");
+  await fund(second, 10_000_000);
+  await page.goto(APP);
+  for (let i = 0; i < 40 && (await connection.getAccountInfo(new PublicKey(second)))?.owner.toBase58() !== "4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn"; i++) await sleep(2000);
+  await page.goto(`${APP}/vault`);
+  await page.getByRole("button", { name: /Use a recovery file/ }).click();
+  await page.locator('input[type="file"]').setInputFiles("shots/recovery.json");
+  await page.getByLabel("Recovery password").fill(RECOVERY);
+  await page.getByRole("button", { name: "Open recovery file" }).click();
+  await page.getByRole("button", { name: "Freeze the vault now" }).click({ timeout: 120_000 });
+  await page.getByText("Frozen. Nothing can leave the vault.").waitFor({ timeout: 120_000 });
+  check(true, "the recovery file freezes the vault");
+  await page.getByRole("button", { name: "Move it to this wallet" }).click();
+  await shot("15-vault-recover");
+  await sign("Move the vault here");
+  await page.getByText("It belongs to this wallet").waitFor({ timeout: 120_000 });
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByText("In your vault").waitFor({ timeout: 90_000 });
+  await page.getByText("0.007SOL").waitFor({ timeout: 90_000 });
+  check(true, "and moves it, with everything in it, to the new wallet");
+  await shot("16-vault-moved");
   check(problems.length === 0, `no errors in the page${problems.length ? `: ${problems.join(" | ")}` : ""}`);
   console.log("\nThe app works on devnet.");
 } catch (error) {

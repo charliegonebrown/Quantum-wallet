@@ -5,7 +5,7 @@ import { NETWORK, explorer, short, type Tx } from "@/lib/wallet";
 
 const P: Record<string, string> = {
   send: "M7 17L17 7M9 7h8v8", receive: "M17 7L7 17M15 17H7V9", back: "M15 5l-7 7 7 7", check: "M5 12.5l4.5 4.5L19 7",
-  scan: "M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M8 8h3v3H8zM13 13h3v3h-3zM13 8h3v3h-3zM8 13h3v3H8z", person: "M12 12a4 4 0 100-8 4 4 0 000 8zM4.5 20c.6-3.6 3.6-5.5 7.5-5.5s6.9 1.9 7.5 5.5", finger: "M7 18c1-2 1.5-4 1.5-6.500a3.5 3.5 0 017 0c0 3-.5 5.5-1.5 8M12 11.500c0 3.5-.7 6.5-2.2 9M5 14.500c.3-1 .5-2 .5-3a6.5 6.5 0 0113 0c0 1.8-.1 3.4-.4 5", trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13", home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", activity: "M3 12h4l3-8 4 16 3-8h4", key: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", clock: "M12 7v5l3 2M12 3a9 9 0 100 18 9 9 0 000-18z", copy: "M9 9h10v10H9zM5 15V5h10",
+  scan: "M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M8 8h3v3H8zM13 13h3v3h-3zM13 8h3v3h-3zM8 13h3v3H8z", person: "M12 12a4 4 0 100-8 4 4 0 000 8zM4.5 20c.6-3.6 3.6-5.5 7.5-5.5s6.9 1.9 7.5 5.5", finger: "M7 18c1-2 1.5-4 1.5-6.500a3.5 3.5 0 017 0c0 3-.5 5.5-1.5 8M12 11.500c0 3.5-.7 6.5-2.2 9M5 14.500c.3-1 .5-2 .5-3a6.5 6.5 0 0113 0c0 1.8-.1 3.4-.4 5", lock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 017 0v3M12 14.5v2", trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13", home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", activity: "M3 12h4l3-8 4 16 3-8h4", key: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", clock: "M12 7v5l3 2M12 3a9 9 0 100 18 9 9 0 000-18z", copy: "M9 9h10v10H9zM5 15V5h10",
 };
 export function Icon({ n, s = 20 }: { n: keyof typeof P | string; s?: number }) {
   return <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={P[n]} /></svg>;
@@ -50,6 +50,13 @@ export function Field({ label, ...p }: { label: string } & React.InputHTMLAttrib
 export function Notice({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return <div role="alert" className="flex items-center gap-3 rounded-2xl bg-warn/10 px-4 py-3 text-sm text-warn"><span className="flex-1">{children}</span>{action}</div>;
 }
+/** A wait in words. */
+export const span = (seconds: number) => {
+  if (seconds < 60) return `${Math.max(0, Math.ceil(seconds))} s`;
+  if (seconds < 3600) return `${Math.ceil(seconds / 60)} min`;
+  if (seconds < 172_800) return `${Math.round(seconds / 360) / 10} h`;
+  return `${Math.round(seconds / 8640) / 10} days`;
+};
 export const ago = (time: number | null) => {
   if (!time) return "Just now";
   const m = Math.floor((Date.now() / 1000 - time) / 60);

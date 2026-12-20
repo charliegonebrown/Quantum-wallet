@@ -7,10 +7,12 @@
  * It takes a few values, never instructions, and builds the transaction
  * itself, so nobody can have its key sign anything else.
  */
-import { Connection, Keypair, type TransactionInstruction } from "@solana/web3.js";
+import { Connection, Keypair, PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { ACCOUNT_SIZE, PROGRAM_ID, VALID_SLOTS, falconAccount, isAddress, prepareTransfer } from "@/lib/account";
 import { fromBase64 } from "@/lib/encoding";
+import { GUARD, GUARD_ERRORS } from "@/lib/guard";
+import { prepareVault, program, readOp } from "@/lib/vault-ops";
 import { createV1Transaction } from "@/lib/vector/index";
 
 export const runtime = "nodejs";
@@ -96,9 +98,48 @@ async function activate(body: any, request: Request) {
   return { signature: await send(account.initialize((await relayer()).publicKey)) };
 }
 
+async function expiry(text: unknown) {
+  if (typeof text !== "string" || !/^\d{1,19}$/.test(text)) throw new Refused("Bad expiry.");
+  const validUntil = BigInt(text), slot = BigInt(await connection.getSlot());
+  if (validUntil < slot) throw new Refused("This request expired. Review it again.");
+  // Nodes differ by a few slots.
+  if (validUntil > slot + BigInt(VALID_SLOTS + 150)) throw new Refused("The expiry is too far away.");
+  return validUntil;
+}
+
+/** The chain checks signatures too. Checking first saves the fee. */
+function verified(text: unknown, message: Uint8Array, publicKey: Uint8Array) {
+  if (typeof text !== "string" || text.length > 888) throw new Refused("Bad signature.");
+  let signature = new Uint8Array(), valid = false;
+  try {
+    signature = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+    valid = falcon.verify(signature, message, publicKey);
+  } catch {}
+  if (!valid) throw new Refused("The Falcon signature doesn't match this transfer.");
+  return signature;
+}
+
+async function vaultOp(body: any, request: Request) {
+  const op = readOp(body.op);
+  if (!Array.isArray(body.signers) || body.signers.length > 2) throw new Refused("Bad request.");
+  const signers = body.signers.map((s: any) => ({ publicKey: fromBase64(s?.publicKey, 897), nonce: fromBase64(s?.nonce, 32) }));
+  const [key, validUntil] = await Promise.all([relayer(), expiry(body.validUntil)]);
+  const prepared = prepareVault(op, signers, validUntil, key.publicKey.toBase58());
+  const signatures = prepared.messages.map((message, i) => verified(body.signers[i].falconSignature, message, signers[i].publicKey));
+  limit(request, "vault", 60);
+  return { signature: await send(prepared.finish(signatures)) };
+}
+
+/** What has waited needs no signature: its owner signed when they asked. */
+async function vaultExecute(body: any, request: Request) {
+  if (![body.vault, body.to].every((a) => typeof a === "string" && isAddress(a)) || !/^\d{1,19}$/.test(body.id)) throw new Refused("Bad request.");
+  limit(request, "vault", 60);
+  return { signature: await send([program.execute(new PublicKey(body.vault), new PublicKey(body.to), BigInt(body.id))]) };
+}
+
 async function transfer(body: any, request: Request) {
   if (typeof body.to !== "string" || !isAddress(body.to)) throw new Refused("Bad receiver.");
-  if (!/^\d{1,19}$/.test(body.lamports) || !/^\d{1,19}$/.test(body.validUntil)) throw new Refused("Bad amount.");
+  if (!/^\d{1,19}$/.test(body.lamports)) throw new Refused("Bad amount.");
   let token;
   if (body.token !== undefined) {
     const { mint, decimals, rent } = body.token ?? {};
@@ -108,11 +149,7 @@ async function transfer(body: any, request: Request) {
     token = { mint, decimals, rent: BigInt(rent) };
   }
   const publicKey = fromBase64(body.publicKey, 897);
-  const [key, slot] = await Promise.all([relayer(), connection.getSlot()]);
-  const validUntil = BigInt(body.validUntil);
-  if (validUntil < BigInt(slot)) throw new Refused("This request expired. Review it again.");
-  // Nodes differ by a few slots.
-  if (validUntil > BigInt(slot) + BigInt(VALID_SLOTS + 150)) throw new Refused("The expiry is too far away.");
+  const [key, validUntil] = await Promise.all([relayer(), expiry(body.validUntil)]);
 
   const prepared = prepareTransfer({
     publicKey,
@@ -123,14 +160,7 @@ async function transfer(body: any, request: Request) {
     feePayer: key.publicKey.toBase58(),
     token,
   });
-  if (typeof body.falconSignature !== "string" || body.falconSignature.length > 888) throw new Refused("Bad signature.");
-  const signature = Uint8Array.from(atob(body.falconSignature), (c) => c.charCodeAt(0));
-  let valid = false;
-  try {
-    valid = falcon.verify(signature, prepared.messages[0], publicKey);
-  } catch {}
-  // The chain checks this too. Checking first saves the fee.
-  if (!valid) throw new Refused("The Falcon signature doesn't match this transfer.");
+  const signature = verified(body.falconSignature, prepared.messages[0], publicKey);
   limit(request, "send", 60);
   return { signature: await send(prepared.finish([signature])) };
 }
@@ -142,6 +172,10 @@ const respond = async (work: () => Promise<object>) => {
     if (error instanceof Refused) return Response.json({ error: error.message }, { status: error.status });
     const message = String((error as Error)?.message ?? error);
     console.error("relay:", message.slice(0, 500));
+    // Our vault program says which rule it was.
+    const logs = [message, ...((error as any)?.logs ?? (error as any)?.transactionLogs ?? []), JSON.stringify((error as any)?.cause ?? (error as any)?.context ?? {}, (_, v) => (typeof v === "bigint" ? `${v}` : v))].join(" ");
+    const rule = new RegExp(`Program ${GUARD.toBase58()} failed: custom program error: 0x([0-9a-f]+)`).exec(logs);
+    if (rule && GUARD_ERRORS[parseInt(rule[1], 16)]) return Response.json({ error: GUARD_ERRORS[parseInt(rule[1], 16)] }, { status: 400 });
     if (/simulation|instruction|custom program/i.test(message)) {
       return Response.json({ error: "Solana refused this transaction. Review it again." }, { status: 400 });
     }
@@ -157,7 +191,7 @@ export const POST = (request: Request) =>
     if (!request.headers.get("content-type")?.startsWith("application/json")) throw new Refused("Send JSON.", 415);
     limit(request, "any", 300);
     const text = await request.text();
-    if (text.length > 8_000) throw new Refused("Too large.", 413);
+    if (text.length > 12_000) throw new Refused("Too large.", 413);
     let body: any;
     try {
       body = JSON.parse(text);
@@ -167,8 +201,10 @@ export const POST = (request: Request) =>
     try {
       if (body?.action === "activate") return await activate(body, request);
       if (body?.action === "send") return await transfer(body, request);
+      if (body?.action === "vault") return await vaultOp(body, request);
+      if (body?.action === "vault-execute") return await vaultExecute(body, request);
     } catch (error) {
-      if (/^Bad (encoding|length)$|Not a Falcon-512/.test((error as Error).message)) throw new Refused("Bad request.");
+      if (/^Bad (encoding|length|operation)$|Not a Falcon-512/.test((error as Error).message)) throw new Refused("Bad request.");
       throw error;
     }
     throw new Refused("Unknown action.");

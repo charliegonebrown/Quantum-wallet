@@ -6,6 +6,7 @@ import { Activate, Gate } from "@/components/gate";
 import { Icon, Mark, NetworkTag, Notice, Strip } from "@/components/ui";
 import { formatUnits } from "@/lib/units";
 import type { Stored } from "@/lib/vault";
+import { useVaults } from "@/lib/vault-client";
 import { sol, useHistory, useTokens, useWalletState } from "@/lib/wallet";
 export default function Page() { return <Gate>{(wallet) => <Home wallet={wallet} />}</Gate>; }
 const actions = [["/send", "send", "Send"], ["/receive", "receive", "Receive"], ["/send?scan", "scan", "Scan"], ["/contacts", "person", "Contacts"]] as const;
@@ -19,7 +20,7 @@ function Asset({ href, badge, name, note, amount, symbol }: { href: string; badg
   );
 }
 function Home({ wallet }: { wallet: Stored }) {
-  const state = useWalletState(wallet.address); const held = useTokens(wallet.address); const txs = useHistory(wallet.address, 12);
+  const state = useWalletState(wallet.address); const held = useTokens(wallet.address); const txs = useHistory(wallet.address, 12); const vaults = useVaults(wallet.address);
   return (
     <main className="px-5 pt-5">
       <div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-full bg-bone text-ink"><Mark size={34} /></span><span className="flex-1 font-display text-lg font-semibold">Talon</span><NetworkTag /></div>
@@ -30,6 +31,11 @@ function Home({ wallet }: { wallet: Stored }) {
       <nav aria-label="Actions" className="mt-3 grid grid-cols-4 rounded-[32px] bg-panel px-2 py-5">
         {actions.map(([href, icon, label]) => <Link key={href} href={href} className="flex flex-col items-center gap-2 text-[13px] font-medium"><span className="grid h-12 w-12 place-items-center rounded-full bg-raised text-bone"><Icon n={icon} /></span>{label}</Link>)}
       </nav>
+      <Link href="/vault" className="mt-3 flex items-center gap-3 rounded-[32px] bg-panel p-5">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-raised"><Icon n="lock" /></span>
+        <span className="min-w-0 flex-1"><span className="block text-[15px] font-medium">Vault</span><span className="block text-xs text-mute">{vaults.value?.length ? (vaults.value.some((v) => v.frozen) ? "Frozen" : vaults.value.some((v) => v.waiting) ? "Something is waiting" : "Daily limit on") : "Daily limit and theft recovery"}</span></span>
+        {vaults.value?.length ? <span className="whitespace-nowrap text-[15px] font-medium">{sol(vaults.value.reduce((sum, v) => sum + v.balance, 0))} <span className="text-mute">SOL</span></span> : <span className="rounded-full bg-raised px-4 py-2 text-sm font-semibold">Set up</span>}
+      </Link>
       <section aria-label="Assets" className="mt-3 divide-y divide-line rounded-[32px] bg-panel px-5 py-2">
         <Asset href="/send" badge="SOL" name="Solana" note="Test SOL, no real value" amount={state.value ? sol(state.value.spendable) : "–"} symbol="SOL" />
         {held.value?.map((t) => <Asset key={t.mint} href={`/send?asset=${t.mint}`} badge={t.known ? t.symbol : "?"} name={t.known ? t.name : t.symbol} note={t.known ? "Test token, no real value" : "Unverified token. Could be a scam."} amount={formatUnits(t.amount, t.decimals)} symbol={t.known ? t.symbol : ""} />)}

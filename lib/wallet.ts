@@ -29,7 +29,7 @@ export const useStored = (): Stored | null | undefined =>
   useSyncExternalStore<Stored | null | undefined>(subscribe, readStored, () => undefined);
 
 /** Read `load` now, every `seconds`, and when the app comes back to the front. */
-function useLive<T>(load: (() => Promise<T>) | null, seconds: number) {
+export function useLive<T>(load: (() => Promise<T>) | null, seconds: number) {
   const [value, setValue] = useState<T>();
   const [error, setError] = useState("");
   const run = useRef(0);
@@ -74,7 +74,7 @@ export function useHistory(address: string | undefined, limit: number) {
 /** The relayer said no: nothing was sent. Any other failure leaves that open. */
 class Declined extends Error {}
 
-async function relay<T>(body?: object): Promise<T> {
+export async function relay<T>(body?: object): Promise<T> {
   const response = await fetch("/api/relay", {
     method: body ? "POST" : "GET",
     ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
@@ -137,8 +137,8 @@ export async function signAndSend(wallet: Stored, q: Quote, open: () => Promise<
   } finally {
     secret.fill(0);
   }
-  try {
-    const sent = await relay<{ signature: string }>({
+  return deliver(
+    {
       action: "send",
       publicKey: wallet.publicKey,
       to: q.to,
@@ -147,16 +147,24 @@ export async function signAndSend(wallet: Stored, q: Quote, open: () => Promise<
       nonce: toBase64(q.nonce),
       falconSignature: toBase64(signature),
       ...(q.token && { token: { ...q.token, rent: q.token.rent.toString() } }),
-    });
-    return sent.signature;
+    },
+    wallet.address,
+    prepared.digest
+  );
+}
+
+/** Sends what is signed, and finds out what happened if the answer gets lost. */
+export async function deliver(body: object, address: string, digest: Uint8Array): Promise<string | null> {
+  try {
+    return (await relay<{ signature: string }>(body)).signature;
   } catch (error) {
     if (error instanceof Declined) throw error;
-    // The answer was lost, perhaps after it was sent. Paying again could pay
+    // The answer was lost, perhaps after it was sent. Doing it again could do it
     // twice, so ask the chain: once it lands, its digest is the account's nonce.
     for (let i = 0; i < 12; i++) {
       await new Promise((resolve) => setTimeout(resolve, 2500));
-      const state = await walletState(wallet.address).catch(() => null);
-      if (state?.nonce && toBase64(state.nonce) === toBase64(prepared.digest)) return null;
+      const state = await walletState(address).catch(() => null);
+      if (state?.nonce && toBase64(state.nonce) === toBase64(digest)) return null;
     }
     throw new Error("The connection dropped, so this may still arrive. Wait two minutes and check your balance before you send again.");
   }

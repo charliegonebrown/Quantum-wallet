@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { FilePick } from "@/components/file-pick";
 import { AddressBlock, Btn, Field, Fingerprint, Header, Icon } from "@/components/ui";
 import { addPasskey, hasPasskey, passkeySupported, removePasskey } from "@/lib/passkey";
 import { programControl, type Control } from "@/lib/chain";
@@ -40,11 +41,6 @@ function Create({ other }: { other: () => void }) {
     {(err || fail) && <p role="alert" className="mt-3 text-sm text-warn">{err || fail}</p>}
     <div className="mt-8 space-y-2"><Btn disabled={busy || !pw || !!err || pw !== pw2} onClick={go}>{busy ? "Creating your key…" : "Create wallet"}</Btn><Btn kind="ghost" onClick={other} disabled={busy}>I have a backup file</Btn></div>
   </>);
-}
-
-function FilePick({ onText, name }: { onText: (text: string, name: string) => void; name: string }) {
-  return <label className="block text-sm text-mute">Backup file<span className="mt-2 flex items-center justify-between rounded-2xl border border-transparent bg-panel px-4 py-4 text-[15px] text-bone focus-within:border-silver"><span className="truncate">{name || "Choose your backup file"}</span><span className="text-silver">Browse</span>
-    <input type="file" accept=".json,application/json" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (f && f.size < 10_000) onText(await f.text(), f.name); else if (f) onText("", f.name); }} /></span></label>;
 }
 
 /** Opens a backup file with its password: the only proof that it works. */
