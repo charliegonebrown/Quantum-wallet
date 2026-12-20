@@ -92,7 +92,7 @@ jobs:
   deploy:
     needs: [addresses, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -134,15 +134,26 @@ jobs:
               echo "$name is already live at $id"
               continue
             fi
-            solana program deploy "$so" --program-id "$keys/$name.json" --use-rpc --max-sign-attempts 30
+            # Public devnet drops uploads: each try goes on from the same
+            # buffer, sent to the validators first and through the RPC after.
+            deployed=false
+            for route in "" "" --use-rpc "" --use-rpc ""; do
+              if timeout 240 solana program deploy "$so" --program-id "$keys/$name.json" \
+                --buffer "$keys/$name-buffer.json" --max-sign-attempts 10 $route; then
+                deployed=true
+                break
+              fi
+              echo "$name: the upload stopped, going on from where it was"
+              sleep 10
+            done
+            $deployed || { echo "$name did not deploy"; exit 1; }
             solana program show "$id"
           done
+          # Take back the SOL of uploads that never finished.
+          solana program close --buffers || true
           echo "Balance after: $(solana balance)"
         env:
           DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}
-      - name: Take back the SOL of an unfinished deploy
-        if: failure()
-        run: solana program close --buffers || true
       - name: Test on devnet
         run: |
           sleep 15

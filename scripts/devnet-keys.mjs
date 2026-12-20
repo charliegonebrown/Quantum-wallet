@@ -56,7 +56,14 @@ if (secret?.length !== 64) throw new Error("DEVNET_PAYER is not a private key.")
 
 const seed = secret.subarray(0, 32);
 const derive = (name) => keypair(createHmac("sha256", seed).update(`quantum-wallet/devnet/${name}/v1`).digest());
-const keys = { payer: keypair(seed), vector: derive("vector"), falcon: derive("falcon") };
+const keys = {
+  payer: keypair(seed),
+  vector: derive("vector"),
+  falcon: derive("falcon"),
+  // Where an upload waits until it is whole: the same each time, so a deploy that stops can go on.
+  "vector-buffer": derive("vector-buffer"),
+  "falcon-buffer": derive("falcon-buffer"),
+};
 if (!keys.payer.equals(secret)) throw new Error("DEVNET_PAYER is damaged: its two halves do not match.");
 
 const folder = process.argv[2];
