@@ -31,6 +31,23 @@ its password can take the vault over, though not its SOL beyond the daily limit 
 - **The person's device and browser.** With fingerprint signing on, also its passkey provider:
   whoever can pass the phone's screen lock can sign (`lib/passkey.ts`).
 
+## Other sites (Talon Connect)
+
+A site that loads `/connect.js` can ask for two things: the address, and a transaction.
+Each opens Talon in its own window, which answers only the site that asked (`event.origin`)
+and shows that site's name. Connecting shares only the address. Every transaction is
+approved in Talon, after Solana's simulation of it shows what the wallet would lose or gain.
+
+These are the only instructions Talon signs that it didn't write, so they are checked
+the same way in the browser and in the relayer (`lib/app-tx.ts`): only this wallet may
+sign them; the relayer's key may not appear at all; no Vector, Falcon verifier, vault or
+loader calls, except a plain withdrawal from this wallet; no handing accounts or token
+authority away. The simulation also flags new token delegates and close authorities.
+
+What it can't stop: a site that asks for a transfer the owner then approves. That is
+what the simulation is shown for. Sites can't sign in with a signed message the way
+they do with Ed25519 wallets; Talon's signed messages are Falcon and checked in Talon.
+
 ## Not quantum-safe, and not ours to fix
 
 Solana's validators and the relayer's fee key use Ed25519. Breaking the fee key loses
@@ -47,6 +64,7 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 | `lib/passkey.ts` | The second, passkey-encrypted copy of the key |
 | `lib/wallet.ts`, `lib/account.ts`, `lib/token.ts` | What is reviewed is what is signed; lost answers |
 | `app/api/relay/route.ts` | What the fee key can be made to sign or spend |
+| `lib/app-tx.ts`, `lib/app-client.ts`, `app/connect/`, `public/connect.js` | What other sites can get signed, and who the answer goes to |
 | `scripts/guardian.ts`, `scripts/devnet-keys.mjs` | Upgrade authority and key derivation |
 | `scripts/build-programs.sh`, `.github/workflows/` | Build integrity, where secrets go |
 | `proxy.ts`, `next.config.mjs` | Script injection and headers |

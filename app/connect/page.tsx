@@ -67,8 +67,8 @@ function Connect({ wallet, origin, answer }: { wallet: Stored; origin: string; a
     <>
       <div className="mt-4 flex items-center gap-3 rounded-[28px] bg-panel p-5"><Fingerprint address={wallet.address} size={44} /><div><p className="font-medium">{wallet.name ?? "Your wallet"}</p><p className="font-mono text-sm text-mute">{short(wallet.address)}</p></div></div>
       <ul className="mt-5 space-y-3 px-1 text-[15px] text-silver">
-        <li className="flex gap-3"><Icon n="check" s={18} />It sees this wallet&apos;s address and balances.</li>
-        <li className="flex gap-3"><Icon n="check" s={18} />It can ask you to approve transactions. Nothing moves unless you approve it here, in Talon.</li>
+        <li className="flex gap-3"><span className="mt-0.5 shrink-0"><Icon n="check" s={18} /></span>It sees this wallet&apos;s address and balances.</li>
+        <li className="flex gap-3"><span className="mt-0.5 shrink-0"><Icon n="check" s={18} /></span>It can ask you to approve transactions. Nothing moves unless you approve it here, in Talon.</li>
       </ul>
       <p className="mt-5 px-1 text-sm text-mute">Only connect to sites you trust. You can disconnect under Security.</p>
       <div className="mt-6 space-y-2"><Btn onClick={() => { addSite(origin, wallet.address); answer({ address: wallet.address }); }}>Connect</Btn><Btn kind="ghost" onClick={() => answer({ error: "You declined in Talon." })}>Cancel</Btn></div>
