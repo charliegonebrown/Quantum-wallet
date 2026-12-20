@@ -23,8 +23,9 @@ replace them. That must be locked before this could protect anything of value.
 
 - [x] Falcon account: create, fund, withdraw on a local validator
 - [x] The same on devnet
-- [ ] Web wallet: keys, encrypted backup, send and receive
-- [ ] Relayer that pays the fees
+- [x] Web wallet: keys, encrypted backup, send and receive SOL
+- [x] Relayer that pays the fees
+- [ ] Programs locked, so no ordinary key can replace them
 
 ## What runs where
 
@@ -37,3 +38,15 @@ replace them. That must be locked before this could protect anything of value.
 
 The network fee is still paid by an ordinary Ed25519 key. That key can refuse to
 send a transaction, but it can't change one or move the Falcon account's funds.
+
+## Run the app
+
+Deploy to Vercel as it is, with one environment variable: `RELAYER_KEY`, the private
+key of a fresh devnet wallet holding a little devnet SOL. Don't reuse `DEVNET_PAYER`,
+which can replace the programs. Or locally, with Node 24: `npm ci && npm run dev`.
+
+`tests/app.mjs` uses the whole app in a browser against live devnet on every push.
+
+## Lock the programs
+
+Actions → **Lock programs forever** removes the upgrade key from both. It can't be undone.
