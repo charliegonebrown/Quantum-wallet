@@ -43,6 +43,18 @@ export function createTokenAccount(payer: PublicKey, owner: PublicKey, mint: Pub
   });
 }
 
+/** CloseAccount: an empty token account goes, and its rent to `to`. */
+export const closeTokenAccount = (account: PublicKey, to: PublicKey, owner: PublicKey) =>
+  new TransactionInstruction({
+    programId: TOKEN_PROGRAM,
+    keys: [
+      { pubkey: account, isSigner: false, isWritable: true },
+      { pubkey: to, isSigner: false, isWritable: true },
+      { pubkey: owner, isSigner: true, isWritable: false },
+    ],
+    data: Uint8Array.of(9),
+  });
+
 /** TransferChecked: the program refuses it unless the mint and its decimals are these. */
 export function transferToken(from: PublicKey, to: PublicKey, mint: PublicKey, amount: bigint, decimals: number) {
   const data = new Uint8Array(10);

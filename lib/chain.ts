@@ -89,6 +89,20 @@ export async function tokens(address: string): Promise<Token[]> {
 }
 
 /** What making `owner`'s account for this token costs. 0 if it is there. */
+export type Holding = { account: string; mint: string; amount: bigint; decimals: number; lamports: number; closable: boolean; symbol: string; known: boolean };
+/** Every token account the wallet owns, empty ones too. */
+export async function holdings(address: string): Promise<Holding[]> {
+  const { value } = await rpc<{ value: any[] }>("getTokenAccountsByOwner", [address, { programId: TOKEN_PROGRAM.toBase58() }, { ...confirmed, encoding: "jsonParsed" }]);
+  return value.map(({ pubkey, account }) => {
+    const info = account.data.parsed.info, amount = BigInt(info.tokenAmount.amount);
+    return {
+      account: pubkey, mint: info.mint, amount, decimals: info.tokenAmount.decimals, lamports: account.lamports, symbol: label(info.mint).symbol, known: info.mint in KNOWN,
+      // The owner can close it only if it is empty, not frozen, and nobody else holds the right to close it.
+      closable: amount === 0n && info.state === "initialized" && (!info.closeAuthority || info.closeAuthority === address),
+    };
+  });
+}
+
 export const tokenAccountCost = async (owner: string, mint: string) =>
   (await accountInfo(tokenAccount(new PublicKey(owner), new PublicKey(mint)).toBase58())) ? 0 : await rentFor(TOKEN_ACCOUNT_SIZE);
 
@@ -199,6 +213,7 @@ function readTransfer(address: string, id: string, time: number | null, tx: any)
       peer: other ?? b.mint,
       amount: Number(ours > 0n ? ours : -ours) / 10 ** b.uiTokenAmount.decimals,
       token: label(b.mint).symbol,
+      mint: b.mint,
       sol: (mine || 0) / 1e9,
       time,
       status: "confirmed",

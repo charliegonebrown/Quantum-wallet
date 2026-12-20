@@ -5,7 +5,7 @@ import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { isAddress, prepareTransfer, type Transfer } from "./account";
 import { expirySlot, history, minimumTo, tokenAccountCost, tokens, waitFor, walletState, type Token, type WalletState } from "./chain";
 import { fromBase64, toBase64 } from "./encoding";
-import { readStored, subscribe, type Stored } from "./vault";
+import { readStored, readWallets, subscribe, type Stored } from "./vault";
 
 export const NETWORK = "Devnet";
 export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
@@ -16,6 +16,8 @@ export type Tx = {
   peer: string;
   amount: number;
   token: string;
+  /** The token's mint, if it isn't SOL. */
+  mint?: string;
   /** The change in SOL, for the balance chart: a token transfer can have one too. */
   sol: number;
   time: number | null;
@@ -25,6 +27,8 @@ export const explorer = (kind: "tx" | "address", id: string) =>
   `https://explorer.solana.com/${kind}/${id}?cluster=devnet`;
 
 /** `undefined` until the page has read this device's storage. */
+export const useWallets = (): Stored[] => useSyncExternalStore<Stored[]>(subscribe, readWallets, () => none);
+const none: Stored[] = [];
 export const useStored = (): Stored | null | undefined =>
   useSyncExternalStore<Stored | null | undefined>(subscribe, readStored, () => undefined);
 

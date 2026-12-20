@@ -6,6 +6,7 @@
 import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { falconAccount, isAddress } from "./account";
 import { GUARD, guard } from "./guard";
+import { closeTokenAccount } from "./token";
 import { createWithdrawInstruction, prepare } from "./vector/index";
 
 export const program = guard(GUARD);
@@ -18,6 +19,8 @@ export type VaultOp =
   | { type: "requestSettings"; vault: string; limit: string; delay: number; recovery: string }
   | { type: "cancel"; vault: string; id: string }
   | { type: "freeze"; vault: string; frozen: boolean }
+  /** Empty token accounts of the wallet, closed: their rent comes back to it. */
+  | { type: "closeAccounts"; accounts: string[] }
   /** Signed by the recovery key, then by the new owner. */
   | { type: "recover"; vault: string };
 
@@ -41,6 +44,10 @@ export function readOp(value: any): VaultOp {
       return { type: "freeze", vault: address(value.vault), frozen: value.frozen };
     case "recover":
       return { type: "recover", vault: address(value.vault) };
+    case "closeAccounts":
+      if (!Array.isArray(value.accounts) || value.accounts.length < 1 || value.accounts.length > 8) break;
+      if (new Set(value.accounts).size !== value.accounts.length) break;
+      return { type: "closeAccounts", accounts: value.accounts.map(address) };
   }
   throw new Error("Bad operation");
 }
@@ -67,6 +74,8 @@ function instructionsOf(op: VaultOp, accounts: ReturnType<typeof falconAccount>[
       return [program.cancel(me, key(op.vault), BigInt(op.id))];
     case "freeze":
       return [program.freeze(me, key(op.vault), op.frozen)];
+    case "closeAccounts":
+      return op.accounts.map((account) => closeTokenAccount(key(account), me, me));
     case "recover":
       return [program.recover(me, accounts[1].address, key(op.vault))];
   }

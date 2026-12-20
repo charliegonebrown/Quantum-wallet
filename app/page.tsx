@@ -6,6 +6,7 @@ import { Activate, Gate } from "@/components/gate";
 import { Icon, Mark, NetworkTag, Notice, Strip } from "@/components/ui";
 import { formatUnits } from "@/lib/units";
 import type { Stored } from "@/lib/vault";
+import { useHidden } from "@/lib/hidden";
 import { useVaults } from "@/lib/vault-client";
 import { sol, useHistory, useTokens, useWalletState } from "@/lib/wallet";
 export default function Page() { return <Gate>{(wallet) => <Home wallet={wallet} />}</Gate>; }
@@ -20,10 +21,10 @@ function Asset({ href, badge, name, note, amount, symbol }: { href: string; badg
   );
 }
 function Home({ wallet }: { wallet: Stored }) {
-  const state = useWalletState(wallet.address); const held = useTokens(wallet.address); const txs = useHistory(wallet.address, 12); const vaults = useVaults(wallet.address);
+  const state = useWalletState(wallet.address); const held = useTokens(wallet.address); const txs = useHistory(wallet.address, 12); const vaults = useVaults(wallet.address); const hidden = useHidden();
   return (
     <main className="px-5 pt-5">
-      <div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-full bg-bone text-ink"><Mark size={34} /></span><span className="flex-1 font-display text-lg font-semibold">Talon</span><NetworkTag /></div>
+      <div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-full bg-bone text-ink"><Mark size={34} /></span><Link href="/wallets" className="flex min-w-0 flex-1 items-center gap-1 font-display text-lg font-semibold"><span className="truncate">{wallet.name ?? "Talon"}</span><span className="rotate-[-90deg] text-mute"><Icon n="back" s={16} /></span></Link><NetworkTag /></div>
       <BalanceCard address={wallet.address} spendable={state.value?.spendable} txs={txs.value} />
       {state.error && <div className="mt-3"><Notice>{state.error}</Notice></div>}
       {state.value && !state.value.active && <div className="mt-3"><Activate wallet={wallet} state={state.value} done={state.refresh} /></div>}
@@ -38,7 +39,8 @@ function Home({ wallet }: { wallet: Stored }) {
       </Link>
       <section aria-label="Assets" className="mt-3 divide-y divide-line rounded-[32px] bg-panel px-5 py-2">
         <Asset href="/send" badge="SOL" name="Solana" note="Test SOL, no real value" amount={state.value ? sol(state.value.spendable) : "–"} symbol="SOL" />
-        {held.value?.map((t) => <Asset key={t.mint} href={`/send?asset=${t.mint}`} badge={t.known ? t.symbol : "?"} name={t.known ? t.name : t.symbol} note={t.known ? "Test token, no real value" : "Unverified token. Could be a scam."} amount={formatUnits(t.amount, t.decimals)} symbol={t.known ? t.symbol : ""} />)}
+        {held.value?.filter((t) => !hidden.includes(t.mint)).map((t) => <Asset key={t.mint} href={`/send?asset=${t.mint}`} badge={t.known ? t.symbol : "?"} name={t.known ? t.name : t.symbol} note={t.known ? "Test token, no real value" : "Unverified token. Could be a scam."} amount={formatUnits(t.amount, t.decimals)} symbol={t.known ? t.symbol : ""} />)}
+        <Link href="/tokens" className="block py-3.5 text-center text-sm text-silver">Manage tokens</Link>
       </section>
       <div className="mt-3"><ActivityList txs={txs.value} error={txs.error} most={3}>
         <div className="mb-4 flex items-baseline justify-between"><h2 className="font-display text-lg font-semibold">Activity</h2><Link href="/activity" className="text-sm text-silver">See all</Link></div>

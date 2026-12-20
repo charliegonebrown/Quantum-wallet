@@ -27,7 +27,6 @@ export type Vault = {
   iv: string;
   data: string;
 };
-export type Stored = Vault & { backedUp: boolean };
 
 /** Bound to the ciphertext, so the public fields of a file can't be swapped. */
 const bound = (address: string, publicKey: string) =>
@@ -133,37 +132,131 @@ export const backupText = ({ app, version, network, address, publicKey, salt, iv
   JSON.stringify({ app, version, network, address, publicKey, salt, iv, data }, null, 2);
 
 // ── This device ──────────────────────────────────────────────────────
+//
+// The wallet in use is kept where it always was, and any others beside it.
 
+export type Stored = Vault & { backedUp: boolean; name?: string };
+const OTHERS = "quantum-wallet/others";
 const listeners = new Set<() => void>();
-let cache: { text: string | null; value: Stored | null } = { text: null, value: null };
+const notify = () => listeners.forEach((listener) => listener());
 
+function parseStored(value: any): Stored | null {
+  try {
+    return { ...parseBackup(JSON.stringify(value)), backedUp: value.backedUp === true, ...(typeof value.name === "string" && { name: value.name.slice(0, 24) }) };
+  } catch {
+    return null;
+  }
+}
+
+let cache: { text: string | null; value: Stored | null } = { text: null, value: null };
 export function readStored(): Stored | null {
   const text = localStorage.getItem(STORAGE_KEY);
   if (text !== cache.text) {
     let value: Stored | null = null;
     try {
-      value = text ? { ...parseBackup(text), backedUp: JSON.parse(text).backedUp === true } : null;
+      value = text ? parseStored(JSON.parse(text)) : null;
     } catch {}
     cache = { text, value };
   }
   return cache.value;
 }
 
-export function store(vault: Stored | null) {
+let othersCache: { key: string | null; value: Stored[] } = { key: null, value: [] };
+function readOthers(): Stored[] {
+  const text = localStorage.getItem(OTHERS);
+  if (text !== othersCache.key) {
+    let value: Stored[] = [];
+    try {
+      const list = JSON.parse(text ?? "[]");
+      if (Array.isArray(list)) value = list.map(parseStored).filter((w): w is Stored => w !== null);
+    } catch {}
+    othersCache = { key: text, value };
+  }
+  return othersCache.value;
+}
+
+let listCache: { active: Stored | null; others: Stored[]; value: Stored[] } = { active: null, others: [], value: [] };
+/** Every wallet on this device, the one in use first, each with a name. */
+export function readWallets(): Stored[] {
+  const active = readStored(), others = readOthers();
+  if (active !== listCache.active || others !== listCache.others) {
+    const value = (active ? [active, ...others] : others).map((w, i) => ({ ...w, name: w.name ?? `Wallet ${i + 1}` }));
+    listCache = { active, others, value };
+  }
+  return listCache.value;
+}
+
+function save(active: Stored | null, others: Stored[]) {
+  if (active) localStorage.setItem(STORAGE_KEY, JSON.stringify(active));
+  else localStorage.removeItem(STORAGE_KEY);
+  if (others.length) localStorage.setItem(OTHERS, JSON.stringify(others));
+  else localStorage.removeItem(OTHERS);
+  // Asks the browser not to clear it when space runs low.
+  void navigator.storage?.persist?.().catch(() => {});
+  notify();
+}
+/** A name not taken yet. */
+const freeName = (taken: Stored[]) => {
+  for (let n = taken.length + 1; ; n++) if (!taken.some((w) => w.name === `Wallet ${n}`)) return `Wallet ${n}`;
+};
+
+/** Saves the wallet in use, as it changes (a tested backup, say). */
+export function store(vault: Stored) {
   const current = readStored();
-  if (vault && current && current.address !== vault.address) {
+  if (current && current.address !== vault.address) {
     // Another tab made one meanwhile. Replacing it could lose its only key.
     throw new Error("There is already a wallet on this device. Reload the page.");
   }
-  if (vault) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(vault));
-    // Asks the browser not to clear it when space runs low.
-    void navigator.storage?.persist?.().catch(() => {});
-  } else {
-    localStorage.removeItem(STORAGE_KEY);
-    localStorage.removeItem("quantum-wallet/passkey"); // lib/passkey.ts: the other copy of the key
-  }
-  listeners.forEach((listener) => listener());
+  save({ ...vault, name: vault.name ?? current?.name ?? freeName(readWallets()) }, readOthers());
+  markUnlocked();
+}
+
+/** Adds a wallet and starts using it. One already here is used instead. */
+export function addWallet(vault: Stored) {
+  const all = readWallets(), known = all.find((w) => w.address === vault.address);
+  const next = known ? { ...known, backedUp: known.backedUp || vault.backedUp } : { ...vault, name: vault.name ?? freeName(all) };
+  save(next, all.filter((w) => w.address !== vault.address));
+  markUnlocked();
+}
+
+export function switchWallet(address: string) {
+  const all = readWallets(), next = all.find((w) => w.address === address);
+  if (next) save(next, all.filter((w) => w.address !== address));
+}
+
+export function renameWallet(address: string, name: string) {
+  const clean = name.trim().slice(0, 24);
+  if (!clean) throw new Error("Give it a name.");
+  const all = readWallets().map((w) => (w.address === address ? { ...w, name: clean } : w));
+  save(all[0] ?? null, all.slice(1));
+}
+
+/** Removes a wallet's key from this device, and its fingerprint copy. */
+export function removeWallet(address: string) {
+  const all = readWallets().filter((w) => w.address !== address);
+  localStorage.removeItem(`quantum-wallet/passkey/${address}`); // lib/passkey.ts
+  if (JSON.parse(localStorage.getItem("quantum-wallet/passkey") ?? "null")?.address === address) localStorage.removeItem("quantum-wallet/passkey");
+  save(all[0] ?? null, all.slice(1));
+}
+
+// ── App lock ─────────────────────────────────────────────────────────
+//
+// Keeps the app's screens from whoever picks up an unlocked phone. It guards
+// nothing on chain: every signature needs the key, opened as before.
+
+const LOCK = "quantum-wallet/lock", SEEN = "quantum-wallet/seen";
+/** Seconds without use before the app locks. 0: never. */
+export const lockAfter = () => {
+  const value = Number(localStorage.getItem(LOCK) ?? 300);
+  return Number.isFinite(value) && value >= 0 ? value : 300;
+};
+export const setLockAfter = (seconds: number) => { localStorage.setItem(LOCK, String(seconds)); notify(); };
+/** In this tab only: a new tab, or the app opened again, starts locked. */
+export const markUnlocked = () => sessionStorage.setItem(SEEN, String(Date.now()));
+export const markLocked = () => { sessionStorage.removeItem(SEEN); notify(); };
+export function isLocked() {
+  const seconds = lockAfter(), seen = Number(sessionStorage.getItem(SEEN) ?? 0);
+  return seconds > 0 && Date.now() - seen > seconds * 1000;
 }
 
 export function subscribe(listener: () => void) {

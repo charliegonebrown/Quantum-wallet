@@ -9,7 +9,9 @@
 import { fromBase64, toBase64 } from "./encoding";
 import { SECRET_LEN, type Stored } from "./vault";
 
-const KEY = "quantum-wallet/passkey";
+/** One per wallet. The first version kept a single one under `OLD`. */
+const KEY = (address: string) => `quantum-wallet/passkey/${address}`;
+const OLD = "quantum-wallet/passkey";
 type Saved = { address: string; id: string; idLength: number; salt: string; iv: string; data: string };
 
 const bound = (address: string) => new TextEncoder().encode(`quantum-wallet|passkey|1|${address}`);
@@ -17,14 +19,17 @@ const random = (length: number) => crypto.getRandomValues(new Uint8Array(length)
 
 function read(address: string): Saved | null {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    const saved = JSON.parse(localStorage.getItem(KEY(address)) ?? localStorage.getItem(OLD) ?? "null");
     return saved?.address === address ? saved : null;
   } catch {
     return null;
   }
 }
 export const hasPasskey = (address: string) => read(address) !== null;
-export const removePasskey = () => localStorage.removeItem(KEY);
+export const removePasskey = (address: string) => {
+  localStorage.removeItem(KEY(address));
+  if (read(address)) localStorage.removeItem(OLD);
+};
 export const passkeySupported = async () =>
   typeof PublicKeyCredential !== "undefined" &&
   (await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false));
@@ -92,7 +97,7 @@ export async function addPasskey(wallet: Stored, secretKey: Uint8Array) {
     iv: toBase64(iv),
     data: toBase64(new Uint8Array(data)),
   };
-  localStorage.setItem(KEY, JSON.stringify(saved));
+  localStorage.setItem(KEY(wallet.address), JSON.stringify(saved));
 }
 
 /** The Falcon key. The caller clears it. */
