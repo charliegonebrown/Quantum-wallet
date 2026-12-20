@@ -13,7 +13,7 @@ function Receive({ address, backedUp }: { address: string; backedUp: boolean }) 
     <main>
       <Header title="Receive" back />
       <div className="px-5">
-        {!backedUp && <div className="mb-6"><Notice action={<Link href="/create" className="shrink-0 rounded-full bg-warn px-4 py-2 font-semibold text-ink">Back up</Link>}>Back up first. If this browser is cleared, the SOL you receive is lost.</Notice></div>}
+        {!backedUp && <div className="mb-6"><Notice action={<Link href="/settings/backup" className="shrink-0 rounded-full bg-warn px-4 py-2 font-semibold text-ink">Back up</Link>}>Back up first. If this browser is cleared, the SOL you receive is lost.</Notice></div>}
         <div className="mx-auto h-56 w-56 overflow-hidden rounded-[28px] bg-bone p-3 [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />
         <p className="mt-6 text-sm text-mute">Your address</p>
         <div className="mt-3 rounded-2xl bg-panel p-4"><AddressBlock address={address} /></div>

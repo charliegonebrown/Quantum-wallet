@@ -4,6 +4,10 @@ import { usePathname } from "next/navigation";
 import { explorer, short, type Tx } from "@/lib/wallet";
 
 const P: Record<string, string> = {
+  gear: "M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z",
+  chevron: "M9 5l7 7-7 7", globe: "M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z",
+  download: "M12 4v11M7 10l5 5 5-5M5 20h14", info: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v6M12 7.5v.5", link: "M10 14a4 4 0 005.66 0l3-3a4 4 0 00-5.66-5.66l-1 1M14 10a4 4 0 00-5.66 0l-3 3a4 4 0 005.66 5.66l1-1",
+  pen: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4", coins: "M12 4a8 8 0 100 16 8 8 0 000-16zM14.5 9.5h-3.5a1.5 1.5 0 000 3h2a1.5 1.5 0 010 3H9.5M12 8v1.5M12 15.5V17", phone: "M8 3h8v18H8zM11 18h2", shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", wallets: "M4 7h16v12H4zM4 7l2-3h12l2 3M16 13h2",
   send: "M7 17L17 7M9 7h8v8", receive: "M17 7L7 17M15 17H7V9", back: "M15 5l-7 7 7 7", check: "M5 12.5l4.5 4.5L19 7",
   scan: "M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M8 8h3v3H8zM13 13h3v3h-3zM13 8h3v3h-3zM8 13h3v3H8z", person: "M12 12a4 4 0 100-8 4 4 0 000 8zM4.5 20c.6-3.6 3.6-5.5 7.5-5.5s6.9 1.9 7.5 5.5", finger: "M7 18c1-2 1.5-4 1.5-6.500a3.5 3.5 0 017 0c0 3-.5 5.5-1.5 8M12 11.500c0 3.5-.7 6.5-2.2 9M5 14.500c.3-1 .5-2 .5-3a6.5 6.5 0 0113 0c0 1.8-.1 3.4-.4 5", image: "M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9.5a1 1 0 100-.1", lock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 017 0v3M12 14.5v2", trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13", home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", activity: "M3 12h4l3-8 4 16 3-8h4", key: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", clock: "M12 7v5l3 2M12 3a9 9 0 100 18 9 9 0 000-18z", copy: "M9 9h10v10H9zM5 15V5h10",
 };
@@ -28,10 +32,10 @@ export function AddressBlock({ address }: { address: string }) {
   return <div className="grid grid-cols-4 gap-x-3 gap-y-1 font-mono text-[15px]">{(address.match(/.{1,4}/g) ?? []).map((c, i) => <span key={i}>{c}</span>)}</div>;
 }
 export const chunks = (a: string) => a.match(/.{1,4}/g)!.join(" ");
-export function Header({ title, back }: { title: string; back?: boolean }) {
+export function Header({ title, back }: { title: string; back?: boolean | string }) {
   return (
     <header className="flex items-center gap-2 px-5 pb-6 pt-5">
-      {back && <Link href="/" aria-label="Back" className="-ml-1 mr-1 grid h-10 w-10 place-items-center rounded-full bg-panel text-bone"><Icon n="back" /></Link>}
+      {back && <Link href={typeof back === "string" ? back : "/"} aria-label="Back" className="-ml-1 mr-1 grid h-10 w-10 place-items-center rounded-full bg-panel text-bone"><Icon n="back" /></Link>}
       <h1 className="font-display text-xl font-semibold">{title}</h1>
     </header>
   );
@@ -71,10 +75,10 @@ export function TxRow({ t }: { t: Tx }) {
     </a>
   );
 }
-const items = [{ href: "/", label: "Wallet", icon: "home" }, { href: "/activity", label: "Activity", icon: "activity" }, { href: "/create", label: "Security", icon: "key" }];
+const items = [{ href: "/", label: "Wallet", icon: "home" }, { href: "/nfts", label: "Collectibles", icon: "image" }, { href: "/activity", label: "Activity", icon: "activity" }, { href: "/settings", label: "Settings", icon: "gear" }];
 export function Nav() {
   const p = usePathname();
-  if (p === "/connect") return null; // A window for one question from another site.
+  if (p === "/connect" || p === "/create") return null; // A window for one question from another site; and setting up.
   return (
     <nav className="fixed inset-x-0 bottom-0 z-10 bg-gradient-to-t from-ink via-ink to-transparent pb-4 pt-6">
       <ul className="mx-auto flex w-[calc(100%-40px)] max-w-[390px] justify-between rounded-full bg-panel p-1.5">

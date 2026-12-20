@@ -77,8 +77,9 @@ try {
   check(true, "a wrong password doesn't open the backup");
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Test my backup" }).click();
-  await page.getByText("Your backup works").waitFor({ timeout: 60_000 });
+  await page.getByRole("heading", { name: "Install Talon" }).waitFor({ timeout: 60_000 });
   check(true, "the backup opens with its password");
+  await shot("2c-install");
   await page.evaluate(() => sessionStorage.clear());
   await page.reload();
   await page.getByText("Talon is locked").waitFor({ timeout: 30_000 });
@@ -88,11 +89,20 @@ try {
   await page.getByText("Wrong password").waitFor({ timeout: 60_000 });
   await page.getByLabel("Wallet password").fill(PASSWORD);
   await page.getByRole("button", { name: "Unlock" }).click();
-  await page.getByText("Your backup works").waitFor({ timeout: 60_000 });
+  await page.getByRole("heading", { name: "Install Talon" }).waitFor({ timeout: 60_000 });
   check(true, "the app locks, and opens with the wallet's password only");
+  await page.getByRole("link", { name: "Go to wallet" }).click();
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByText("Tested", { exact: true }).waitFor({ timeout: 30_000 });
+  check(true, "Settings shows the backup as tested");
+  await shot("3-settings");
+  await page.goto(`${APP}/settings/network`);
+  await page.getByText("Running").waitFor({ timeout: 60_000 });
+  await shot("3a-network");
+  await page.goto(`${APP}/settings/quantum`);
   await page.getByText(/An ordinary key can|with a Falcon-512 signature|Locked forever/).waitFor({ timeout: 60_000 });
   console.log(`      programs: ${await page.getByText(/An ordinary key can|with a Falcon-512 signature|Locked forever/).innerText()}`);
-  await shot("3-security");
+  await shot("3b-quantum");
 
   const csp = (await page.request.get(APP)).headers()["content-security-policy"];
   check(/script-src 'self' 'nonce-[^']+' 'strict-dynamic';/.test(csp), "only this page's own scripts may run");
@@ -137,7 +147,7 @@ try {
   await page.getByText(/\+0\.02325/).waitFor({ timeout: 90_000 });
   await shot("5-home");
 
-  await page.getByRole("link", { name: "Scan" }).click();
+  await page.getByRole("link", { name: "Scan a QR code" }).click();
   await page.getByText("Available 0.02 SOL").waitFor({ timeout: 90_000 });
   await page.waitForFunction((a) => [...document.querySelectorAll("input")].some((i) => i.value === a), friend.toBase58(), { timeout: 60_000 });
   check((await page.getByPlaceholder("0", { exact: true }).inputValue()) === "0.005", "the camera reads an address and amount from a QR code");
@@ -229,7 +239,7 @@ try {
   await setup.sign([payer, mint, spam]);
   await connection.sendTransaction(setup);
 
-  await page.goto(`${APP}/create`);
+  await page.goto(`${APP}/settings/security`);
   await page.getByRole("button", { name: "Turn on" }).click();
   await page.getByLabel("Your wallet password").fill(PASSWORD);
   await page.getByRole("button", { name: "Turn on fingerprint" }).click();
@@ -278,7 +288,7 @@ try {
   for (let i = 0; i < 20 && (await connection.getAccountInfo(empty)); i++) await sleep(2000);
   check(!(await connection.getAccountInfo(empty)) && Number(await connection.getBalance(me)) > before, "an empty token account closes, and its rent comes back");
   await page.goto(APP);
-  await page.getByText("Manage tokens").waitFor({ timeout: 90_000 });
+  await page.getByRole("link", { name: "Manage", exact: true }).waitFor({ timeout: 90_000 });
   await sleep(3000);
   check((await page.getByText("Unverified token").count()) === 0, "a hidden token leaves the home screen");
   check((await page.getByText("Devnet · unaudited").count()) === 0, "the network tag is gone");
@@ -461,7 +471,7 @@ try {
   console.log(`      data providers answering: ${health.providers}${health.silent.length ? `; silent: ${health.silent.join(", ")}` : ""}`);
   check(health.providers >= 1 && !health.stopped && !health.disagree, "Solana is running, and the data providers agree about the wallet");
   await page.goto(APP);
-  await page.getByText("Manage tokens").waitFor({ timeout: 90_000 });
+  await page.getByRole("link", { name: "Manage", exact: true }).waitFor({ timeout: 90_000 });
   check(!(await page.getByText(/isn't confirming anything|disagree/).count()), "and the home screen says nothing about it");
   await page.route("**/api/health*", (route) => route.fulfill({ json: { stopped: true, disagree: false, providers: 3 } }));
   await page.reload();
@@ -477,15 +487,15 @@ try {
     check(backup === relayer.toBase58(), "with its first fee key empty, the relayer pays with the backup");
   }
 
-  await page.goto(`${APP}/create`);
+  await page.goto(`${APP}/settings/backup`);
   await page.getByRole("button", { name: "Remove wallet from this device" }).click();
   await page.getByRole("button", { name: "Remove from this device" }).click();
   check((await page.evaluate((a) => localStorage.getItem(`quantum-wallet/passkey/${a}`), address)) === null, "removing the wallet removes the fingerprint copy of its key");
-  await page.getByRole("button", { name: "I have a backup file" }).click();
+  await page.getByRole("link", { name: "Restore from backup" }).click();
   await page.locator('input[type="file"]').setInputFiles(backup);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Restore wallet" }).click();
-  await page.getByText("Your backup works").waitFor({ timeout: 60_000 });
+  await page.getByRole("heading", { name: "Install Talon" }).waitFor({ timeout: 60_000 });
   check((await stored()).address === address, "the wallet comes back from its backup");
 
   // The vault: open it, put SOL in, spend within the limit, wait for more.
@@ -594,10 +604,10 @@ try {
   if (!APP.includes("localhost") || true) {
     await page.goto(APP);
     check(await page.evaluate(() => navigator.serviceWorker.ready.then((r) => !!r.active)), "its service worker runs");
-    await page.goto(`${APP}/activity`); await page.goto(APP); await page.getByText("Manage tokens").waitFor({ timeout: 90_000 });
+    await page.goto(`${APP}/activity`); await page.goto(APP); await page.getByRole("link", { name: "Manage", exact: true }).waitFor({ timeout: 90_000 });
     await context.setOffline(true);
     await page.reload();
-    await page.getByText("Manage tokens").waitFor({ timeout: 30_000 });
+    await page.getByRole("link", { name: "Manage", exact: true }).waitFor({ timeout: 30_000 });
     await context.setOffline(false);
     check(true, "and it opens without a connection");
     problems.length = 0; // Offline, the page reports what it couldn't load.
