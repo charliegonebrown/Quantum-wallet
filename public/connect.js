@@ -30,9 +30,9 @@
 
   /** Opens Talon, asks, and waits for its answer. */
   const ask = (request) => new Promise((resolve, reject) => {
-    const win = window.open(TALON + "/connect", "talon-connect", "popup,width=420,height=780");
-    if (!win) return reject(new Error("Allow pop-ups for this site to use Talon."));
     const id = crypto.randomUUID();
+    const win = window.open(TALON + "/connect", "talon-" + id, "popup,width=420,height=780");
+    if (!win) return reject(new Error("Allow pop-ups for this site to use Talon."));
     let asked = false;
     const done = () => { clearInterval(timer); removeEventListener("message", heard); };
     const heard = (e) => {

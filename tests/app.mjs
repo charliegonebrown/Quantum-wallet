@@ -398,7 +398,7 @@ try {
   await site.waitForFunction(() => window.talon?.name === "Talon", null, { timeout: 30_000 });
   check(true, "a site that loads connect.js finds Talon in its wallet list");
   const talonWindow = async (click) => {
-    const [popup] = await Promise.all([context.waitForEvent("page"), site.click(click)]);
+    const [popup] = await Promise.all([context.waitForEvent("page"), site.click(click)]).catch(async (e) => { console.log("site says:", await site.locator("#err").textContent(), context.pages().map((p) => p.url())); throw e; });
     // The test's fingerprint reader belongs to the first tab only, so the password here.
     const unlock = popup.getByLabel("Wallet password");
     await popup.getByText("127.0.0.1:4555").or(unlock).first().waitFor({ timeout: 60_000 });
