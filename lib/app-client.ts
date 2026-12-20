@@ -1,0 +1,101 @@
+"use client";
+/**
+ * Turning an app's transaction into one a Falcon wallet can sign: the same
+ * instructions, run by the Vector program on the wallet's behalf. Where an app
+ * moves SOL from the wallet the way ordinary wallets do, that becomes a
+ * withdrawal from the Vector account, which is where Talon keeps its SOL.
+ */
+import { Connection, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
+import { falconAccount } from "./account";
+import { COMPUTE_BUDGET, SYSTEM, encodeIx, prepareApp, readAppIxs, type AppChanges } from "./app-tx";
+import { expirySlot, walletState } from "./chain";
+import { fromBase64, toBase64 } from "./encoding";
+import { TOKEN_ACCOUNT_SIZE } from "./token";
+import { createWithdrawInstruction } from "./vector/index";
+import type { Stored } from "./vault";
+import { relay, type Signed } from "./wallet";
+
+const connection = new Connection("https://api.devnet.solana.com", "confirmed");
+const ATA = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
+
+/** The instructions of an app's transaction, rewritten for this wallet, and checked. */
+export async function importTransaction(wallet: Stored, bytes: Uint8Array): Promise<TransactionInstruction[]> {
+  let tx: VersionedTransaction;
+  try {
+    tx = VersionedTransaction.deserialize(bytes);
+  } catch {
+    throw new Error("The app sent something that isn't a Solana transaction.");
+  }
+  const lookups = await Promise.all(
+    (tx.message.addressTableLookups ?? []).map(async (l) => {
+      const table = (await connection.getAddressLookupTable(l.accountKey)).value;
+      if (!table) throw new Error("The app's transaction uses an address table that devnet doesn't have.");
+      return table;
+    })
+  );
+  const message = TransactionMessage.decompile(tx.message, { addressLookupTableAccounts: lookups });
+  const publicKey = fromBase64(wallet.publicKey, 897);
+  const account = falconAccount(publicKey);
+  const me = account.address.toBase58(), system = account.systemAddress;
+  const out: TransactionInstruction[] = [];
+  for (const ix of message.instructions) {
+    const program = ix.programId.toBase58();
+    if (program === COMPUTE_BUDGET) continue; // Talon pays the fee, so it sets it.
+    // The app's fee payer, if it was this wallet, isn't a signer of any instruction.
+    const kind = ix.data.length >= 4 ? ix.data.readUInt32LE(0) : -1;
+    if (program === SYSTEM && kind === 2 && ix.keys[0]?.pubkey.toBase58() === me) {
+      out.push(createWithdrawInstruction(account.address, ix.keys[1].pubkey, ix.data.readBigUInt64LE(4)));
+      continue;
+    }
+    // A token account paid for by the wallet: the system address pays, with SOL moved there first.
+    if (program === ATA && ix.keys[0]?.pubkey.toBase58() === me && (ix.data.length === 0 || ix.data[0] <= 1)) {
+      const exists = ix.data[0] === 1 && (await connection.getAccountInfo(ix.keys[1].pubkey)) !== null;
+      if (exists) continue;
+      out.push(createWithdrawInstruction(account.address, system, BigInt(await connection.getMinimumBalanceForRentExemption(TOKEN_ACCOUNT_SIZE))));
+      out.push(new TransactionInstruction({ programId: ix.programId, data: ix.data, keys: [{ ...ix.keys[0], pubkey: system }, ...ix.keys.slice(1)] }));
+      continue;
+    }
+    out.push(ix);
+  }
+  if (out.length === 0) throw new Error("The app's transaction does nothing.");
+  if (!out.some((ix) => ix.keys.some((k) => k.isSigner && (k.pubkey.equals(account.address) || k.pubkey.equals(system))))) throw new Error("This transaction doesn't need your wallet.");
+  const { payer } = await relay<{ payer: string }>();
+  // The relayer checks the same way: better to say no before the password.
+  readAppIxs(out.map(encodeIx), publicKey, payer);
+  return out;
+}
+
+export async function signApp(wallet: Stored, instructions: TransactionInstruction[], open: () => Promise<Uint8Array>): Promise<Signed> {
+  const publicKey = fromBase64(wallet.publicKey, 897);
+  const [state, validUntil, { payer }] = await Promise.all([walletState(wallet.address), expirySlot(), relay<{ payer: string }>()]);
+  if (!state.nonce) throw new Error("Activate this wallet before using apps.");
+  const prepared = prepareApp({ publicKey, nonce: state.nonce, validUntil, feePayer: payer, instructions });
+  const secret = await open();
+  let signature: Uint8Array;
+  try {
+    signature = falcon.sign(prepared.messages[0], secret);
+  } finally {
+    secret.fill(0);
+  }
+  return {
+    digest: prepared.digest,
+    body: { action: "app", publicKey: wallet.publicKey, nonce: toBase64(state.nonce), validUntil: validUntil.toString(), instructions: instructions.map(encodeIx), falconSignature: toBase64(signature) },
+  };
+}
+
+export const checkApp = async (signed: Signed) => (await relay<{ changes: AppChanges }>({ ...signed.body, preview: true })).changes;
+
+/** Sites the owner let connect, on this device. Connecting only shares the address. */
+const KEY = "quantum-wallet/sites";
+export type Site = { origin: string; address: string; since: number };
+export const readSites = (): Site[] => { try { return JSON.parse(localStorage.getItem(KEY) ?? "[]"); } catch { return []; } };
+export const isConnected = (origin: string, address: string) => readSites().some((s) => s.origin === origin && s.address === address);
+export function addSite(origin: string, address: string) {
+  localStorage.setItem(KEY, JSON.stringify([...readSites().filter((s) => !(s.origin === origin && s.address === address)), { origin, address, since: Date.now() }]));
+  dispatchEvent(new Event("storage"));
+}
+export function removeSite(origin: string, address: string) {
+  localStorage.setItem(KEY, JSON.stringify(readSites().filter((s) => !(s.origin === origin && s.address === address))));
+  dispatchEvent(new Event("storage"));
+}

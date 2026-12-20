@@ -13,6 +13,7 @@ import { ACCOUNT_SIZE, PROGRAM_ID, VALID_SLOTS, falconAccount, isAddress, prepar
 import { fromBase64 } from "@/lib/encoding";
 import { GUARD, GUARD_ERRORS } from "@/lib/guard";
 import { tokenAccount } from "@/lib/token";
+import { TOKEN, TOKEN_2022, prepareApp, readAppIxs, type AppChanges } from "@/lib/app-tx";
 import { prepareVault, program, readOp } from "@/lib/vault-ops";
 import { createV1Transaction } from "@/lib/vector/index";
 
@@ -110,6 +111,66 @@ async function simulate(instructions: TransactionInstruction[], watch: { who: "y
     }
     return change;
   });
+}
+
+/** What an app's transaction does to this wallet: SOL, tokens, and anything that hands control away. */
+async function appChanges(instructions: TransactionInstruction[], account: ReturnType<typeof falconAccount>, built: TransactionInstruction[]): Promise<AppChanges> {
+  const key = await relayer();
+  const { blockhash } = await connection.getLatestBlockhash();
+  const tx = createV1Transaction({ feePayer: key.publicKey, instructions: built, recentBlockhash: blockhash });
+  await tx.sign([key]);
+  const mine = [account.address.toBase58(), account.systemAddress.toBase58()];
+  const watch = [...new Set([...mine, ...instructions.flatMap((ix) => ix.keys.filter((k) => k.isWritable).map((k) => k.pubkey.toBase58()))])].slice(0, 40);
+  const [before, { value }] = await Promise.all([
+    connection.getMultipleAccountsInfo(watch.map((a) => new PublicKey(a)), "confirmed"),
+    connection.simulateTransaction(tx, { sigVerify: true, commitment: "confirmed", accounts: { encoding: "base64", addresses: watch } }),
+  ]);
+  if (value.err) throw Object.assign(new Error(`simulation failed: ${JSON.stringify(value.err)}`), { logs: value.logs ?? [] });
+  const after = (value.accounts ?? []).map((a) => a && { lamports: a.lamports, owner: a.owner, data: Buffer.from(a.data[0], "base64") });
+  let sol = 0n;
+  const tokens = new Map<string, bigint>(), warnings = new Set<string>();
+  const token = (owner: string | undefined, data: Uint8Array | undefined) =>
+    owner && (owner === TOKEN || owner === TOKEN_2022) && data && data.length >= 165 && data[108] !== 0
+      ? { mint: new PublicKey(data.subarray(0, 32)).toBase58(), owner: new PublicKey(data.subarray(32, 64)).toBase58(), amount: Buffer.from(data).readBigUInt64LE(64), delegate: Buffer.from(data).readUInt32LE(72) === 1, closer: Buffer.from(data).readUInt32LE(129) === 1 }
+      : null;
+  watch.forEach((address, i) => {
+    const b = before[i], a = after[i];
+    if (mine.includes(address)) sol += BigInt(a?.lamports ?? 0) - BigInt(b?.lamports ?? 0);
+    const tb = token(b?.owner.toBase58(), b?.data), ta = token(a?.owner, a?.data);
+    if (tb && mine.includes(tb.owner) && ta && !mine.includes(ta.owner)) warnings.add("It hands one of your token accounts to someone else.");
+    if (ta && mine.includes(ta.owner) && ta.delegate && !tb?.delegate) warnings.add("It lets someone else spend some of your tokens later, without asking you.");
+    if (ta && mine.includes(ta.owner) && ta.closer && !tb?.closer) warnings.add("It lets someone else close one of your token accounts.");
+    if (b && a && b.owner.toBase58() !== a.owner && mine.includes(address)) warnings.add("It hands your wallet's account to a program.");
+    const mint = (ta ?? tb)?.mint, owner = (ta ?? tb)?.owner;
+    if (mint && owner && mine.includes(owner)) tokens.set(mint, (tokens.get(mint) ?? 0n) + (ta?.amount ?? 0n) - (tb?.amount ?? 0n));
+  });
+  const moved = [...tokens].filter(([, c]) => c !== 0n);
+  const mints = await connection.getMultipleAccountsInfo(moved.map(([m]) => new PublicKey(m)), "confirmed");
+  return {
+    sol: String(sol),
+    tokens: moved.map(([mint, change], i) => ({ mint, change: String(change), decimals: mints[i]?.data[44] ?? 0 })),
+    warnings: [...warnings],
+  };
+}
+
+/** A transaction another app wrote. Checked here as in the browser, then signed for by Falcon. */
+async function appTx(body: any, request: Request) {
+  const publicKey = fromBase64(body.publicKey, 897), account = falconAccount(publicKey);
+  const [key, validUntil] = await Promise.all([relayer(), expiry(body.validUntil)]);
+  let instructions;
+  try {
+    instructions = readAppIxs(body.instructions, publicKey, key.publicKey.toBase58());
+  } catch (e) {
+    throw new Refused((e as Error).message);
+  }
+  const prepared = prepareApp({ publicKey, nonce: fromBase64(body.nonce, 32), validUntil, feePayer: key.publicKey.toBase58(), instructions });
+  const built = prepared.finish([verified(body.falconSignature, prepared.messages[0], publicKey)]);
+  if (body.preview === true) {
+    limit(request, "preview", 120);
+    return { changes: await appChanges(instructions, account, built) };
+  }
+  limit(request, "app", 60);
+  return { signature: await send(built) };
 }
 
 async function activate(body: any, request: Request) {
@@ -241,6 +302,7 @@ export const POST = (request: Request) =>
       if (body?.action === "activate") return await activate(body, request);
       if (body?.action === "send") return await transfer(body, request);
       if (body?.action === "vault") return await vaultOp(body, request);
+      if (body?.action === "app") return await appTx(body, request);
       if (body?.action === "vault-execute") return await vaultExecute(body, request);
     } catch (error) {
       if (/^Bad (encoding|length|operation)$|Not a Falcon-512/.test((error as Error).message)) throw new Refused("Bad request.");

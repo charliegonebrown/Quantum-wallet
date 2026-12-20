@@ -130,7 +130,7 @@ function Manage({ wallet }: { wallet: Stored }) {
     <FingerprintLock wallet={wallet} />
     <LockTimer />
     <Install />
-    <div className="mt-3"><Strip icon="person" href="/message" action="Open">Signed messages</Strip></div>
+    <div className="mt-3 space-y-3"><Strip icon="person" href="/message" action="Open">Signed messages</Strip><Strip icon="scan" href="/apps" action="Open">Connected apps</Strip></div>
 
     <h2 className="mt-12 font-display text-lg font-semibold">How quantum-safe is this?</h2>
     <ul className="mt-4 divide-y divide-line rounded-[28px] bg-panel px-5">

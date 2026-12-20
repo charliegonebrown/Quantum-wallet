@@ -41,9 +41,9 @@ const problems = [];
 page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
 page.on("console", (m) => { if (m.type() === "error" && !/429|Failed to load resource|ERR_FAILED/.test(m.text())) problems.push(m.text()); });
 /** Saved, and printed small, so a run can be looked at from its log alone. */
-const shot = async (name) => {
-  await page.screenshot({ path: `shots/${name}.png`, fullPage: true });
-  const small = await page.screenshot({ type: "jpeg", quality: 45, scale: "css", fullPage: true });
+const shot = async (name, on = page) => {
+  await on.screenshot({ path: `shots/${name}.png`, fullPage: true });
+  const small = await on.screenshot({ type: "jpeg", quality: 45, scale: "css", fullPage: true });
   console.log(`SHOT ${name} ${small.toString("base64")}`);
 };
 let sendBody;
@@ -379,6 +379,79 @@ try {
   await page.getByRole("button", { name: "Check", exact: true }).last().click();
   await page.getByText("This signature is not valid").waitFor();
   check(true, "a message can't be made to look like someone else's");
+
+  // Another site, on another origin, finds Talon, connects, and asks for a payment.
+  const { createServer } = await import("node:http");
+  const SITE = "http://127.0.0.1:4555";
+  const dapp = createServer((_, res) => { res.writeHead(200, { "content-type": "text/html" }); res.end(`<!doctype html><meta name=viewport content="width=device-width"><body>
+    <p id=addr></p><p id=sig></p><p id=err></p><button id=c>Connect</button><button id=s>Send</button>
+    <script>
+      const api = { register: (w) => { window.talon = w; return () => {}; } };
+      addEventListener("wallet-standard:register-wallet", (e) => e.detail(api));
+      dispatchEvent(new CustomEvent("wallet-standard:app-ready", { detail: api }));
+      const say = (id, t) => document.getElementById(id).textContent = t;
+      c.onclick = () => talon.features["standard:connect"].connect().then((r) => say("addr", r.accounts[0].address), (e) => say("err", e.message));
+      s.onclick = () => { say("err", ""); talon.features["solana:signAndSendTransaction"].signAndSendTransaction({ account: talon.accounts[0], chain: "solana:devnet", transaction: Uint8Array.from(atob(window.tx), (c) => c.charCodeAt(0)) }).then(([o]) => say("sig", "signature " + o.signature.length), (e) => say("err", e.message)); };
+    </script><script src="${APP}/connect.js"></script>`); }).listen(4555);
+  const site = await context.newPage();
+  await site.goto(SITE);
+  await site.waitForFunction(() => window.talon?.name === "Talon", null, { timeout: 30_000 });
+  check(true, "a site that loads connect.js finds Talon in its wallet list");
+  const talonWindow = async (click) => {
+    const [popup] = await Promise.all([context.waitForEvent("page"), site.click(click)]);
+    const unlock = popup.getByRole("button", { name: "Unlock with fingerprint" });
+    await popup.getByText("127.0.0.1:4555").or(unlock).first().waitFor({ timeout: 60_000 });
+    if (await unlock.isVisible()) await unlock.click();
+    await popup.getByText("127.0.0.1:4555").waitFor({ timeout: 60_000 });
+    return popup;
+  };
+  let popup = await talonWindow("#c");
+  await shot("23-connect", popup);
+  await popup.getByRole("button", { name: "Connect", exact: true }).click();
+  await site.locator("#addr", { hasText: address }).waitFor({ timeout: 30_000 });
+  check(true, "the site connects, and learns only the address");
+
+  const appTx = async (instructions) => {
+    const { blockhash } = await connection.getLatestBlockhash();
+    const tx = new VersionedTransaction(new TransactionMessage({ payerKey: me, recentBlockhash: blockhash, instructions }).compileToV0Message());
+    await site.evaluate((b) => { window.tx = b; }, Buffer.from(tx.serialize()).toString("base64"));
+  };
+  const memo = new TransactionInstruction({ programId: new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"), keys: [{ pubkey: me, isSigner: true, isWritable: false }], data: Buffer.from("Paid through Talon Connect") });
+  await appTx([SystemProgram.transfer({ fromPubkey: me, toPubkey: friend, lamports: 1_000_000 }), memo]);
+  const friendBefore = Number(await connection.getBalance(friend));
+  popup = await talonWindow("#s");
+  await popup.getByRole("button", { name: "Sign and check" }).click();
+  await popup.getByText("Solana checked it").waitFor({ timeout: 60_000 });
+  await popup.getByText("−0.001 SOL").waitFor();
+  check(Number(await connection.getBalance(friend)) === friendBefore, "Solana shows what the site's transaction does, and nothing moves yet");
+  await shot("24-app-check", popup);
+  await popup.getByRole("button", { name: "Approve" }).click();
+  await site.locator("#sig", { hasText: "signature 64" }).waitFor({ timeout: 120_000 });
+  for (let i = 0; i < 20 && Number(await connection.getBalance(friend)) === friendBefore; i++) await sleep(2000);
+  check(Number(await connection.getBalance(friend)) === friendBefore + 1_000_000, "the site's payment arrives, signed with Falcon");
+
+  // A site that tries to take a token account away is refused, before any password.
+  await appTx([new TransactionInstruction({ programId: new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"), keys: [{ pubkey: mine, isSigner: false, isWritable: true }, { pubkey: me, isSigner: true, isWritable: false }], data: Buffer.from([6, 2, 1, ...friend.toBytes()]) })]);
+  popup = await talonWindow("#s");
+  await popup.getByText("Talon won't sign this").waitFor({ timeout: 30_000 });
+  await popup.getByRole("button", { name: "Close" }).click();
+  await site.locator("#err", { hasText: "Talon won't sign this" }).waitFor({ timeout: 30_000 });
+  check(true, "a site asking to hand over a token account is refused");
+
+  // And the relayer refuses the same on its own, before it checks any signature.
+  const slot = BigInt(await connection.getSlot());
+  const stored0 = await stored();
+  const ask = (instructions) => post({ action: "app", publicKey: stored0.publicKey, nonce: btoa("\0".repeat(32)), validUntil: String(slot + 100n), instructions, falconSignature: "AA==" });
+  const raw = (programId, keys, data = "") => ({ programId, keys, data });
+  for (const [what, ixs, why] of [
+    ["the relayer's own SOL", [raw("11111111111111111111111111111111", [{ pubkey: relayer.toBase58(), isSigner: true, isWritable: true }, { pubkey: friend.toBase58(), isSigner: false, isWritable: true }], btoa("\x02\0\0\0\0\xe1\xf5\x05\0\0\0\0"))], /fee payer/],
+    ["a change of the wallet's key", [raw("4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn", [{ pubkey: address, isSigner: true, isWritable: true }])], /key/],
+    ["someone else's signature", [raw("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr", [{ pubkey: friend.toBase58(), isSigner: true, isWritable: false }], btoa("hi"))], /another key/],
+  ]) {
+    const [status, error] = await ask(ixs);
+    check(status === 400 && why.test(error), `the relayer refuses an app transaction using ${what}  (${error})`);
+  }
+  await site.close(); dapp.close();
 
   await page.goto(`${APP}/create`);
   await page.getByRole("button", { name: "Remove wallet from this device" }).click();

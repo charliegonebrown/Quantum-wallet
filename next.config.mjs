@@ -15,6 +15,9 @@ export default {
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
         ],
       },
+      // Other sites open these in a window of their own and talk to them, so
+      // the window must keep its link back to the site.
+      ...["/connect", "/try"].map((source) => ({ source, headers: [{ key: "Cross-Origin-Opener-Policy", value: "unsafe-none" }] })),
     ];
   },
 };
