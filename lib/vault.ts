@@ -32,7 +32,7 @@ export type Stored = Vault & { backedUp: boolean };
 const bound = (address: string, publicKey: string) =>
   new TextEncoder().encode(`quantum-wallet|1|devnet|PBKDF2-SHA256-${ITERATIONS}|AES-256-GCM|${address}|${publicKey}`);
 
-async function passwordKey(password: string, salt: Uint8Array<ArrayBuffer>) {
+async function passwordKey(password: string, salt: Uint8Array) {
   const text = new TextEncoder().encode(password.normalize("NFKC"));
   const material = await crypto.subtle.importKey("raw", text, "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
