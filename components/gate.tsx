@@ -13,7 +13,7 @@ export function Gate({ children }: { children: (wallet: Stored) => React.ReactNo
   return (
     <main className="px-5 pt-5">
       <div className="flex items-center justify-between"><span className="font-display text-lg font-semibold">Quantum</span><NetworkTag /></div>
-      <div className="mt-5 grid h-64 place-items-center rounded-[32px] bg-gold text-ink"><Mark size={208} /></div>
+      <div className="mt-5 grid h-64 place-items-center rounded-[32px] card"><Mark size={208} /></div>
       <h1 className="mt-7 font-display text-4xl font-semibold leading-tight">A Solana wallet held by a post-quantum key</h1>
       <p className="mb-6 mt-3 text-mute">Your Falcon-512 key is made on this device. Only its signature can move your SOL.</p>
       <div className="space-y-2"><Btn href="/create">Create wallet</Btn><Btn href="/create?restore" kind="ghost">Restore from backup</Btn></div>

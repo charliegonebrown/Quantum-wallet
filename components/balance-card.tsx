@@ -18,7 +18,7 @@ function steps(txs: Tx[], now: number): { time: number; value: number }[] {
 /** The chart before there is anything to draw: its dotted lines. */
 const Empty = () => (
   <svg viewBox={`0 -26 ${W + 7} ${H + 33}`} className="w-full" aria-hidden>
-    {[0, 0.5, 1].map((g) => <line key={g} x1="0" x2={W + 7} y1={H * g} y2={H * g} stroke="#0b0b0a" strokeOpacity=".3" strokeDasharray="3 5" />)}
+    {[0, 0.5, 1].map((g) => <line key={g} x1="0" x2={W + 7} y1={H * g} y2={H * g} stroke="#f2f2f5" strokeOpacity=".3" strokeDasharray="3 5" />)}
   </svg>
 );
 
@@ -39,16 +39,16 @@ export function BalanceCard({ address, spendable, txs }: { address: string; spen
   const move = (e: React.PointerEvent<SVGSVGElement>) => { const box = e.currentTarget.getBoundingClientRect(); setAt(Math.min(W, Math.max(0, ((e.clientX - box.left) / box.width) * (W + 7)))); };
   const px = x(time), bubble = Math.min(W - 34, Math.max(34, px));
   return (
-    <section className="mt-5 rounded-[32px] bg-gold p-5 text-ink">
-      <div className="flex items-center justify-between text-sm font-medium"><span>Balance</span><span className="rounded-full bg-ink/10 px-3 py-1 font-mono text-xs">{short(address)}</span></div>
-      <div className="mt-2 flex items-center justify-between gap-3"><p className={`font-display font-semibold leading-none tracking-tight ${whole.length > 2 ? "text-[38px]" : "text-[52px]"}`}>{part ? Number(whole).toLocaleString("en-US") : whole}{part && <span className="text-3xl">.{part}</span>}<span className="ml-2 text-xl">SOL</span></p><Fingerprint address={address} size={54} className="text-ink" /></div>
+    <section className="mt-5 rounded-[32px] card p-5">
+      <div className="flex items-center justify-between text-sm font-medium"><span>Balance</span><span className="rounded-full bg-bone/10 px-3 py-1 font-mono text-xs">{short(address)}</span></div>
+      <div className="mt-2 flex items-center justify-between gap-3"><p className={`font-display font-semibold leading-none tracking-tight ${whole.length > 2 ? "text-[38px]" : "text-[52px]"}`}>{part ? Number(whole).toLocaleString("en-US") : whole}{part && <span className="text-3xl">.{part}</span>}<span className="ml-2 text-xl">SOL</span></p><Fingerprint address={address} size={54} className="text-bone" /></div>
       {all.length ? (
         <svg viewBox={`0 -26 ${W + 7} ${H + 33}`} className="mt-4 w-full touch-pan-y" role="img" aria-label={`Balance over time, now ${sol(spendable!)} SOL`} onPointerMove={move} onPointerDown={move} onPointerLeave={() => setAt(null)}>
-          <defs><linearGradient id="fade" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#0b0b0a" stopOpacity=".22" /><stop offset="1" stopColor="#0b0b0a" stopOpacity="0" /></linearGradient></defs>
-          {[0, 0.5, 1].map((g) => <line key={g} x1="0" x2={W} y1={H * g} y2={H * g} stroke="#0b0b0a" strokeOpacity=".18" strokeDasharray="3 5" />)}
-          <path d={`${path}V${H}H0Z`} fill="url(#fade)" /><path d={path} fill="none" stroke="#0b0b0a" strokeWidth="2.5" strokeLinejoin="round" />
-          <line x1={px} x2={px} y1={y(point.value)} y2={H} stroke="#0b0b0a" strokeDasharray="3 4" /><circle cx={px} cy={y(point.value)} r="5" fill="#0b0b0a" stroke="#ffd500" strokeWidth="2" />
-          <g transform={`translate(${bubble} ${y(point.value) - 20})`}><rect x="-34" y="-11" width="68" height="22" rx="11" fill="#0b0b0a" /><text textAnchor="middle" y="4" fontSize="12" fontWeight="600" fill="#ffd500">{point.value.toFixed(4)}</text></g>
+          <defs><linearGradient id="fade" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#f2f2f5" stopOpacity=".28" /><stop offset="1" stopColor="#f2f2f5" stopOpacity="0" /></linearGradient></defs>
+          {[0, 0.5, 1].map((g) => <line key={g} x1="0" x2={W} y1={H * g} y2={H * g} stroke="#f2f2f5" strokeOpacity=".18" strokeDasharray="3 5" />)}
+          <path d={`${path}V${H}H0Z`} fill="url(#fade)" /><path d={path} fill="none" stroke="#f2f2f5" strokeWidth="2.5" strokeLinejoin="round" />
+          <line x1={px} x2={px} y1={y(point.value)} y2={H} stroke="#f2f2f5" strokeDasharray="3 4" /><circle cx={px} cy={y(point.value)} r="5" fill="#f2f2f5" stroke="#232327" strokeWidth="2" />
+          <g transform={`translate(${bubble} ${y(point.value) - 20})`}><rect x="-34" y="-11" width="68" height="22" rx="11" fill="#f2f2f5" /><text textAnchor="middle" y="4" fontSize="12" fontWeight="600" fill="#0e0e10">{point.value.toFixed(4)}</text></g>
         </svg>
       ) : (
         <div className="relative mt-4"><Empty /><p className="absolute inset-x-0 top-[30%] text-center text-[13px] font-medium">{txs ? "Your balance shows here after a deposit" : "Loading…"}</p></div>

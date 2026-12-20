@@ -12,7 +12,7 @@ function Activity({ wallet }: { wallet: Stored }) {
       <Header title="Activity" />
       <div className="px-5">
         <ActivityList txs={value} error={error} />
-        <p className="pt-6 text-center text-sm"><a className="text-gold" href={explorer("address", wallet.address)} target="_blank" rel="noreferrer">See the full history on Solana Explorer</a></p>
+        <p className="pt-6 text-center text-sm"><a className="text-silver" href={explorer("address", wallet.address)} target="_blank" rel="noreferrer">See the full history on Solana Explorer</a></p>
       </div>
     </main>
   );

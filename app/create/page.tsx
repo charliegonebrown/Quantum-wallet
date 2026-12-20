@@ -42,7 +42,7 @@ function Create({ other }: { other: () => void }) {
 }
 
 function FilePick({ onText, name }: { onText: (text: string, name: string) => void; name: string }) {
-  return <label className="block text-sm text-mute">Backup file<span className="mt-2 flex items-center justify-between rounded-2xl border border-transparent bg-panel px-4 py-4 text-[15px] text-bone focus-within:border-gold"><span className="truncate">{name || "Choose your backup file"}</span><span className="text-gold">Browse</span>
+  return <label className="block text-sm text-mute">Backup file<span className="mt-2 flex items-center justify-between rounded-2xl border border-transparent bg-panel px-4 py-4 text-[15px] text-bone focus-within:border-silver"><span className="truncate">{name || "Choose your backup file"}</span><span className="text-silver">Browse</span>
     <input type="file" accept=".json,application/json" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (f && f.size < 10_000) onText(await f.text(), f.name); else if (f) onText("", f.name); }} /></span></label>;
 }
 
@@ -81,7 +81,7 @@ function Manage({ wallet }: { wallet: Stored }) {
   };
   const tested = (opened: Stored) => { if (opened.address !== wallet.address) setFail("That file works, but it's for a different wallet."); else { setFail(""); store({ ...wallet, backedUp: true }); } };
   const row = (ok: boolean | null, title: string, text: string) => (
-    <li className="flex gap-3 py-4"><span className={ok ? "text-gold" : "text-warn"}><Icon n={ok ? "check" : "key"} /></span><span><span className="block text-[15px]">{title}</span><span className="block text-sm text-mute">{text}</span></span></li>
+    <li className="flex gap-3 py-4"><span className={ok ? "text-silver" : "text-warn"}><Icon n={ok ? "check" : "key"} /></span><span><span className="block text-[15px]">{title}</span><span className="block text-sm text-mute">{text}</span></span></li>
   );
   return (<>
     <div className="flex items-center gap-4"><Fingerprint address={wallet.address} size={72} /><AddressBlock address={wallet.address} /></div>

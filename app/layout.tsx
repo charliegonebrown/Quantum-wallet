@@ -6,7 +6,7 @@ import { Nav } from "@/components/ui";
 export const metadata: Metadata = { title: "Quantum Wallet", description: "A Solana wallet secured by a post-quantum key. Devnet, unaudited." };
 // Each page load carries its own script nonce (proxy.ts), so none is prebuilt.
 export const dynamic = "force-dynamic";
-export const viewport: Viewport = { themeColor: "#0b0b0a" };
+export const viewport: Viewport = { themeColor: "#0e0e10" };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en"><body>

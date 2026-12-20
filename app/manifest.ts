@@ -6,8 +6,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "A Solana wallet secured by a post-quantum key. Devnet, unaudited.",
     start_url: "/",
     display: "standalone",
-    background_color: "#0b0b0a",
-    theme_color: "#0b0b0a",
+    background_color: "#0e0e10",
+    theme_color: "#0e0e10",
     icons: [{ src: "/icon-512.png", sizes: "512x512", type: "image/png" }],
   };
 }
