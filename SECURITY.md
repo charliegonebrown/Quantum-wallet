@@ -5,6 +5,22 @@ far were made by Claude, the AI that also wrote most of this code.
 
 Report a problem privately: this repository → Security → Report a vulnerability.
 
+## Reporting a vulnerability
+
+Email charlieisnhk@gmail.com with what you found and how to repeat it. Please don't open a public issue
+or post about it until it is fixed. You'll get a reply as soon as possible, and credit in the fix if you want it.
+
+Talon is a beta on Solana devnet, with test SOL only, so no real funds are at risk today. Reports still
+matter: what you find now is what an attacker would find on mainnet. In scope: this repository, the site at
+quantum-wallet-green.vercel.app, and Talon's programs on devnet. Out of scope: Vector and the Falcon verifier
+themselves (report those to Blueshift), denial of service by sheer volume, and social engineering.
+
+## Checking the programs
+
+`.github/workflows/verify.yml` builds Vector, the Falcon verifier and the vault program from source,
+with no secrets, and checks the bytes against what devnet holds at Talon's addresses. It runs every
+Monday; its summary shows each program's hash and whether it matches.
+
 ## What an attacker must not be able to do
 
 1. Move SOL out of a wallet without a signature of its Falcon-512 key.

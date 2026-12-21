@@ -476,3 +476,133 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    //! A million random requests against the rules, from every key, with
+    //! values at the edges where bugs live. The seed is fixed, so a failure
+    //! replays exactly.
+    use super::*;
+
+    const OWNER: Key = [1; 32];
+    const SAFE: Key = [2; 32];
+
+    struct Random(u64);
+    impl Random {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn below(&mut self, n: u64) -> u64 {
+            self.next() % n
+        }
+        fn amount(&mut self) -> u64 {
+            match self.below(6) {
+                0 => 0,
+                1 => u64::MAX,
+                2 => u64::MAX - self.below(1_000),
+                3 => self.next(),
+                _ => self.below(500),
+            }
+        }
+        fn time(&mut self) -> i64 {
+            match self.below(8) {
+                0 => i64::MAX - self.below(1_000) as i64,
+                1 => i64::MIN + self.below(1_000) as i64,
+                2 => self.next() as i64,
+                _ => self.below(3 * DAY as u64) as i64,
+            }
+        }
+        fn key(&mut self) -> Key {
+            [[1u8; 32], [2; 32], [3; 32], [0; 32]][self.below(4) as usize]
+        }
+    }
+
+    /// One random request: which kind, who signed, the receiver named, and the outcome.
+    fn step(v: &mut Vault, r: &mut Random, now: &mut i64) -> (u64, Key, Key, Result<u64, Error>) {
+        *now = if r.below(3) == 0 { r.time() } else { now.saturating_add(r.below(5_000) as i64) };
+        let (kind, who, to, amount, free, n) = (r.below(7), r.key(), r.key(), r.amount(), r.amount(), *now);
+        let id = if r.below(4) == 0 { r.next() } else { v.id };
+        let delay = r.time();
+        let got = match kind {
+            0 => v.spend(&who, amount, free, n).map(|_| amount),
+            1 => v.request_transfer(&who, amount, to, n).map(|_| 0),
+            2 => v.request_settings(&who, amount, delay, to, n).map(|_| 0),
+            3 => v.execute(id, &to, free, n),
+            4 => v.cancel(&who, id).map(|_| 0),
+            5 => v.freeze(&who, r.below(2) == 0).map(|_| 0),
+            _ => v.recover(&who, to).map(|_| 0),
+        };
+        (kind, who, to, got)
+    }
+
+    #[test]
+    fn a_million_random_requests_keep_every_rule() {
+        let mut r = Random(0x2545_F491_4F6C_DD1D);
+        let mut buffer = [0u8; LEN];
+        let (mut runs, mut steps) = (0, 0);
+        while runs < 2_000 {
+            let Ok(mut v) = Vault::create(1, OWNER, SAFE, r.amount(), MIN_DELAY + r.below(MAX_DELAY as u64) as i64, r.time()) else { continue };
+            runs += 1;
+            let mut now = 0;
+            for _ in 0..500 {
+                steps += 1;
+                let before = v;
+                let (kind, who, to, got) = step(&mut v, &mut r, &mut now);
+                match got {
+                    // Each check comes before any change.
+                    Err(_) => assert_eq!(v, before, "a refused request changed the vault"),
+                    Ok(moved) => {
+                        // Only the owner, and only unfrozen, spends; never above the day's limit.
+                        if kind == 0 {
+                            assert!(who == before.owner && !before.frozen && v.spent <= v.limit);
+                        }
+                        // What waited goes exactly as asked, to whom it was asked for, never from a frozen vault.
+                        if kind == 3 {
+                            assert!(!before.frozen);
+                            if let Waiting::Transfer { amount, to: asked } = before.waiting {
+                                assert!(moved == amount && to == asked);
+                            } else {
+                                assert_eq!(moved, 0);
+                            }
+                        }
+                        // Only the recovery key freezes and takes over.
+                        if kind == 5 || kind == 6 {
+                            assert_eq!(who, before.recovery);
+                        }
+                    }
+                }
+                // The two keys never become one, and the wait stays in range.
+                assert_ne!(v.owner, v.recovery);
+                assert!((MIN_DELAY..=MAX_DELAY).contains(&v.delay));
+                // Every state survives being stored and read back.
+                v.write(&mut buffer).unwrap();
+                assert_eq!(Vault::read(&buffer).unwrap(), v);
+            }
+        }
+        assert_eq!(steps, 1_000_000);
+    }
+
+    #[test]
+    fn reading_any_bytes_is_safe() {
+        let mut r = Random(0x9E37_79B9_7F4A_7C15);
+        let mut data = [0u8; LEN];
+        let mut back = [0u8; LEN];
+        for _ in 0..200_000 {
+            for b in data.iter_mut() {
+                *b = r.next() as u8;
+            }
+            if r.below(2) == 0 {
+                data[0] = TAG;
+                data[112] = r.below(4) as u8;
+            }
+            if let Ok(v) = Vault::read(&data) {
+                v.write(&mut back).unwrap();
+                assert_eq!(Vault::read(&back).unwrap(), v);
+            }
+        }
+        assert_eq!(Vault::read(&data[..LEN - 1]), Err(Error::NotAVault));
+    }
+}

@@ -174,6 +174,7 @@ try {
   await page.getByText("−0.005005 SOL").waitFor();
   check(Number(await connection.getBalance(friend)) === 0 && !sendBody, "Solana shows what will change, and nothing moves yet");
   await shot("6b-checked");
+  const relayerBeforeSend = Number(await connection.getBalance(relayer));
   await page.getByRole("button", { name: "Send now" }).click();
   await page.getByText("0.005 SOL sent").waitFor({ timeout: 120_000 });
   await shot("7-sent");
@@ -181,6 +182,8 @@ try {
   await page.getByRole("button", { name: "Save contact" }).click();
   await page.getByText("Saved as Ada").waitFor();
   check(Number(await connection.getBalance(friend)) === 5_000_000, "the Falcon-signed transfer arrives in full");
+  for (let i = 0; i < 10 && Number(await connection.getBalance(relayer)) !== relayerBeforeSend; i++) await sleep(1500);
+  check(Number(await connection.getBalance(relayer)) === relayerBeforeSend, "the wallet repaid the network fee: the relayer ends exactly where it began");
 
   const post = async (body, type = "application/json") => { const r = await fetch(`${APP}/api/relay`, { method: "POST", headers: { "content-type": type }, body: JSON.stringify(body) }); return [r.status, (await r.json()).error]; };
   const thief = (await Keypair.generate()).publicKey.toBase58();

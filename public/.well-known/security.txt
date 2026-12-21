@@ -1,0 +1,5 @@
+Contact: mailto:charlieisnhk@gmail.com
+Expires: 2027-12-31T23:59:59Z
+Preferred-Languages: en
+Policy: https://github.com/charliegonebrown/Quantum-wallet/blob/main/SECURITY.md
+Canonical: https://quantum-wallet-green.vercel.app/.well-known/security.txt
