@@ -7,7 +7,6 @@ import { expirySlot, history, minimumTo, tokenAccountCost, tokens, waitFor, wall
 import { fromBase64, toBase64 } from "./encoding";
 import { readStored, readWallets, subscribe, type Stored } from "./vault";
 
-export const NETWORK = "Devnet";
 export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 export const sol = (lamports: number) => (lamports / 1e9).toLocaleString("en-US", { maximumFractionDigits: 9 });
 export type Tx = {

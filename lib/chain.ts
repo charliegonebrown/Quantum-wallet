@@ -125,7 +125,7 @@ export async function validators(): Promise<Validator[]> {
 }
 export const minimumStake = async () => (await rpc<{ value: number }>("getStakeMinimumDelegation", [confirmed])).value;
 
-export type StakeStatus = "activating" | "active" | "unstaking" | "withdrawable";
+type StakeStatus = "activating" | "active" | "unstaking" | "withdrawable";
 export type StakeAccount = { address: string; lamports: number; vote: string | null; status: StakeStatus };
 const NEVER = "18446744073709551615";
 /** Stake accounts that `owner` may withdraw from. */

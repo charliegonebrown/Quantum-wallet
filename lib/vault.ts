@@ -9,7 +9,7 @@ import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { falconAccount, isAddress } from "./account";
 import { fromBase64, toBase64 } from "./encoding";
 
-export const MIN_PASSWORD = 12;
+const MIN_PASSWORD = 12;
 const PUBLIC_LEN = 897;
 export const SECRET_LEN = 1281;
 const ITERATIONS = 600_000;
@@ -268,7 +268,6 @@ export const lockAfter = () => {
 export const setLockAfter = (seconds: number) => { localStorage.setItem(LOCK, String(seconds)); notify(); };
 /** In this tab only: a new tab, or the app opened again, starts locked. */
 export const markUnlocked = () => sessionStorage.setItem(SEEN, String(Date.now()));
-export const markLocked = () => { sessionStorage.removeItem(SEEN); notify(); };
 export function isLocked() {
   const seconds = lockAfter(), seen = Number(sessionStorage.getItem(SEEN) ?? 0);
   return seconds > 0 && Date.now() - seen > seconds * 1000;

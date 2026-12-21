@@ -10,8 +10,7 @@ import { concatBytes } from "@noble/hashes/utils";
 /** Our devnet deployment of programs/guard. */
 export const GUARD = new PublicKey("G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR");
 export const VAULT_SIZE = 184;
-export const DAY = 86_400;
-export const MIN_DELAY = 60;
+const DAY = 86_400;
 
 export const GUARD_ERRORS = [
   "That isn't a vault.",

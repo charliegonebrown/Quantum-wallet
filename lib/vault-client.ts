@@ -18,7 +18,7 @@ export function useVaults(address: string) {
 }
 
 /** A key that signs: what it is, and how to open it. */
-export type KeyHolder = { vault: Vault; open: () => Promise<Uint8Array> };
+type KeyHolder = { vault: Vault; open: () => Promise<Uint8Array> };
 
 /** Signs `op` with each key and sends it. Returns once the chain has confirmed it. */
 export async function actOnVault(op: VaultOp, holders: KeyHolder[]) {

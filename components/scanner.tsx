@@ -6,7 +6,7 @@ import { isAddress } from "@/lib/account";
 export type Scanned = { address: string; amount?: string; mint?: string };
 
 /** An address on its own, or a Solana Pay link. Null for anything else. */
-export function readCode(text: string): Scanned | null {
+function readCode(text: string): Scanned | null {
   if (isAddress(text.trim())) return { address: text.trim() };
   const match = /^solana:([1-9A-HJ-NP-Za-km-z]{32,44})(?:\?(.*))?$/.exec(text.trim());
   if (!match || !isAddress(match[1])) return null;

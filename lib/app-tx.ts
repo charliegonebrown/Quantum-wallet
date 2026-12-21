@@ -17,7 +17,7 @@ import { FALCON512, PROGRAM_ID, falconAccount, prepareSigned } from "./account";
 import { toBase64 } from "./encoding";
 import { GUARD } from "./guard";
 
-export type AppIx = { programId: string; keys: { pubkey: string; isSigner: boolean; isWritable: boolean }[]; data: string };
+type AppIx = { programId: string; keys: { pubkey: string; isSigner: boolean; isWritable: boolean }[]; data: string };
 
 export const SYSTEM = "11111111111111111111111111111111";
 export const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
@@ -33,7 +33,7 @@ const FORBIDDEN: Record<string, string> = {
   LoaderV411111111111111111111111111111111111: "It tries to change a program.",
   [COMPUTE_BUDGET]: "It sets its own fees.",
 };
-export const MAX_IXS = 12, MAX_KEYS = 32, MAX_DATA = 3000;
+const MAX_IXS = 12, MAX_KEYS = 32, MAX_DATA = 3000;
 
 export const encodeIx = (ix: TransactionInstruction): AppIx => ({
   programId: ix.programId.toBase58(),

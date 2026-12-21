@@ -3,7 +3,7 @@ import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.j
 import { sha256 } from "@noble/hashes/sha256";
 import { concatBytes } from "@noble/hashes/utils";
 
-export const STAKE_PROGRAM = new PublicKey("Stake11111111111111111111111111111111111111");
+const STAKE_PROGRAM = new PublicKey("Stake11111111111111111111111111111111111111");
 const STAKE_CONFIG = new PublicKey("StakeConfig11111111111111111111111111111111");
 const CLOCK = new PublicKey("SysvarC1ock11111111111111111111111111111111");
 const HISTORY = new PublicKey("SysvarStakeHistory1111111111111111111111111");

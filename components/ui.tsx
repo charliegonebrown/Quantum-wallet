@@ -31,7 +31,6 @@ export function Fingerprint({ address, size = 56, className = "text-silver" }: {
 export function AddressBlock({ address }: { address: string }) {
   return <div className="grid grid-cols-4 gap-x-3 gap-y-1 font-mono text-[15px]">{(address.match(/.{1,4}/g) ?? []).map((c, i) => <span key={i}>{c}</span>)}</div>;
 }
-export const chunks = (a: string) => a.match(/.{1,4}/g)!.join(" ");
 export function Header({ title, back }: { title: string; back?: boolean | string }) {
   return (
     <header className="flex items-center gap-2 px-5 pb-6 pt-5">
