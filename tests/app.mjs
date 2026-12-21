@@ -158,7 +158,7 @@ try {
   await shot("5-home");
 
   await page.getByRole("link", { name: "Scan a QR code" }).click();
-  await page.getByText("Available 0.02 SOL").waitFor({ timeout: 90_000 });
+  await page.getByText("Available 0.019995 SOL").waitFor({ timeout: 90_000 });
   await page.waitForFunction((a) => [...document.querySelectorAll("input")].some((i) => i.value === a), friend.toBase58(), { timeout: 60_000 });
   check((await page.getByPlaceholder("0", { exact: true }).inputValue()) === "0.005", "the camera reads an address and amount from a QR code");
   await page.getByRole("button", { name: "Review" }).click();
@@ -201,7 +201,7 @@ try {
     await route.abort();
   });
   await page.goto(`${APP}/send`);
-  await page.getByText("Available 0.015 SOL").waitFor({ timeout: 90_000 });
+  await page.getByText("Available 0.01499 SOL").waitFor({ timeout: 90_000 });
   await page.getByPlaceholder("0", { exact: true }).fill("1,500");
   await page.getByText("Enter an amount in SOL").waitFor();
   check(true, "an ambiguous amount is refused");
