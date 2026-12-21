@@ -81,11 +81,12 @@ async function current() {
   if (keys.length === 1) return keys[0];
   if (chosen && Date.now() - chosen.at < 30_000) return chosen.key;
   const balances = await Promise.all(keys.map(async (k) => Number(await connection.getBalance(k.publicKey).catch(() => -1))));
-  // A balance devnet didn't give counts as unknown: stay with the first key, and ask again next time.
-  if (balances.includes(-1)) return chosen?.key ?? keys[0];
-  const i = balances.findIndex((b) => b >= LOW);
-  chosen = { key: keys[i >= 0 ? i : balances.indexOf(Math.max(...balances))], at: Date.now() };
-  return chosen.key;
+  // A key known to have enough; else one devnet didn't answer for, which may; else the fullest.
+  // An unanswered balance isn't remembered: next time it is asked again.
+  const good = balances.findIndex((b) => b >= LOW), unknown = balances.indexOf(-1);
+  const key = keys[good >= 0 ? good : unknown >= 0 ? unknown : balances.indexOf(Math.max(...balances))];
+  if (unknown < 0) chosen = { key, at: Date.now() };
+  return key;
 }
 /** The key a request was signed for, which must be one of ours; or the current one. */
 async function relayer(feePayer?: unknown) {
