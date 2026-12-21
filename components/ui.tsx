@@ -78,7 +78,7 @@ export function TxRow({ t }: { t: Tx }) {
 const items = [{ href: "/", label: "Wallet", icon: "home" }, { href: "/nfts", label: "Collectibles", icon: "image" }, { href: "/activity", label: "Activity", icon: "activity" }, { href: "/settings", label: "Settings", icon: "gear" }];
 export function Nav() {
   const p = usePathname();
-  if (p === "/connect" || p === "/create") return null; // A window for one question from another site; and setting up.
+  if (p === "/connect" || p === "/create" || p === "/about") return null; // A window for one question from another site; and setting up.
   return (
     <nav className="fixed inset-x-0 bottom-0 z-10 bg-gradient-to-t from-ink via-ink to-transparent pb-4 pt-6">
       <ul className="mx-auto flex w-[calc(100%-40px)] max-w-[390px] justify-between rounded-full bg-panel p-1.5">

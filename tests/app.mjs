@@ -50,6 +50,16 @@ let sendBody;
 page.on("request", (r) => { if (r.url().endsWith("/api/relay") && r.method() === "POST" && r.postData()?.includes('"send"') && !r.postData()?.includes('"preview"')) sendBody = JSON.parse(r.postData()); });
 
 try {
+  // The landing page, on a phone and on a desktop.
+  await page.goto(`${APP}/about`);
+  await page.getByRole("heading", { name: "A wallet a quantum computer can't open." }).waitFor();
+  await sleep(1500);
+  await shot("0-landing");
+  const wide = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+  await wide.goto(`${APP}/about`); await sleep(2500);
+  await shot("0b-landing-desktop", wide); await wide.close();
+  check(true, "the landing page opens");
+
   await page.goto(APP);
   await page.getByText("A Solana wallet held by a post-quantum key").waitFor();
   await shot("1-welcome");

@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { WalletState } from "@/lib/chain";
 import { Btn, Mark, Strip } from "@/components/ui";
@@ -17,7 +18,7 @@ export function Gate({ children }: { children: (wallet: Stored) => React.ReactNo
       <h1 className="mt-7 font-display text-4xl font-semibold leading-tight">A Solana wallet held by a post-quantum key</h1>
       <p className="mb-6 mt-3 text-mute">Your Falcon-512 key is made on this device. Only its signature can move your SOL.</p>
       <div className="space-y-2"><Btn href="/create">Create wallet</Btn><Btn href="/create?restore" kind="ghost">Restore from backup</Btn></div>
-      <p className="mt-6 text-sm text-mute">Devnet only. Test SOL has no real value.</p>
+      <p className="mt-6 text-sm text-mute">Devnet only. Test SOL has no real value. <Link href="/about" className="text-silver underline">What is Talon?</Link></p>
     </main>
   );
 }
