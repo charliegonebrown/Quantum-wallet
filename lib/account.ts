@@ -3,7 +3,7 @@
  * The browser and the relayer both build it here, from the same few values,
  * so the relayer never runs instructions that someone else wrote.
  */
-import { PublicKey } from "@solana/web3.js";
+import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { createTokenAccount, transferToken } from "./token";
 import { PROGRAM_ID, createWithdrawInstruction, prepare, vector } from "./vector/index";
 import { FALCON512, falcon512 } from "./vector/falcon512";
@@ -21,6 +21,31 @@ export const VALID_SLOTS = 300;
  */
 export const NETWORK_FEE = 5000n;
 export const repay = (account: ReturnType<typeof falconAccount>, feePayer: string) => createWithdrawInstruction(account.address, new PublicKey(feePayer), NETWORK_FEE);
+
+type Account = ReturnType<typeof falconAccount>;
+/**
+ * The one way Talon prepares what its wallets sign. `repaidBy` is the wallet
+ * that repays the fee: it comes first, before anything else in the
+ * transaction. Null only for the few free steps, which must say so by name.
+ */
+export function prepareSigned(p: {
+  signers: { account: Account; nonce: Uint8Array }[];
+  feePayer: string;
+  validUntil: bigint;
+  instructions: TransactionInstruction[];
+  repaidBy: Account | "free";
+}) {
+  const instructions = p.repaidBy === "free" ? p.instructions : [repay(p.repaidBy, p.feePayer), ...p.instructions];
+  if (p.repaidBy !== "free" && !p.signers.some(({ account }) => account.address.equals((p.repaidBy as Account).address))) {
+    throw new Error("The wallet that repays the fee must sign.");
+  }
+  return prepare({
+    signers: p.signers.map(({ account, nonce }) => account.at(nonce)),
+    feePayer: new PublicKey(p.feePayer),
+    instructions,
+    validUntil: p.validUntil,
+  });
+}
 
 export const falconAccount = (publicKey: Uint8Array) => vector(falcon512(publicKey));
 
@@ -59,12 +84,7 @@ function instructionsOf(account: ReturnType<typeof falconAccount>, { to, lamport
 export function prepareTransfer(transfer: Transfer) {
   const { publicKey, nonce, validUntil, feePayer } = transfer;
   const account = falconAccount(publicKey);
-  return prepare({
-    signers: [account.at(nonce)],
-    feePayer: new PublicKey(feePayer),
-    instructions: [repay(account, feePayer), ...instructionsOf(account, transfer)],
-    validUntil,
-  });
+  return prepareSigned({ signers: [{ account, nonce }], feePayer, validUntil, instructions: instructionsOf(account, transfer), repaidBy: account });
 }
 
 export function isAddress(text: string) {

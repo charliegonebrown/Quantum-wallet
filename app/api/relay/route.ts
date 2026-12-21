@@ -128,6 +128,21 @@ function sponsor() {
   sponsored.push(now);
 }
 
+/** A request, before anything in it is trusted: every field is read through `text` or checked by type. */
+type Body = { readonly [field: string]: unknown };
+const isBody = (value: unknown): value is Body => typeof value === "object" && value !== null && !Array.isArray(value);
+const DIGITS = /^\d{1,19}$/;
+function text(body: Body, field: string, pattern?: RegExp): string {
+  const value = body[field];
+  if (typeof value !== "string" || value.length > 2_000 || (pattern && !pattern.test(value))) throw new Refused(`Bad ${field}.`);
+  return value;
+}
+function address(body: Body, field: string): string {
+  const value = text(body, field);
+  if (!isAddress(value)) throw new Refused(`Bad ${field}.`);
+  return value;
+}
+
 async function send(instructions: TransactionInstruction[], key: Keypair) {
   const { blockhash } = await connection.getLatestBlockhash();
   const tx = createV1Transaction({ feePayer: key.publicKey, instructions, recentBlockhash: blockhash });
@@ -202,7 +217,7 @@ async function appChanges(key: Keypair, instructions: TransactionInstruction[], 
 }
 
 /** A transaction another app wrote. Checked here as in the browser, then signed for by Falcon. */
-async function appTx(body: any, request: Request) {
+async function appTx(body: Body, request: Request) {
   const publicKey = fromBase64(body.publicKey, 897), account = falconAccount(publicKey);
   const [key, validUntil] = await Promise.all([relayer(body.feePayer), expiry(body.validUntil)]);
   let instructions;
@@ -221,7 +236,7 @@ async function appTx(body: any, request: Request) {
   return { signature: await send(built, key) };
 }
 
-async function activate(body: any, request: Request) {
+async function activate(body: Body, request: Request) {
   const account = falconAccount(fromBase64(body.publicKey, 897));
   const info = await connection.getAccountInfo(account.address);
   if (info?.owner.equals(PROGRAM_ID)) return { signature: null };
@@ -259,35 +274,36 @@ function verified(text: unknown, message: Uint8Array, publicKey: Uint8Array) {
   return signature;
 }
 
-async function vaultOp(body: any, request: Request) {
+async function vaultOp(body: Body, request: Request) {
   const op = readOp(body.op);
-  if (!Array.isArray(body.signers) || body.signers.length > 2) throw new Refused("Bad request.");
-  const signers = body.signers.map((s: any) => ({ publicKey: fromBase64(s?.publicKey, 897), nonce: fromBase64(s?.nonce, 32) }));
+  const given = body.signers;
+  if (!Array.isArray(given) || given.length < 1 || given.length > 2 || !given.every(isBody)) throw new Refused("Bad request.");
+  const signers = given.map((s) => ({ publicKey: fromBase64(s.publicKey, 897), nonce: fromBase64(s.nonce, 32) }));
   const [key, validUntil] = await Promise.all([relayer(body.feePayer), expiry(body.validUntil)]);
   const prepared = prepareVault(op, signers, validUntil, key.publicKey.toBase58());
-  const signatures = prepared.messages.map((message, i) => verified(body.signers[i].falconSignature, message, signers[i].publicKey));
+  const signatures = prepared.messages.map((message, i) => verified(given[i].falconSignature, message, signers[i].publicKey));
   limit(request, "vault", 60);
   if (SPONSORED.includes(op.type)) sponsor();
   return { signature: await send(prepared.finish(signatures), key) };
 }
 
 /** What has waited needs no signature: its owner signed when they asked. */
-async function vaultExecute(body: any, request: Request) {
-  if (![body.vault, body.to].every((a) => typeof a === "string" && isAddress(a)) || !/^\d{1,19}$/.test(body.id)) throw new Refused("Bad request.");
+async function vaultExecute(body: Body, request: Request) {
+  const vault = address(body, "vault"), to = address(body, "to"), id = BigInt(text(body, "id", DIGITS));
   limit(request, "vault", 60);
   sponsor();
-  return { signature: await send([program.execute(new PublicKey(body.vault), new PublicKey(body.to), BigInt(body.id))], await current()) };
+  return { signature: await send([program.execute(new PublicKey(vault), new PublicKey(to), id)], await current()) };
 }
 
-async function transfer(body: any, request: Request) {
-  if (typeof body.to !== "string" || !isAddress(body.to)) throw new Refused("Bad receiver.");
-  if (!/^\d{1,19}$/.test(body.lamports)) throw new Refused("Bad amount.");
+async function transfer(body: Body, request: Request) {
+  const to = address(body, "to"), lamports = BigInt(text(body, "lamports", DIGITS));
   let token;
   if (body.token !== undefined) {
-    const { mint, decimals, rent } = body.token ?? {};
+    if (!isBody(body.token)) throw new Refused("Bad token.");
+    const { mint, decimals, rent } = body.token;
     if (typeof mint !== "string" || !isAddress(mint)) throw new Refused("Bad token.");
-    if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) throw new Refused("Bad token.");
-    if (!/^\d{1,12}$/.test(rent)) throw new Refused("Bad token.");
+    if (typeof decimals !== "number" || !Number.isInteger(decimals) || decimals < 0 || decimals > 255) throw new Refused("Bad token.");
+    if (typeof rent !== "string" || !/^\d{1,12}$/.test(rent)) throw new Refused("Bad token.");
     token = { mint, decimals, rent: BigInt(rent) };
   }
   const publicKey = fromBase64(body.publicKey, 897);
@@ -296,8 +312,8 @@ async function transfer(body: any, request: Request) {
   const prepared = prepareTransfer({
     publicKey,
     nonce: fromBase64(body.nonce, 32),
-    to: body.to,
-    lamports: BigInt(body.lamports),
+    to,
+    lamports,
     validUntil,
     feePayer: key.publicKey.toBase58(),
     token,
@@ -305,7 +321,7 @@ async function transfer(body: any, request: Request) {
   const signature = verified(body.falconSignature, prepared.messages[0], publicKey);
   if (body.preview === true) {
     limit(request, "preview", 120);
-    const you = falconAccount(publicKey).address, them = new PublicKey(body.to), mint = token && new PublicKey(token.mint);
+    const you = falconAccount(publicKey).address, them = new PublicKey(to), mint = token && new PublicKey(token.mint);
     return {
       changes: await simulate(key, prepared.finish([signature]), [
         { who: "you", wallet: you, token: mint && tokenAccount(you, mint) },
@@ -342,20 +358,21 @@ export const POST = (request: Request) =>
     // Other websites can't make their visitors spend this relayer.
     if (!request.headers.get("content-type")?.startsWith("application/json")) throw new Refused("Send JSON.", 415);
     limit(request, "any", 300);
-    const text = await request.text();
-    if (text.length > 12_000) throw new Refused("Too large.", 413);
-    let body: any;
+    const raw = await request.text();
+    if (raw.length > 12_000) throw new Refused("Too large.", 413);
+    let body: unknown;
     try {
-      body = JSON.parse(text);
+      body = JSON.parse(raw);
     } catch {
       throw new Refused("Not JSON.");
     }
+    if (!isBody(body)) throw new Refused("Bad request.");
     try {
-      if (body?.action === "activate") return await activate(body, request);
-      if (body?.action === "send") return await transfer(body, request);
-      if (body?.action === "vault") return await vaultOp(body, request);
-      if (body?.action === "app") return await appTx(body, request);
-      if (body?.action === "vault-execute") return await vaultExecute(body, request);
+      if (body.action === "activate") return await activate(body, request);
+      if (body.action === "send") return await transfer(body, request);
+      if (body.action === "vault") return await vaultOp(body, request);
+      if (body.action === "app") return await appTx(body, request);
+      if (body.action === "vault-execute") return await vaultExecute(body, request);
     } catch (error) {
       if (/^Bad (encoding|length|operation)$|Not a Falcon-512/.test((error as Error).message)) throw new Refused("Bad request.");
       throw error;

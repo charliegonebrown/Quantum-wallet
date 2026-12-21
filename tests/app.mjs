@@ -506,8 +506,11 @@ try {
   await popup.getByText("−0.001005 SOL").waitFor();
   check(Number(await connection.getBalance(friend)) === friendBefore, "Solana shows what the site's transaction does, and nothing moves yet");
   await shot("24-app-check", popup);
+  const relayerBeforeApp = Number(await connection.getBalance(relayer));
   await popup.getByRole("button", { name: "Approve" }).click();
   await site.locator("#sig", { hasText: "signature 64" }).waitFor({ timeout: 120_000 });
+  for (let i = 0; i < 10 && Number(await connection.getBalance(relayer)) !== relayerBeforeApp; i++) await sleep(1500);
+  check(Number(await connection.getBalance(relayer)) === relayerBeforeApp, "a site's transaction repays its fee too: the relayer ends where it began");
   for (let i = 0; i < 20 && Number(await connection.getBalance(friend)) === friendBefore; i++) await sleep(2000);
   check(Number(await connection.getBalance(friend)) === friendBefore + 1_000_000, "the site's payment arrives, signed with Falcon");
 
@@ -603,8 +606,11 @@ try {
   check(true, "a deposit arrives in the vault");
   const had = Number(await connection.getBalance(friend));
   const out = async (amount, button) => { await page.getByRole("button", { name: "Send out" }).click(); await page.getByLabel("Amount in SOL").fill(amount); if (amount === "0.01") await shot("14a-vault-send"); await page.getByRole("button", { name: "Ada" }).click(); await sign(button); };
+  const relayerBeforeVault = Number(await connection.getBalance(relayer));
   await out("0.003", "Send now");
   await paid(had + 3_000_000, "spending within the limit goes out at once");
+  for (let i = 0; i < 10 && Number(await connection.getBalance(relayer)) !== relayerBeforeVault; i++) await sleep(1500);
+  check(Number(await connection.getBalance(relayer)) === relayerBeforeVault, "a vault spend repays its fee too: the relayer ends where it began");
   await page.getByText("0.002 of 0.005 SOL").waitFor({ timeout: 90_000 });
   await out("0.01", "Ask to send");
   await page.getByText("Waiting", { exact: true }).waitFor({ timeout: 120_000 });

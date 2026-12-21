@@ -63,7 +63,19 @@ fn load(program: &Address, vault: &AccountView) -> Result<Vault, ProgramError> {
     // SAFETY: the only borrow of any account's data, and it ends here.
     Ok(Vault::read(unsafe { vault.borrow_unchecked() })?)
 }
+/// The system program's address: all zeros.
+const SYSTEM: [u8; 32] = [0; 32];
+
+/// Checked here, not left to the runtime, so a wrong account fails with a plain reason.
+fn writable(account: &AccountView) -> ProgramResult {
+    if !account.is_writable() {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    Ok(())
+}
+
 fn store(vault: &mut AccountView, state: &Vault) -> ProgramResult {
+    writable(vault)?;
     // SAFETY: the only borrow of any account's data, and it ends here.
     Ok(state.write(unsafe { vault.borrow_unchecked_mut() })?)
 }
@@ -74,6 +86,7 @@ fn free(vault: &AccountView) -> Result<u64, ProgramError> {
     Ok(vault.lamports().saturating_sub(rent))
 }
 fn pay(vault: &mut AccountView, to: &mut AccountView, lamports: u64) -> ProgramResult {
+    writable(to)?;
     let left = vault
         .lamports()
         .checked_sub(lamports)
@@ -99,10 +112,16 @@ pub fn process_instruction(
     match tag {
         // Create: recovery, limit, delay. [payer (signer), owner (signer), vault, system program]
         0 => {
-            let [payer, owner, vault, _system] = accounts else {
+            let [payer, owner, vault, system] = accounts else {
                 return Err(ProgramError::NotEnoughAccountKeys);
             };
             exactly(data, 48)?;
+            if system.address().as_array() != &SYSTEM {
+                return Err(ProgramError::IncorrectProgramId);
+            }
+            signer(payer)?;
+            writable(payer)?;
+            writable(vault)?;
             let owner = signer(owner)?;
             let limit = u64::from_le_bytes(number(data, 32)?);
             let delay = i64::from_le_bytes(number(data, 40)?);

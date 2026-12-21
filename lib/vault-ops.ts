@@ -4,11 +4,11 @@
  * instructions that someone else wrote.
  */
 import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
-import { falconAccount, isAddress, repay } from "./account";
+import { falconAccount, isAddress, prepareSigned } from "./account";
 import { GUARD, guard } from "./guard";
 import { createWithSeed, deactivate, delegate, initialize, stakeAddress, withdrawStake } from "./stake";
 import { closeTokenAccount } from "./token";
-import { createWithdrawInstruction, prepare } from "./vector/index";
+import { createWithdrawInstruction } from "./vector/index";
 
 export const program = guard(GUARD);
 
@@ -30,7 +30,9 @@ export type VaultOp =
   | { type: "recover"; vault: string };
 
 /** `value` as an operation, with nothing else in it. Throws if it isn't one. */
-export function readOp(value: any): VaultOp {
+export function readOp(raw: unknown): VaultOp {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("Bad operation");
+  const value = raw as Record<string, unknown>;
   const address = (v: unknown) => { if (typeof v !== "string" || !isAddress(v)) throw new Error("Bad operation"); return v; };
   const amount = (v: unknown) => { if (typeof v !== "string" || !/^\d{1,19}$/.test(v)) throw new Error("Bad operation"); return v; };
   const seconds = (v: unknown) => { if (!Number.isSafeInteger(v) || (v as number) < 0) throw new Error("Bad operation"); return v as number; };
@@ -112,11 +114,12 @@ function instructionsOf(op: VaultOp, accounts: ReturnType<typeof falconAccount>[
 export function prepareVault(op: VaultOp, signers: Signer[], validUntil: bigint, feePayer: string) {
   if (signers.length !== (op.type === "recover" ? 2 : 1)) throw new Error("Bad operation");
   const accounts = signers.map(({ publicKey }) => falconAccount(publicKey));
-  return prepare({
-    signers: accounts.map((account, i) => account.at(signers[i].nonce)),
-    feePayer: new PublicKey(feePayer),
-    // The owner repays the network fee. Emergency steps taken with the recovery key are free.
-    instructions: [...(SPONSORED.includes(op.type) ? [] : [repay(accounts[0], feePayer)]), ...instructionsOf(op, accounts)],
+  return prepareSigned({
+    signers: accounts.map((account, i) => ({ account, nonce: signers[i].nonce })),
+    feePayer,
     validUntil,
+    instructions: instructionsOf(op, accounts),
+    // The owner repays the network fee. Emergency steps taken with the recovery key are free.
+    repaidBy: SPONSORED.includes(op.type) ? "free" : accounts[0],
   });
 }
