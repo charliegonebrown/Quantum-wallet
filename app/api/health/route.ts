@@ -20,13 +20,18 @@ const PROVIDERS = ["https://api.devnet.solana.com", ...(process.env.CHECK_RPC_UR
 const STOPPED_AFTER = 150;
 
 async function rpc<T>(url: string, method: string, params: unknown[]): Promise<T> {
-  const response = await fetch(url, {
-    method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(6000),
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-  });
-  const { result, error } = await response.json().catch(() => ({ result: undefined, error: { message: `HTTP ${response.status}` } }));
-  if (!response.ok || error) throw new Error(`${method}: ${error?.message ?? `HTTP ${response.status}`}`);
-  return result;
+  // Public providers turn busy callers away for a moment: try again, a little later each time.
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(url, {
+      method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(6000),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+    const { result, error } = await response.json().catch(() => ({ result: undefined, error: { message: `HTTP ${response.status}` } }));
+    const busy = response.status === 429 || /rate limit/i.test(error?.message ?? "");
+    if (busy && attempt < 3) { await new Promise((r) => setTimeout(r, 600 * (attempt + 1))); continue; }
+    if (!response.ok || error) throw new Error(`${method}: ${error?.message ?? `HTTP ${response.status}`}`);
+    return result;
+  }
 }
 
 /** What a provider says about the wallet: its state, the block it read it at, and its last change. */
