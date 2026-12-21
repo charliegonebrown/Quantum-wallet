@@ -7,6 +7,7 @@ import { Fingerprint, Header, Icon } from "@/components/ui";
 import { readSites } from "@/lib/app-client";
 import { hasPasskey } from "@/lib/passkey";
 import { lockAfter, type Stored } from "@/lib/vault";
+import { SUPPORT, supportLink } from "@/lib/support";
 import { short, useWallets } from "@/lib/wallet";
 
 export default function Page() { return <Gate>{(wallet) => <Settings wallet={wallet} />}</Gate>; }
@@ -38,6 +39,9 @@ function Settings({ wallet }: { wallet: Stored }) {
         </Section>
         <Section title="Network">
           <Row icon="globe" label="Network" value="Solana Devnet" href="/settings/network" />
+        </Section>
+        <Section title="Help">
+          <Row icon="mail" label="Contact support" note={SUPPORT} href={supportLink()} />
         </Section>
         <Section title="This device">
           <Row icon="phone" label="Install Talon" value={local?.installed ? "Installed" : "Recommended"} warn={local ? !local.installed : false} href="/settings/install" />

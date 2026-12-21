@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { DotFalcon } from "@/components/dot-falcon";
+import { supportLink } from "@/lib/support";
 
 const steps = [
   ["Your key is made on your phone", "A Falcon-512 key, locked with your password. It is never sent anywhere, and your backup file is the only other copy."],
@@ -78,7 +79,7 @@ export default function About() {
 
         <footer className="flex flex-col gap-4 border-t border-panel py-10 text-sm text-mute sm:flex-row sm:items-center sm:justify-between">
           <span>Talon, built by Charliebrown</span>
-          <span className="flex gap-6"><a href="https://github.com/charliegonebrown/Quantum-wallet" className="hover:text-bone">Source on GitHub</a><Link href="/" className="hover:text-bone">Open Talon</Link></span>
+          <span className="flex gap-6"><a href="https://github.com/charliegonebrown/Quantum-wallet" className="hover:text-bone">Source on GitHub</a><a href={supportLink("About Talon")} className="hover:text-bone">Contact</a><Link href="/" className="hover:text-bone">Open Talon</Link></span>
         </footer>
       </div>
     </div>

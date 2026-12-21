@@ -10,6 +10,8 @@ import { useEffect, useState } from "react";
 import { formatUnits } from "@/lib/units";
 import type { Stored } from "@/lib/vault";
 import { useHidden } from "@/lib/hidden";
+import { useWatched } from "@/lib/watched";
+import { readMint } from "@/lib/chain";
 import { useVaults } from "@/lib/vault-client";
 import { sol, useHistory, useTokens, useWalletState } from "@/lib/wallet";
 export default function Page() { return <Gate>{(wallet) => <Home wallet={wallet} />}</Gate>; }
@@ -26,11 +28,13 @@ function Asset({ href, badge, name, note, amount, symbol }: { href: string; badg
 function Home({ wallet }: { wallet: Stored }) {
   const [installNeeded, setInstallNeeded] = useState(false);
   useEffect(() => setInstallNeeded(isPhone() && !isInstalled()), []);
-  const state = useWalletState(wallet.address); const held = useTokens(wallet.address); const txs = useHistory(wallet.address, 12); const vaults = useVaults(wallet.address); const hidden = useHidden();
+  const state = useWalletState(wallet.address); const held = useTokens(wallet.address); const txs = useHistory(wallet.address, 12); const vaults = useVaults(wallet.address); const hidden = useHidden(); const watched = useWatched(); const [extra, setExtra] = useState<{ mint: string; symbol: string; name: string; known: boolean }[]>([]);
+  useEffect(() => { if (!held.value) return; const mine = new Set(held.value.map((t) => t.mint)); Promise.all(watched.filter((m) => !mine.has(m) && !hidden.includes(m)).map((m) => readMint(m).catch(() => null))).then((list) => setExtra(list.filter((x): x is NonNullable<typeof x> => !!x))); }, [held.value, watched, hidden]);
   return (
     <main className="px-5 pt-5">
       <div className="flex items-center gap-3">
         <Link href="/wallets" aria-label="Switch wallet" className="flex min-w-0 flex-1 items-center gap-2.5"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-panel"><Fingerprint address={wallet.address} size={26} /></span><span className="truncate font-display text-lg font-semibold">{wallet.name ?? "Talon"}</span><span className="rotate-[-90deg] text-mute"><Icon n="back" s={14} /></span></Link>
+        <Link href="/search" aria-label="Search" className="grid h-10 w-10 place-items-center rounded-full bg-panel"><Icon n="search" s={18} /></Link>
         <Link href="/send?scan" aria-label="Scan a QR code" className="grid h-10 w-10 place-items-center rounded-full bg-panel"><Icon n="scan" s={18} /></Link>
       </div>
       <HealthNotice address={wallet.address} />
@@ -51,7 +55,9 @@ function Home({ wallet }: { wallet: Stored }) {
       <section aria-label="Assets" className="divide-y divide-line rounded-[32px] bg-panel px-5 py-2">
         <Asset href="/send" badge="SOL" name="Solana" note="Test SOL, no real value" amount={state.value ? sol(state.value.spendable) : "–"} symbol="SOL" />
         {held.value?.filter((t) => !hidden.includes(t.mint) && !(t.decimals === 0 && t.amount === 1n)).map((t) => <Asset key={t.mint} href={`/send?asset=${t.mint}`} badge={t.known ? t.symbol : "?"} name={t.known ? t.name : t.symbol} note={t.known ? "Test token, no real value" : "Unverified token. Could be a scam."} amount={formatUnits(t.amount, t.decimals)} symbol={t.known ? t.symbol : ""} />)}
+        {extra.map((t) => <Asset key={t.mint} href="/receive" badge={t.known ? t.symbol : "?"} name={t.known ? t.name : t.symbol} note="Watching. You hold none yet." amount="0" symbol={t.known ? t.symbol : ""} />)}
       </section>
+      <Link href="/nfts" className="mt-3 flex items-center gap-3 rounded-[24px] bg-panel px-4 py-3.5"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-raised"><Icon n="image" s={18} /></span><span className="flex-1 text-[15px] font-medium">Collectibles</span><span className="text-mute"><Icon n="chevron" s={16} /></span></Link>
       <div className="mt-6"><ActivityList txs={txs.value} error={txs.error} most={3}>
         <div className="mb-4 flex items-baseline justify-between"><h2 className="font-display text-lg font-semibold">Activity</h2><Link href="/activity" className="text-sm text-silver">See all</Link></div>
       </ActivityList></div>

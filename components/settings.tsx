@@ -12,15 +12,13 @@ export function Section({ title, children }: { title?: string; children: React.R
   );
 }
 /** One setting: where it goes, and its current value. */
-export function Row({ icon, label, value, href, warn }: { icon: string; label: string; value?: React.ReactNode; href: string; warn?: boolean }) {
-  return (
-    <li>
-      <Link href={href} className="flex items-center gap-3 px-4 py-3.5 active:bg-raised">
+export function Row({ icon, label, value, href, warn, note }: { icon: string; label: string; value?: React.ReactNode; href: string; warn?: boolean; note?: string }) {
+  const away = /^(https?:|mailto:)/.test(href), c = "flex items-center gap-3 px-4 py-3.5 active:bg-raised";
+  const body = (<>
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-raised text-bone"><Icon n={icon} s={18} /></span>
-        <span className="min-w-0 flex-1 text-[15px]">{label}</span>
+        <span className="min-w-0 flex-1"><span className="block text-[15px]">{label}</span>{note && <span className="block text-xs text-mute">{note}</span>}</span>
         {value !== undefined && <span className={`truncate text-sm ${warn ? "text-warn" : "text-mute"}`}>{value}</span>}
         <span className="text-mute"><Icon n="chevron" s={16} /></span>
-      </Link>
-    </li>
-  );
+  </>);
+  return <li>{away ? <a href={href} target={href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" className={c}>{body}</a> : <Link href={href} className={c}>{body}</Link>}</li>;
 }

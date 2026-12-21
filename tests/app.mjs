@@ -400,6 +400,26 @@ try {
   await page.getByText("This signature is not valid").waitFor();
   check(true, "a message can't be made to look like someone else's");
 
+  // Search, importing a token, Explore and support.
+  await page.goto(`${APP}/search`);
+  await page.getByLabel("Search").fill("ada");
+  await page.getByRole("link", { name: /Ada/ }).first().waitFor({ timeout: 30_000 });
+  await page.getByLabel("Search").fill("backup");
+  await page.getByRole("link", { name: "Back up your wallet" }).waitFor();
+  check(true, "search finds contacts and settings");
+  await page.getByLabel("Search").fill("4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
+  await page.getByRole("button", { name: /Import USDC as a token/ }).click({ timeout: 60_000 });
+  await shot("26-search");
+  await page.goto(APP);
+  await page.getByText("Watching. You hold none yet.").waitFor({ timeout: 90_000 });
+  check(true, "an imported token shows on the home screen before any is held");
+  await shot("27-home-watched");
+  await page.goto(`${APP}/explore`);
+  await page.getByRole("heading", { name: "Get test SOL" }).waitFor();
+  await shot("28-explore");
+  await page.goto(`${APP}/settings`);
+  check((await page.getByRole("link", { name: /Contact support/ }).getAttribute("href")).startsWith("mailto:charlieisnhk@gmail.com"), "Settings has a way to contact support");
+
   // Another site, on another origin, finds Talon, connects, and asks for a payment.
   const { createServer } = await import("node:http");
   const SITE = "http://127.0.0.1:4555";

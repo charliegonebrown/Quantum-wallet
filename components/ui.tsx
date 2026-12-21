@@ -5,7 +5,7 @@ import { explorer, short, type Tx } from "@/lib/wallet";
 
 const P: Record<string, string> = {
   gear: "M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z",
-  chevron: "M9 5l7 7-7 7", globe: "M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z",
+  chevron: "M9 5l7 7-7 7", compass: "M12 3a9 9 0 100 18 9 9 0 000-18zM15.5 8.5l-2 5-5 2 2-5z", search: "M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4", mail: "M4 6h16v12H4zM4 7l8 6 8-6", drop: "M12 3c3 4 6 7.5 6 11a6 6 0 01-12 0c0-3.5 3-7 6-11z", globe: "M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z",
   download: "M12 4v11M7 10l5 5 5-5M5 20h14", info: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v6M12 7.5v.5", link: "M10 14a4 4 0 005.66 0l3-3a4 4 0 00-5.66-5.66l-1 1M14 10a4 4 0 00-5.66 0l-3 3a4 4 0 005.66 5.66l1-1",
   pen: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4", coins: "M12 4a8 8 0 100 16 8 8 0 000-16zM14.5 9.5h-3.5a1.5 1.5 0 000 3h2a1.5 1.5 0 010 3H9.5M12 8v1.5M12 15.5V17", phone: "M8 3h8v18H8zM11 18h2", shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", wallets: "M4 7h16v12H4zM4 7l2-3h12l2 3M16 13h2",
   send: "M7 17L17 7M9 7h8v8", receive: "M17 7L7 17M15 17H7V9", back: "M15 5l-7 7 7 7", check: "M5 12.5l4.5 4.5L19 7",
@@ -75,7 +75,7 @@ export function TxRow({ t }: { t: Tx }) {
     </a>
   );
 }
-const items = [{ href: "/", label: "Wallet", icon: "home" }, { href: "/nfts", label: "Collectibles", icon: "image" }, { href: "/activity", label: "Activity", icon: "activity" }, { href: "/settings", label: "Settings", icon: "gear" }];
+const items = [{ href: "/", label: "Wallet", icon: "home" }, { href: "/explore", label: "Explore", icon: "compass" }, { href: "/activity", label: "Activity", icon: "activity" }, { href: "/settings", label: "Settings", icon: "gear" }];
 export function Nav() {
   const p = usePathname();
   if (p === "/connect" || p === "/create" || p === "/about") return null; // A window for one question from another site; and setting up.

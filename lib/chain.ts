@@ -73,6 +73,13 @@ export type Token = { mint: string; account: string; amount: bigint; decimals: n
 const label = (mint: string) =>
   KNOWN[mint] ?? { symbol: `${mint.slice(0, 4)}…${mint.slice(-4)}`, name: "Unverified token" };
 
+/** A token's name and decimals, if the address is a token's mint on devnet. Null if it isn't one. */
+export async function readMint(mint: string): Promise<{ mint: string; decimals: number; symbol: string; name: string; known: boolean } | null> {
+  const { value } = await rpc<{ value: any }>("getAccountInfo", [mint, { ...confirmed, encoding: "jsonParsed" }]);
+  if (!value || value.data?.parsed?.type !== "mint" || ![TOKEN_PROGRAM.toBase58(), "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"].includes(value.owner)) return null;
+  return { mint, decimals: value.data.parsed.info.decimals, ...label(mint), known: mint in KNOWN };
+}
+
 /** The tokens in the wallet's usual token accounts, the ones we name first. */
 export async function tokens(address: string): Promise<Token[]> {
   const { value } = await rpc<{ value: any[] }>("getTokenAccountsByOwner", [
