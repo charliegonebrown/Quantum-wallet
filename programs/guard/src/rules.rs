@@ -586,6 +586,31 @@ mod fuzz {
     }
 
     #[test]
+    fn the_day_ends_to_the_second() {
+        let mut v = Vault::create(1, OWNER, SAFE, 100, DAY, 1_000).unwrap();
+        v.spend(&OWNER, 100, u64::MAX, 2_000).unwrap();
+        let start = v.window;
+        assert_eq!(v.spend(&OWNER, 1, u64::MAX, start + DAY - 1), Err(Error::OverLimit));
+        assert_eq!(v.spend(&OWNER, 101, u64::MAX, start + DAY), Err(Error::OverLimit));
+        v.spend(&OWNER, 100, u64::MAX, start + DAY).unwrap();
+        assert_eq!((v.window, v.spent), (start + DAY, 100));
+        assert_eq!(v.spend(&OWNER, 1, u64::MAX, start + 2 * DAY - 1), Err(Error::OverLimit));
+        v.spend(&OWNER, 1, u64::MAX, start + 2 * DAY + 1).unwrap();
+        // A clock that runs backwards opens no new window.
+        assert_eq!(v.spend(&OWNER, 100, u64::MAX, i64::MIN), Err(Error::OverLimit));
+    }
+
+    #[test]
+    fn a_wait_ends_to_the_second() {
+        let mut v = Vault::create(1, OWNER, SAFE, 100, 3_600, 0).unwrap();
+        v.request_transfer(&OWNER, 500, [9; 32], 10_000).unwrap();
+        let id = v.id;
+        assert_eq!(v.execute(id, &[9; 32], u64::MAX, 10_000 + 3_599), Err(Error::TooEarly));
+        assert_eq!(v.execute(id, &[9; 32], u64::MAX, 10_000 + 3_600), Ok(500));
+        assert_eq!(v.execute(id, &[9; 32], u64::MAX, 10_000 + 3_601), Err(Error::NotWaiting));
+    }
+
+    #[test]
     fn reading_any_bytes_is_safe() {
         let mut r = Random(0x9E37_79B9_7F4A_7C15);
         let mut data = [0u8; LEN];

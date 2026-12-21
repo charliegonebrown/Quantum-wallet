@@ -88,7 +88,13 @@ export async function addPasskey(wallet: Stored, secretKey: Uint8Array) {
   // Some phones give the secret when the passkey is made, others only when it is used.
   const key = await aesKey(prfOf(created)?.results?.first ?? (await ask(id, salt)));
   const iv = random(12);
-  const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: bound(wallet.address) }, key, Uint8Array.from(secretKey));
+  const plain = Uint8Array.from(secretKey);
+  let data: ArrayBuffer;
+  try {
+    data = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: bound(wallet.address) }, key, plain);
+  } finally {
+    plain.fill(0);
+  }
   const saved: Saved = {
     address: wallet.address,
     id: toBase64(id),

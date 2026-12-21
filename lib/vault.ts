@@ -6,7 +6,7 @@
  * encryption is not the weak part. A guessable password is.
  */
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
-import { falconAccount } from "./account";
+import { falconAccount, isAddress } from "./account";
 import { fromBase64, toBase64 } from "./encoding";
 
 export const MIN_PASSWORD = 12;
@@ -60,11 +60,14 @@ export async function createVault(password: string): Promise<Vault> {
     const publicKey = toBase64(keys.publicKey);
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const data = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv, additionalData: bound(address, publicKey) },
-      await passwordKey(password, salt),
-      Uint8Array.from(keys.secretKey)
-    );
+    // A copy WebCrypto can take, cleared as soon as it has.
+    const plain = Uint8Array.from(keys.secretKey);
+    let data: ArrayBuffer;
+    try {
+      data = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: bound(address, publicKey) }, await passwordKey(password, salt), plain);
+    } finally {
+      plain.fill(0);
+    }
     const vault: Vault = {
       app: "quantum-wallet",
       version: 1,
@@ -102,8 +105,13 @@ export async function unlock(vault: Vault, password: string): Promise<Uint8Array
   } catch {
     throw new Error("Wrong password, or the file is damaged.");
   }
+  // Proof that the key signs for this address, before anyone relies on it.
   const probe = crypto.getRandomValues(new Uint8Array(32));
-  if (!falcon.verify(falcon.sign(probe, secret), probe, publicKey)) {
+  let matches = false;
+  try {
+    matches = falcon.verify(falcon.sign(probe, secret), probe, publicKey);
+  } catch {}
+  if (!matches) {
     secret.fill(0);
     throw new Error("This key doesn't match its address.");
   }
@@ -124,6 +132,13 @@ export function parseBackup(text: string): Vault {
   const { address, publicKey, salt, iv, data } = value;
   if ([address, publicKey, salt, iv, data].some((field) => typeof field !== "string")) {
     throw new Error("This backup file is incomplete.");
+  }
+  // Every field the right size before any password work: a damaged file says so at once.
+  try {
+    if (!isAddress(address)) throw new Error();
+    fromBase64(publicKey, PUBLIC_LEN), fromBase64(salt, 16), fromBase64(iv, 12), fromBase64(data, SECRET_LEN + 16);
+  } catch {
+    throw new Error("This backup file is damaged.");
   }
   return { app: "quantum-wallet", version: 1, network: "devnet", address, publicKey, salt, iv, data };
 }

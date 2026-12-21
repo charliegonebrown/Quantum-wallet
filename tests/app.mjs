@@ -85,6 +85,24 @@ try {
   await page.getByRole("button", { name: "Test my backup" }).click();
   await page.getByText("Wrong password").waitFor({ timeout: 60_000 });
   check(true, "a wrong password doesn't open the backup");
+  // Changed files are caught: a swapped address, one flipped byte of the key, a cut-off field.
+  const real = JSON.parse(readFileSync(backup, "utf8"));
+  const flip = (text) => { const b = Buffer.from(text, "base64"); b[40] ^= 1; return b.toString("base64"); };
+  for (const [what, change, says] of [
+    ["another wallet's address", { address: "7YK6p2FDr4TBueKxxa6HaknNv9FH8GGkzasJtYXaHZ7i" }, "its address doesn't match its key"],
+    ["one flipped byte in the encrypted key", { data: flip(real.data) }, "damaged"],
+    ["a cut-off field", { salt: real.salt.slice(0, 10) }, "This backup file is damaged"],
+  ]) {
+    writeFileSync("shots/tampered.json", JSON.stringify({ ...real, ...change }));
+    await page.reload(); // so the only message on the page is this attempt's
+    await page.getByText("Save your backup file").waitFor({ timeout: 60_000 });
+    await page.locator('input[type="file"]').setInputFiles("shots/tampered.json");
+    await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+    await page.getByRole("button", { name: "Test my backup" }).click();
+    await page.getByText(says).waitFor({ timeout: 60_000 });
+    check(true, `a backup file with ${what} is refused, even with the right password`);
+  }
+  await page.locator('input[type="file"]').setInputFiles(backup);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Test my backup" }).click();
   await page.getByRole("heading", { name: "Install Talon" }).waitFor({ timeout: 60_000 });

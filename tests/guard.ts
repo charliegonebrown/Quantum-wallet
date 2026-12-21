@@ -117,6 +117,43 @@ check(made.owner === me.toBase58() && made.recovery === safe.toBase58() && made.
 await send([SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: vault, lamports: 20_000_000 })]);
 await refused("creating it again to reset its rules", () => act([owner], create(bad)));
 
+// Accounts that are not what they claim to be.
+const sendWith = async (instructions: TransactionInstruction[], extra: Keypair[]) => {
+  const { blockhash } = await retry(() => connection.getLatestBlockhash());
+  const tx = createV1Transaction({ feePayer: payer.publicKey, instructions, recentBlockhash: blockhash });
+  await tx.sign([payer, ...extra]);
+  const signature = await connection.sendTransaction(tx);
+  for (let attempt = 0; attempt < 45; attempt++) {
+    const status = (await connection.getSignatureStatuses([signature])).value[0];
+    if (status?.err) throw new Error(`InstructionError ${JSON.stringify(status.err)}`);
+    if (status && status.confirmationStatus !== "processed") return;
+    await sleep(local ? 400 : 2000);
+  }
+  throw new Error("Not confirmed in time");
+};
+const blank = await Keypair.generate();
+await sendWith([SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: blank.publicKey, lamports: rent + 5_000_000, space: VAULT_SIZE, programId: program })], [blank]);
+const posing = talon.spend(me, vault, shop, 1n);
+posing.keys[1].pubkey = blank.publicKey;
+await refused("a blank account the program owns, posing as a vault", () => act([owner], [posing]), 0);
+const foreign = talon.spend(me, vault, shop, 1n);
+foreign.keys[1].pubkey = me;
+await refused("another program's account posing as the vault", () => act([owner], [foreign]));
+const readOnly = talon.spend(me, vault, shop, 1n);
+readOnly.keys[1].isWritable = false;
+await refused("the vault passed as read-only", () => act([owner], [readOnly]));
+await send([SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: bad, lamports: 10_000_000 })]);
+const theirs = () => [createWithdrawInstruction(bad, thief.account.systemAddress, BigInt(rent)), talon.create(thief.account.systemAddress, bad, safe, LIMIT, DELAY)];
+const fakeSystem = theirs();
+fakeSystem[1].keys[3].pubkey = shop;
+await refused("creating a vault with a fake system program", () => act([thief], fakeSystem));
+const elsewhere = theirs();
+elsewhere[1].keys[2].pubkey = (await Keypair.generate()).publicKey;
+await refused("creating a vault at an address not derived from its owner", () => act([thief], elsewhere));
+const forOther = theirs();
+forOther[1].keys[2].pubkey = vault;
+await refused("creating a vault at another owner's vault address", () => act([thief], forOther));
+
 // Spending
 await act([owner], [talon.spend(me, vault, shop, 1_500_000n)]);
 check((await balance(shop)) === 1_500_000, "the owner spends within the limit at once");
