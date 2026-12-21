@@ -27,7 +27,7 @@ Monday; its summary shows each program's hash and whether it matches.
 2. Change the receiver, amount or expiry of a signed transfer, or land it twice.
 3. Get the key from the encrypted backup without the password.
 4. Replace the on-chain programs without a Falcon-512 signature.
-5. Take more from the relayer than network fees.
+5. Take more from the relayer than network fees. Every transaction a wallet signs repays its own fee to the relayer, inside the same signed transaction; only activating a wallet, finishing a vault's waiting transfer and the recovery key's emergency steps are free, within a budget per hour.
 6. With a wallet's key alone, take more from its vault than the daily limit, or loosen
    the vault's rules without the waiting period. Two windows can meet, so up to two
    limits can go within 24 hours.
@@ -94,6 +94,7 @@ About 3,000 lines besides `lib/vector`. Tests: `tests/falcon-vault.ts`, `tests/a
 - Tests ran third-party code where the upgrade key could be read. They have their own key now.
 - A lost connection after signing looked like a failure, inviting a second payment.
 - Opening and closing wallets could farm their deposits from the relayer. Owners' SOL pays them now.
+- Spam could spend the relayer's SOL on fees. Each signed transaction now repays its fee, and the free ones share an hourly budget.
 - An ordinary key could replace the programs. Only the Falcon guardian can now.
 - The lock workflow didn't compare the live programs with their source.
 - Smaller: weak passwords, ambiguous amounts, sends to non-wallet accounts, two tabs

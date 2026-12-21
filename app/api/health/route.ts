@@ -44,7 +44,7 @@ async function read(url: string, address?: string) {
   return { url, slot, state: `${account.value?.lamports ?? 0}/${account.value?.data[0] ?? ""}`, at: account.context.slot, changed: last[0]?.slot ?? 0 };
 }
 
-const cache = new Map<string, { at: number; body: object }>(), calls = new Map<string, number[]>();
+const cache = new Map<string, { at: number; body: object }>(), calls = new Map<string, number[]>(), looking = new Map<string, Promise<object>>();
 export async function GET(request: Request) {
   const address = new URL(request.url).searchParams.get("address") ?? undefined;
   if (address && !isAddress(address)) return Response.json({ error: "Bad address." }, { status: 400 });
@@ -56,6 +56,18 @@ export async function GET(request: Request) {
   if (calls.size > 5000) calls.clear();
   calls.set(ip, [...recent, now]);
 
+  // Many asking at once about one wallet share one look, instead of each asking every provider.
+  const key = address ?? "";
+  let pending = looking.get(key);
+  if (!pending) {
+    pending = look(address).finally(() => looking.delete(key));
+    looking.set(key, pending);
+  }
+  const body = await pending;
+  return Response.json(body, { headers: { "cache-control": "no-store" } });
+}
+
+async function look(address?: string) {
   const settled = await Promise.allSettled(PROVIDERS.map((url) => read(url, address)));
   const answers = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
   let stopped = false, disagree = false;
@@ -72,5 +84,5 @@ export async function GET(request: Request) {
   }
   const body = { stopped, disagree, providers: answers.length, silent: settled.flatMap((r, i) => (r.status === "rejected" ? [`${new URL(PROVIDERS[i]).host}: ${String(r.reason?.message ?? r.reason).slice(0, 80)}`] : [])) };
   cache.set(address ?? "", { at: Date.now(), body });
-  return Response.json(body, { headers: { "cache-control": "no-store" } });
+  return body;
 }
