@@ -83,7 +83,7 @@ jobs:
           fi
           node tests/app.mjs
           # Only at a copy on this machine: never a burst at the live site.
-          if [ -z "$APP_URL" ]; then APP=http://localhost:3000 node tests/load.mjs; fi
+          if [ -n "${BACKUP_URL:-}" ]; then APP=http://localhost:3000 node tests/load.mjs; fi
         env:
           APP_URL: ${{ inputs.app_url }}
       - if: always()
