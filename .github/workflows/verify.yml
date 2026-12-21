@@ -2,9 +2,12 @@ name: Verify programs
 
 # Anyone can check that the programs on devnet are exactly this code: this
 # builds them from source, with no secrets, then compares the bytes with what
-# devnet holds at Talon's addresses. Runs every Monday, and by hand.
+# devnet holds at Talon's addresses. Runs every Monday, when program code
+# changes, and by hand.
 on:
   workflow_dispatch:
+  push:
+    paths: [".github/workflows/verify.yml", "programs/**", "scripts/build-programs.sh"]
   schedule:
     - cron: "17 6 * * 1"
 

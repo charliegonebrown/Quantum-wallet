@@ -82,6 +82,8 @@ jobs:
             export BACKUP_URL=http://localhost:3001
           fi
           node tests/app.mjs
+          # Only at a copy on this machine: never a burst at the live site.
+          if [ -z "$APP_URL" ]; then APP=http://localhost:3000 node tests/load.mjs; fi
         env:
           APP_URL: ${{ inputs.app_url }}
       - if: always()
