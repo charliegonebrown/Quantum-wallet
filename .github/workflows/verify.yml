@@ -67,7 +67,9 @@ jobs:
             echo "$name $id: $same (built ${here:0:16}…, devnet ${there:0:16}…)"
             echo "| $name \`$id\` | \`${here:0:16}\` | \`${there:0:16}\` | $same |" >> "$GITHUB_STEP_SUMMARY"
           done
-          # Only Talon's Falcon guardian may change them.
+          # Only Talon's Falcon guardian may change them. Reading needs a key on hand; any will do.
+          solana-keygen new --no-bip39-passphrase --silent --force -o "$RUNNER_TEMP/reader.json" > /dev/null
+          solana config set --keypair "$RUNNER_TEMP/reader.json" > /dev/null
           for id in "$VECTOR_ID" "$FALCON_ID" "$GUARD_ID"; do
             authority=$(solana program show -u devnet "$id" | awk '/^Authority:/ {print $2}')
             echo "$id upgrade authority: $authority"
