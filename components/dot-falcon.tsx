@@ -12,7 +12,7 @@ const MARK = [
 ];
 
 /** The points: x, y, z in the mark's 64-unit space, centred. */
-function cloud(step = 0.72) {
+function cloud(step = 0.82) {
   const ctx = document.createElement("canvas").getContext("2d")!;
   const paths = MARK.map((d) => new Path2D(d));
   const n = Math.ceil(64 / step), inside = new Uint8Array(n * n);
@@ -35,12 +35,12 @@ function cloud(step = 0.72) {
     const k = j * n + i, d = far[k];
     if (!inside[k]) continue;
     const x = i * step + step / 2 - 32, y = j * step + step / 2 - 33;
-    const sweep = -0.0065 * x * x; // wings swept back
+    const sweep = -0.0045 * x * x; // wings swept back
     const h = 3.4 * Math.sqrt(Math.min(d, 7) / 7);
     out.push(x, y, sweep + h);
     if ((i + j) % 2 === 0) out.push(x, y, sweep - h);
     // The edge as a wall of dots, so it reads as solid when side-on.
-    if (d === 1) for (let s = -1; s <= 1; s += 0.5) out.push(x, y, sweep + s * h);
+    if (d === 1 && (i + j) % 2 === 0) out.push(x, y, sweep);
   }
   return Float32Array.from(out);
 }
@@ -59,9 +59,9 @@ export function DotFalcon({ className = "" }: { className?: string }) {
     };
     const draw = (t: number) => {
       lean.x += (aim.x - lean.x) * 0.06; lean.y += (aim.y - lean.y) * 0.06;
-      const yaw = (still ? 0.45 : Math.sin(t / 2600) * 0.62) + lean.x * 0.5, pitch = 0.16 + lean.y * 0.3;
+      const yaw = (still ? 0.3 : Math.sin(t / 2800) * 0.42) + lean.x * 0.45, pitch = 0.1 + lean.y * 0.3;
       const cy = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-      const scale = Math.min(w, h) / 70, D = 120;
+      const scale = Math.min(w, h) / 62, D = 120;
       for (let k = 0; k < count; k++) {
         const x = pts[k * 3], y = pts[k * 3 + 1], z = pts[k * 3 + 2];
         const x1 = x * cy + z * syw, z1 = -x * syw + z * cy;
@@ -73,9 +73,9 @@ export function DotFalcon({ className = "" }: { className?: string }) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
       for (let q = 0; q < count; q++) {
         const k = order[q], depth = Math.max(0, Math.min(1, (sz[k] + 8) / 16));
-        const c = Math.round(62 + depth * 180); // #3e3e45 far, near white close
+        const c = Math.round(70 + depth * depth * 180); // #3e3e45 far, near white close
         ctx.fillStyle = `rgb(${c},${c},${Math.min(255, c + 6)})`;
-        ctx.beginPath(); ctx.arc(sx[k], sy[k], scale * (0.16 + depth * 0.2), 0, 6.2832); ctx.fill();
+        ctx.beginPath(); ctx.arc(sx[k], sy[k], scale * (0.11 + depth * 0.15), 0, 6.2832); ctx.fill();
       }
       if (!still && visible) frame = requestAnimationFrame(draw);
     };
