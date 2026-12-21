@@ -368,8 +368,10 @@ try {
     await page.getByRole("button", { name: "Withdraw" }).click();
     await page.getByRole("button", { name: "Withdraw" }).last().click();
     await page.getByText(/is back in your wallet/).waitFor({ timeout: 120_000 });
-    for (let i = 0; i < 20 && Number(await connection.getBalance(me)) < staked; i++) await sleep(2000);
-    check(Number(await connection.getBalance(me)) === staked, "unstaked and withdrawn: every lamport comes back");
+    // Stake, unstake, withdraw: three transactions, each repaying its 5,000-lamport network fee.
+    const back = staked - 3 * 5000;
+    for (let i = 0; i < 20 && Number(await connection.getBalance(me)) < back; i++) await sleep(2000);
+    check(Number(await connection.getBalance(me)) === back, "unstaked and withdrawn: every lamport comes back, less three network fees");
     await page.goto(`${APP}/send?to=${payer.publicKey.toBase58()}`);
     await page.getByText(/Available 1\.0/).waitFor({ timeout: 90_000 });
     await page.getByPlaceholder("0", { exact: true }).fill("1.01");
