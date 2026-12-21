@@ -56,7 +56,7 @@ function Search({ wallet }: { wallet: Stored }) {
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" placeholder="Tokens, contacts, settings, an address or name.sol" spellCheck={false} autoCapitalize="none" className="min-w-0 flex-1 bg-transparent py-3.5 text-[15px] text-bone outline-none placeholder:text-mute" /></label>
         {target && group(named ? named.name : "Address", [
           <li key="who" className="flex items-center gap-3 px-4 py-3.5"><Fingerprint address={target} size={36} /><span className="font-mono text-sm">{short(target)}</span></li>,
-          <li key="send"><Link href={`/send?to=${target}`} className={row}><Icon n="send" s={18} /><span className="flex-1">Send to this address</span></Link></li>,
+          ...(mint ? [] : [<li key="send"><Link href={`/send?to=${target}`} className={row}><Icon n="send" s={18} /><span className="flex-1">Send to this address</span></Link></li>]),
           ...(mint ? [<li key="watch"><button onClick={() => setWatched(mint.mint, !watched.includes(mint.mint))} className={`${row} w-full text-left`}><Icon n="coins" s={18} /><span className="flex-1">{watched.includes(mint.mint) ? `Watching ${mint.symbol}. Stop watching` : `Import ${mint.symbol} as a token`}</span></button></li>] : []),
           <li key="exp"><a href={explorer("address", target)} target="_blank" rel="noreferrer" className={row}><Icon n="globe" s={18} /><span className="flex-1">See it on Solana Explorer</span></a></li>,
         ])}
