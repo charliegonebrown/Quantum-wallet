@@ -512,7 +512,8 @@ try {
   const [badStatus, badError] = await post({ ...sendBody, feePayer: friend.toBase58() });
   check(badStatus === 400 && /fee payer changed/.test(badError), `a request for a fee payer that isn't ours is refused  (${badError})`);
   if (process.env.BACKUP_URL) {
-    const backup = (await (await fetch(`${process.env.BACKUP_URL}/api/relay`)).json()).payer;
+    let backup;
+    for (let i = 0; i < 4 && backup !== relayer.toBase58(); i++) { if (i) await sleep(5000); backup = (await (await fetch(`${process.env.BACKUP_URL}/api/relay`)).json()).payer; }
     console.log(`      backup copy pays with ${backup}; test key has ${await connection.getBalance(relayer)} lamports`);
     check(backup === relayer.toBase58(), "with its first fee key empty, the relayer pays with the backup");
   }

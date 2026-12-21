@@ -80,7 +80,13 @@ async function current() {
   const keys = await feeKeys();
   if (keys.length === 1) return keys[0];
   if (chosen && Date.now() - chosen.at < 30_000) return chosen.key;
-  const balances = await Promise.all(keys.map(async (k) => Number(await connection.getBalance(k.publicKey).catch(() => -1))));
+  const balance = async (k: Keypair) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try { return Number(await connection.getBalance(k.publicKey)); } catch { await new Promise((r) => setTimeout(r, 500 * (attempt + 1))); }
+    }
+    return -1;
+  };
+  const balances = await Promise.all(keys.map(balance));
   // A key known to have enough; else one devnet didn't answer for, which may; else the fullest.
   // An unanswered balance isn't remembered: next time it is asked again.
   const good = balances.findIndex((b) => b >= LOW), unknown = balances.indexOf(-1);
