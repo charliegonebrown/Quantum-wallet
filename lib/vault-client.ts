@@ -100,7 +100,7 @@ export const vaultCost = async () => {
 
 export async function openVault(wallet: Stored, recovery: Recovery, limit: bigint, delay: number, open: KeyHolder["open"]) {
   const { rent, deposit, total } = await vaultCost();
-  const { spendable } = await walletState(wallet.address);
+  const { sendable: spendable } = await walletState(wallet.address);
   if (spendable < total) throw new Error(`Opening a vault needs ${sol(total)} SOL in your wallet.`);
   await actOnVault(
     { type: "create", recovery: recovery.key.address, limit: limit.toString(), delay, rent: `${rent}`, deposit: `${deposit}` },

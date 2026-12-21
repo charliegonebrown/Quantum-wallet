@@ -2,7 +2,7 @@
 /** What the screens use: the stored wallet, its live state, and sending. */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
-import { isAddress, prepareTransfer, type Transfer } from "./account";
+import { NETWORK_FEE, isAddress, prepareTransfer, type Transfer } from "./account";
 import { expirySlot, history, minimumTo, tokenAccountCost, tokens, waitFor, walletState, type Token, type WalletState } from "./chain";
 import { fromBase64, toBase64 } from "./encoding";
 import { readStored, readWallets, subscribe, type Stored } from "./vault";
@@ -124,10 +124,11 @@ export async function quote(wallet: Stored, to: string, amount: bigint, token?: 
   const common = { to, lamports: amount, nonce: state.nonce, validUntil, feePayer: payer };
   if (token) {
     if (amount > (held.find((t) => t.mint === token.mint)?.amount ?? 0n)) throw new Error("That's more than your balance.");
-    if (rent > state.spendable) throw new Error(`They have no ${token.symbol} account yet. Opening one needs ${sol(rent)} SOL in your wallet.`);
+    if (state.sendable === 0) throw new Error(`You need ${sol(Number(NETWORK_FEE))} SOL in your wallet for the network fee.`);
+    if (rent > state.sendable) throw new Error(`They have no ${token.symbol} account yet. Opening one needs ${sol(rent)} SOL in your wallet, and the network fee.`);
     return { ...common, symbol: token.symbol, decimals: token.decimals, token: { mint: token.mint, decimals: token.decimals, rent: BigInt(rent) } };
   }
-  if (amount > BigInt(state.spendable)) throw new Error("That's more than your balance.");
+  if (amount > BigInt(state.sendable)) throw new Error(`That's more than your balance, with the ${sol(Number(NETWORK_FEE))} SOL network fee.`);
   if (amount < BigInt(minimum)) throw new Error(`That address is new, so it needs at least ${sol(minimum)} SOL.`);
   return { ...common, symbol: "SOL", decimals: 9 };
 }
@@ -170,11 +171,12 @@ export const checkTransfer = async (signed: Signed) => (await relay<{ changes: C
 export function matches(q: Quote, changes: Change[]) {
   const you = changes.find((c) => c.who === "you"), them = changes.find((c) => c.who === "them");
   if (!you || !them) return false;
-  const amount = q.lamports.toString(), minus = (-q.lamports).toString();
-  // Sending to the relayer itself: it also pays this transaction's fee.
-  const got = BigInt(them.lamports), paid = q.to === q.feePayer ? got <= q.lamports && got >= q.lamports - 100_000n : them.lamports === amount;
-  if (!q.token) return you.lamports === minus && paid;
-  return you.units === minus && them.units === amount && you.lamports === (-q.token.rent).toString() && them.lamports === "0";
+  // You pay the amount and the network fee; for a token, its account's deposit and the fee in SOL.
+  const amount = q.lamports.toString(), fee = NETWORK_FEE;
+  // Sending to the relayer itself: it pays the fee and is repaid, so it gets the amount, give or take the fee.
+  const got = BigInt(them.lamports), paid = q.to === q.feePayer ? got <= q.lamports + fee && got >= q.lamports - 100_000n : them.lamports === amount;
+  if (!q.token) return you.lamports === (-q.lamports - fee).toString() && paid;
+  return you.units === (-q.lamports).toString() && them.units === amount && you.lamports === (-q.token.rent - fee).toString() && them.lamports === "0";
 }
 
 export const sendSigned = (wallet: Stored, signed: Signed) => deliver(signed.body, wallet.address, signed.digest);

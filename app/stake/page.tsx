@@ -26,7 +26,7 @@ function Stake({ wallet }: { wallet: Stored }) {
         {note && <p role="status" className="px-1 text-sm text-silver">{note}</p>}
         {list.value?.map((s) => <Position key={s.address} wallet={wallet} stake={s} done={done} />)}
         {!list.value && <p className="px-1 text-mute">{list.error || "Loading…"}</p>}
-        {adding ? <NewStake wallet={wallet} spendable={state.value?.spendable ?? 0} back={() => setAdding(false)} done={done} /> : <Btn disabled={!state.value?.active} onClick={() => { setNote(""); setAdding(true); }}>Stake SOL</Btn>}
+        {adding ? <NewStake wallet={wallet} spendable={state.value?.sendable ?? 0} back={() => setAdding(false)} done={done} /> : <Btn disabled={!state.value?.active} onClick={() => { setNote(""); setAdding(true); }}>Stake SOL</Btn>}
         {state.value && !state.value.active && <p className="px-1 text-sm text-warn">Activate your wallet first, from the home screen.</p>}
       </div>
     </main>

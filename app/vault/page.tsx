@@ -103,7 +103,7 @@ type Part = { wallet: Stored; vault: FoundVault; back: () => void; done: (note: 
 function Deposit({ wallet, vault, back, done }: Part) {
   const [text, setText] = useState(""); const amount = amountOf(text); const state = useWalletState(wallet.address);
   return <section className={`mt-3 space-y-4 ${box}`}><h2 className="font-display text-lg font-semibold">Deposit from your wallet</h2>
-    <Field label={`Amount in SOL${state.value ? ` (you have ${sol(state.value.spendable)})` : ""}`} inputMode="decimal" placeholder="0" value={text} onChange={(e) => setText(e.target.value)} />
+    <Field label={`Amount in SOL${state.value ? ` (you have ${sol(state.value.sendable)})` : ""}`} inputMode="decimal" placeholder="0" value={text} onChange={(e) => setText(e.target.value)} />
     <Sign wallet={wallet} label="Deposit" disabled={!amount} back={back} act={async (open) => { await signAndSend(wallet, await quote(wallet, vault.address, amount!), open); await done(`${formatUnits(amount!, 9)} SOL is on its way to your vault.`); }} /></section>;
 }
 

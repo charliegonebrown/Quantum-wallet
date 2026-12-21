@@ -13,7 +13,7 @@
  * the owner approves, and the Falcon signature covers every instruction.
  */
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
-import { FALCON512, PROGRAM_ID, falconAccount } from "./account";
+import { FALCON512, PROGRAM_ID, falconAccount, repay } from "./account";
 import { toBase64 } from "./encoding";
 import { GUARD } from "./guard";
 import { prepare } from "./vector/index";
@@ -86,8 +86,11 @@ export function readAppIxs(raw: unknown, publicKey: Uint8Array, relayer: string)
   });
 }
 
-export const prepareApp = (p: { publicKey: Uint8Array; nonce: Uint8Array; validUntil: bigint; feePayer: string; instructions: TransactionInstruction[] }) =>
-  prepare({ signers: [falconAccount(p.publicKey).at(p.nonce)], feePayer: new PublicKey(p.feePayer), instructions: p.instructions, validUntil: p.validUntil });
+/** The app's instructions, with the network fee repaid first, as for everything else the wallet signs. */
+export function prepareApp(p: { publicKey: Uint8Array; nonce: Uint8Array; validUntil: bigint; feePayer: string; instructions: TransactionInstruction[] }) {
+  const account = falconAccount(p.publicKey);
+  return prepare({ signers: [account.at(p.nonce)], feePayer: new PublicKey(p.feePayer), instructions: [repay(account, p.feePayer), ...p.instructions], validUntil: p.validUntil });
+}
 
 /** What Solana says an app's transaction does to the wallet. */
 export type AppChanges = { sol: string; tokens: { mint: string; change: string; decimals: number }[]; warnings: string[] };

@@ -14,7 +14,7 @@ import { fromBase64 } from "@/lib/encoding";
 import { GUARD, GUARD_ERRORS } from "@/lib/guard";
 import { tokenAccount } from "@/lib/token";
 import { TOKEN, TOKEN_2022, prepareApp, readAppIxs, type AppChanges } from "@/lib/app-tx";
-import { prepareVault, program, readOp } from "@/lib/vault-ops";
+import { SPONSORED, prepareVault, program, readOp } from "@/lib/vault-ops";
 import { createV1Transaction } from "@/lib/vector/index";
 
 export const runtime = "nodejs";
@@ -111,6 +111,21 @@ function limit(request: Request, action: string, most: number) {
   const recent = (calls.get(`${action}/${ip}`) ?? []).filter((time) => now - time < 3_600_000);
   if (recent.length >= most) throw new Refused("Too many requests. Try again in an hour.", 429);
   calls.set(`${action}/${ip}`, [...recent, now]);
+}
+
+/**
+ * Most transactions repay their own fee. A few are free: activating a wallet,
+ * finishing a vault's waiting transfer, and the recovery key's emergency
+ * steps. Those share one budget per hour, so nobody can spend the relayer's
+ * SOL on them faster than that.
+ */
+const SPONSOR_PER_HOUR = 300;
+let sponsored: number[] = [];
+function sponsor() {
+  const now = Date.now();
+  sponsored = sponsored.filter((t) => now - t < 3_600_000);
+  if (sponsored.length >= SPONSOR_PER_HOUR) throw new Refused("Talon's free actions are busy right now. Try again in an hour.", 429);
+  sponsored.push(now);
 }
 
 async function send(instructions: TransactionInstruction[], key: Keypair) {
@@ -218,6 +233,7 @@ async function activate(body: any, request: Request) {
     throw new Refused(`Receive at least ${deposit / 1e9} SOL first. Solana keeps it as this wallet's deposit.`);
   }
   limit(request, "activate", 10);
+  sponsor();
   const key = await current();
   return { signature: await send(account.initialize(key.publicKey), key) };
 }
@@ -251,6 +267,7 @@ async function vaultOp(body: any, request: Request) {
   const prepared = prepareVault(op, signers, validUntil, key.publicKey.toBase58());
   const signatures = prepared.messages.map((message, i) => verified(body.signers[i].falconSignature, message, signers[i].publicKey));
   limit(request, "vault", 60);
+  if (SPONSORED.includes(op.type)) sponsor();
   return { signature: await send(prepared.finish(signatures), key) };
 }
 
@@ -258,6 +275,7 @@ async function vaultOp(body: any, request: Request) {
 async function vaultExecute(body: any, request: Request) {
   if (![body.vault, body.to].every((a) => typeof a === "string" && isAddress(a)) || !/^\d{1,19}$/.test(body.id)) throw new Refused("Bad request.");
   limit(request, "vault", 60);
+  sponsor();
   return { signature: await send([program.execute(new PublicKey(body.vault), new PublicKey(body.to), BigInt(body.id))], await current()) };
 }
 

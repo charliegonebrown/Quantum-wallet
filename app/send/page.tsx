@@ -5,7 +5,7 @@ import { Activate, Gate } from "@/components/gate";
 import { HealthNotice } from "@/components/health";
 import { Scanner, type Scanned } from "@/components/scanner";
 import { AddressBlock, Btn, Field, Fingerprint, Header, Icon, Notice } from "@/components/ui";
-import { isAddress } from "@/lib/account";
+import { NETWORK_FEE, isAddress } from "@/lib/account";
 import { waitFor } from "@/lib/chain";
 import { isSolName, resolveName } from "@/lib/names";
 import { lookalike, saveContact, useContacts } from "@/lib/contacts";
@@ -31,7 +31,7 @@ function Send({ wallet }: { wallet: Stored }) {
   }, [wallet.address]);
   const token = held.value?.find((t) => t.mint === asset);
   const symbol = token?.symbol ?? "SOL", decimals = token?.decimals ?? 9;
-  const balance = asset ? token?.amount : state.value && BigInt(state.value.spendable);
+  const balance = asset ? token?.amount : state.value && BigInt(state.value.sendable);
   // A .sol name is looked up as it is typed, and only its owner is ever sent to.
   const named = isSolName(typed), solName = typed.trim().toLowerCase();
   const [lookup, setLookup] = useState<{ name: string; address?: string; error?: string } | null>(null);
@@ -103,7 +103,7 @@ function Send({ wallet }: { wallet: Stored }) {
           <dl className="mt-6 divide-y divide-line rounded-[28px] bg-panel px-5 text-[15px]">
             <div className="py-4"><div className="mb-3 flex items-center justify-between"><dt className="text-mute">To {contact ? <span className="font-medium text-bone">{contact.name}</span> : named && <span className="font-medium text-bone">{solName}</span>}</dt><Fingerprint address={q.to} size={48} /></div><dd><AddressBlock address={q.to} /></dd></div>
             {!!q.token?.rent && <div className="flex justify-between gap-4 py-4"><dt className="text-mute">Opening their {q.symbol} account</dt><dd className="whitespace-nowrap">{sol(Number(q.token.rent))} SOL</dd></div>}
-            <div className="flex justify-between py-4"><dt className="text-mute">Network fee</dt><dd>Paid for you</dd></div>
+            <div className="flex justify-between py-4"><dt className="text-mute">Network fee</dt><dd>{sol(Number(NETWORK_FEE))} SOL</dd></div>
             <div className="py-4"><div className="flex justify-between"><dt className="text-mute">Expires in</dt><dd className={left === 0 ? "text-warn" : ""}>{mm}</dd></div>
               <div className="mt-3 h-1 rounded-full bg-line"><div className="h-1 rounded-full bg-bone transition-all duration-500 ease-linear" style={{ width: `${(left / TTL) * 100}%` }} /></div></div>
           </dl>

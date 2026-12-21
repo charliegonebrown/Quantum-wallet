@@ -13,6 +13,14 @@ export { FALCON512, PROGRAM_ID };
 export const ACCOUNT_SIZE = 112 + 1024;
 /** About two minutes. */
 export const VALID_SLOTS = 300;
+/**
+ * What Solana charges for one of Talon's transactions: one signature, the
+ * relayer's, at 5,000 lamports. The relayer pays it, and the wallet pays it
+ * back to the relayer in the same transaction, signed with the same Falcon
+ * signature: all of it happens, or none of it.
+ */
+export const NETWORK_FEE = 5000n;
+export const repay = (account: ReturnType<typeof falconAccount>, feePayer: string) => createWithdrawInstruction(account.address, new PublicKey(feePayer), NETWORK_FEE);
 
 export const falconAccount = (publicKey: Uint8Array) => vector(falcon512(publicKey));
 
@@ -54,7 +62,7 @@ export function prepareTransfer(transfer: Transfer) {
   return prepare({
     signers: [account.at(nonce)],
     feePayer: new PublicKey(feePayer),
-    instructions: instructionsOf(account, transfer),
+    instructions: [repay(account, feePayer), ...instructionsOf(account, transfer)],
     validUntil,
   });
 }

@@ -171,7 +171,7 @@ try {
   await shot("6-review");
   await page.getByRole("button", { name: "Sign and check" }).click();
   await page.getByText("Solana checked it").waitFor({ timeout: 60_000 });
-  await page.getByText("−0.005 SOL").waitFor();
+  await page.getByText("−0.005005 SOL").waitFor();
   check(Number(await connection.getBalance(friend)) === 0 && !sendBody, "Solana shows what will change, and nothing moves yet");
   await shot("6b-checked");
   await page.getByRole("button", { name: "Send now" }).click();
@@ -465,7 +465,7 @@ try {
   await popup.getByLabel("Wallet password").fill(PASSWORD);
   await popup.getByRole("button", { name: "Sign and check" }).click();
   await popup.getByText("Solana checked it").waitFor({ timeout: 60_000 });
-  await popup.getByText("−0.001 SOL").waitFor();
+  await popup.getByText("−0.001005 SOL").waitFor();
   check(Number(await connection.getBalance(friend)) === friendBefore, "Solana shows what the site's transaction does, and nothing moves yet");
   await shot("24-app-check", popup);
   await popup.getByRole("button", { name: "Approve" }).click();

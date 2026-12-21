@@ -1,5 +1,5 @@
 /** What the browser reads from devnet. It only reads: the relayer sends. */
-import { ACCOUNT_SIZE, FALCON512, PROGRAM_ID, VALID_SLOTS } from "./account";
+import { NETWORK_FEE, ACCOUNT_SIZE, FALCON512, PROGRAM_ID, VALID_SLOTS } from "./account";
 import { deserializeVectorAccount } from "./vector/index";
 import { PublicKey } from "@solana/web3.js";
 import { sha256 } from "@noble/hashes/sha256";
@@ -51,6 +51,8 @@ export type WalletState = {
   nonce: Uint8Array | null;
   /** Lamports that can be sent: what is above the account's rent. */
   spendable: number;
+  /** What can leave in one transaction: spendable, less the network fee it repays. */
+  sendable: number;
   /** Lamports Solana keeps as the account's deposit, from the owner's first SOL. */
   deposit: number;
   /** Not active yet, but holds its deposit, so it can be activated. */
@@ -64,6 +66,7 @@ export async function walletState(address: string): Promise<WalletState> {
     active,
     nonce: active ? deserializeVectorAccount(bytesOf(info!)).nonce : null,
     spendable: Math.max(0, (info?.lamports ?? 0) - rent),
+    sendable: Math.max(0, (info?.lamports ?? 0) - rent - Number(NETWORK_FEE)),
     deposit: rent,
     funded: !active && (info?.lamports ?? 0) >= rent,
   };

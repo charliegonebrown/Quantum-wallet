@@ -4,7 +4,7 @@
  * instructions that someone else wrote.
  */
 import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
-import { falconAccount, isAddress } from "./account";
+import { falconAccount, isAddress, repay } from "./account";
 import { GUARD, guard } from "./guard";
 import { createWithSeed, deactivate, delegate, initialize, stakeAddress, withdrawStake } from "./stake";
 import { closeTokenAccount } from "./token";
@@ -65,6 +65,8 @@ export function readOp(value: any): VaultOp {
 }
 
 type Signer = { publicKey: Uint8Array; nonce: Uint8Array };
+/** Signed with the recovery key, in an emergency: the relayer pays these. */
+export const SPONSORED: VaultOp["type"][] = ["freeze", "cancel", "recover"];
 
 function instructionsOf(op: VaultOp, accounts: ReturnType<typeof falconAccount>[]): TransactionInstruction[] {
   const [{ address: me, systemAddress }] = accounts;
@@ -113,7 +115,8 @@ export function prepareVault(op: VaultOp, signers: Signer[], validUntil: bigint,
   return prepare({
     signers: accounts.map((account, i) => account.at(signers[i].nonce)),
     feePayer: new PublicKey(feePayer),
-    instructions: instructionsOf(op, accounts),
+    // The owner repays the network fee. Emergency steps taken with the recovery key are free.
+    instructions: [...(SPONSORED.includes(op.type) ? [] : [repay(accounts[0], feePayer)]), ...instructionsOf(op, accounts)],
     validUntil,
   });
 }
