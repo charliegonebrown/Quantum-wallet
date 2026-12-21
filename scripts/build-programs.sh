@@ -26,13 +26,15 @@ vector-interface = { path = "../vector/crates/verifier" }
 vector-signer = { path = "../vector/sdk/rust" }
 vector-testing = { path = "../vector/crates/testing" }
 TOML
-(cd vector-falcon512 && cargo update vector-interface vector-signer vector-testing)
+# The exact dependency versions, committed, so every build uses the same code.
+cp ../programs/locks/vector-falcon512.Cargo.lock vector-falcon512/Cargo.lock
 (cd vector-falcon512 && cargo tree -p vector-falcon512-program -e normal | grep -E 'vector-interface .*vendor/vector/crates/verifier')
 
 mkdir -p ../programs-out
 # A stack frame over the limit is only a warning here, and fails on chain.
 build() {
-  (cd "$1" && cargo build-sbf --arch v3 --manifest-path "$2/Cargo.toml") 2>&1 | tee build.log
+  # --locked: a dependency that differs from the lock fails the build instead of changing it.
+  (cd "$1" && cargo build-sbf --arch v3 --manifest-path "$2/Cargo.toml" -- --locked) 2>&1 | tee build.log
   if grep -q 'overflows the maximum allowed frame space' build.log; then
     echo "Stack frame overflow in $1"
     exit 1
@@ -40,7 +42,7 @@ build() {
 }
 build vector programs/vector
 build vector-falcon512 program
-(cd ../programs/guard && cargo test --lib)
+(cd ../programs/guard && cargo test --lib --locked)
 build ../programs/guard .
 cp ../programs/guard/target/deploy/talon_guard.so ../programs-out/guard.so
 cp vector/target/deploy/vector_program.so ../programs-out/vector.so

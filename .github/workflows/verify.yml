@@ -42,10 +42,10 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.2.23
-      - name: Install Solana
-        run: |
-          sh -c "$(curl -sSfL https://release.anza.xyz/v$SOLANA_VERSION/install)"
-          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Install Solana, checked against its pinned hash
+        run: scripts/install-solana.sh
+      - name: Pin the Rust toolchain for host builds and tests
+        run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
       - name: Build from source
         run: scripts/build-programs.sh "$VECTOR_ID" "$FALCON_ID"
       - name: Compare with devnet

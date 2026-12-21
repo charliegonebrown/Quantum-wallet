@@ -20,9 +20,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Solana
-        run: |
-          sh -c "$(curl -sSfL https://release.anza.xyz/v4.3.0/install)"
-          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+        run: scripts/install-solana.sh
+        env:
+          SOLANA_VERSION: 4.3.0
       - name: Top up the test wallet
         run: |
           set -euo pipefail
@@ -70,6 +70,8 @@ jobs:
         run: |
           export PAYER_FILE="$RUNNER_TEMP/keys/test.json"
           npm install --no-save --package-lock=false playwright@1.56.1
+          # The runner's Microsoft package list sometimes refuses downloads; the browser needs nothing from it.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           npx playwright install --with-deps chromium
           if [ -z "$APP_URL" ]; then
             export APP_URL=http://localhost:3000

@@ -41,9 +41,10 @@ jobs:
           repository: blueshift-gg/vector-falcon512
           ref: ${{ env.FALCON_COMMIT }}
           path: vendor/vector-falcon512
-      - run: |
-          sh -c "$(curl -sSfL https://release.anza.xyz/v4.3.0/install)"
-          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Install Solana, checked against its pinned hash
+        run: scripts/install-solana.sh
+        env:
+          SOLANA_VERSION: 4.3.0
       - run: scripts/build-programs.sh "$VECTOR_ID" "$FALCON_ID"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -58,9 +59,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Solana
-        run: |
-          sh -c "$(curl -sSfL https://release.anza.xyz/v4.3.0/install)"
-          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+        run: scripts/install-solana.sh
+        env:
+          SOLANA_VERSION: 4.3.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: programs

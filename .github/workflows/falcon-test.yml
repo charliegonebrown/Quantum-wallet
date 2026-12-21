@@ -32,9 +32,9 @@ jobs:
           (cd vendor/vector && bun install --frozen-lockfile)
           ln -s vendor/vector/node_modules node_modules
       - name: Install the Solana validator
-        run: |
-          sh -c "$(curl -sSfL https://release.anza.xyz/v$SOLANA_VERSION/install)"
-          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+        run: scripts/install-solana.sh
+        env:
+          SOLANA_VERSION: 4.3.0
       - name: Start the validator
         working-directory: vendor/vector
         run: |

@@ -14,6 +14,8 @@ on:
       - "lib/account.ts"
       - "lib/guard.ts"
       - "scripts/build-programs.sh"
+      - "scripts/install-solana.sh"
+      - "programs/locks/**"
 
 permissions:
   contents: read
@@ -46,10 +48,10 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.2.23
-      - name: Install Solana
-        run: |
-          sh -c "$(curl -sSfL https://release.anza.xyz/v$SOLANA_VERSION/install)"
-          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Install Solana, checked against its pinned hash
+        run: scripts/install-solana.sh
+      - name: Pin the Rust toolchain for host builds and tests
+        run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
       - name: Build from source
         run: scripts/build-programs.sh "$VECTOR_ID" "$FALCON_ID"
 
@@ -68,14 +70,6 @@ jobs:
             sleep 2
           done
           solana -u localhost cluster-version
-      - name: Print pins
-        run: |
-          curl -sSfL --retry 3 -o /tmp/solana.tar.bz2 "https://github.com/anza-xyz/agave/releases/download/v$SOLANA_VERSION/solana-release-x86_64-unknown-linux-gnu.tar.bz2"
-          echo "PIN-SOLANA $(sha256sum /tmp/solana.tar.bz2 | cut -c1-64)"
-          echo "PIN-FALCON-LOCK $(gzip -9c vendor/vector-falcon512/Cargo.lock | base64 -w0)"
-          (cd vendor/vector && git status --porcelain | head -5)
-          ls vendor/vector/Cargo.lock vendor/vector-falcon512/Cargo.lock
-          rustc --version; cargo --version; cargo build-sbf --version; bun --version
       - name: Attack and vault tests
         run: |
           (cd vendor/vector && bun install --frozen-lockfile)
