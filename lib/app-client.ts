@@ -5,7 +5,7 @@
  * moves SOL from the wallet the way ordinary wallets do, that becomes a
  * withdrawal from the Vector account, which is where Talon keeps its SOL.
  */
-import { Connection, type MessageAddressTableLookup, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { Connection, type MessageAddressTableLookup, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { falconAccount } from "./account";
 import { COMPUTE_BUDGET, SYSTEM, encodeIx, prepareApp, readAppIxs, type AppChanges } from "./app-tx";
