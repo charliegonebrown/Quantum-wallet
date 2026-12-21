@@ -10,7 +10,7 @@ import { KNOWN } from "@/lib/token";
 import { formatUnits } from "@/lib/units";
 import type { Stored } from "@/lib/vault";
 import { NETWORK_FEE } from "@/lib/account";
-import { deliver, short, sol, type Signed } from "@/lib/wallet";
+import { deliver, short, type Signed } from "@/lib/wallet";
 
 type Request = { origin: string; id: string; type: "connect" | "send"; address?: string; transaction?: string };
 
@@ -114,7 +114,7 @@ function Send({ wallet, request, answer }: { wallet: Stored; request: Request; a
       <section aria-label="What Solana says will happen" className="rounded-[28px] border border-line p-5">
         <p className="flex items-center gap-2 text-sm font-medium"><Icon n="check" s={16} />Solana checked it. Nothing has moved yet.</p>
         <dl className="mt-3 flex justify-between gap-4 text-[15px]"><dt className="text-mute">Your wallet</dt><dd className="text-right">{rows.length ? rows.map((r) => <span key={r} className="block">{r}</span>) : "No change"}</dd></dl>
-        <p className="mt-3 text-sm text-mute">Includes the {sol(Number(NETWORK_FEE))} SOL network fee.</p>
+        <p className="mt-3 text-sm text-mute">Includes the {formatUnits(NETWORK_FEE, 9)} SOL network fee.</p>
       </section>
       {changes.warnings.map((w) => <Notice key={w}>{w}</Notice>)}
       {fail && <p role="alert" className="text-sm text-warn">{fail}</p>}
