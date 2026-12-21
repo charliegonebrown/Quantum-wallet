@@ -144,6 +144,21 @@ try {
 
   await page.goto(`${APP}/receive`);
   await page.locator("svg[shape-rendering]").waitFor();
+  // Copying the address: with the clipboard API, without it (in-app browsers), and when nothing works.
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP });
+  await page.getByRole("button", { name: "Copy address" }).click();
+  await page.getByRole("button", { name: "Copied" }).waitFor();
+  check((await page.evaluate(() => navigator.clipboard.readText())) === address, "Copy address puts the address on the clipboard");
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }));
+  await page.getByRole("button", { name: "Copy address" }).click({ timeout: 5000 }).catch(() => {});
+  await page.getByRole("button", { name: "Copied" }).waitFor();
+  check(true, "and still copies in a browser without the clipboard API");
+  await page.evaluate(() => { document.execCommand = () => false; });
+  await page.waitForTimeout(2000);
+  await page.getByRole("button", { name: "Copy address" }).click();
+  check(await page.getByLabel("Your address, to copy").inputValue() === address, "where copying is impossible, it shows the address ready to select");
+  await page.reload();
+  await page.locator("svg[shape-rendering]").waitFor();
   await shot("4-receive");
   await page.goto(APP);
   await page.getByText("0.02 SOL").waitFor({ timeout: 90_000 });

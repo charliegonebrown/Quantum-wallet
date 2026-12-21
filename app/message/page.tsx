@@ -4,6 +4,7 @@ import { Gate } from "@/components/gate";
 import { Sign } from "@/components/sign";
 import { AddressBlock, Btn, Fingerprint, Header, Icon, Pills } from "@/components/ui";
 import { useContacts } from "@/lib/contacts";
+import { copyText } from "@/lib/copy";
 import { MAX_MESSAGE, checkMessage, signMessage } from "@/lib/message";
 import type { Stored } from "@/lib/vault";
 
@@ -23,14 +24,14 @@ function Messages({ wallet }: { wallet: Stored }) {
 }
 
 function SignTab({ wallet }: { wallet: Stored }) {
-  const [text, setText] = useState(""); const [out, setOut] = useState(""); const [copied, setCopied] = useState(false);
+  const [text, setText] = useState(""); const [out, setOut] = useState(""); const [copied, setCopied] = useState("");
   if (out) return (
     <div className="space-y-4">
       <p role="status" className="flex items-center gap-2 font-display text-2xl font-semibold"><Icon n="check" />Signed</p>
       <p className="text-sm text-mute">Send all of this to whoever asked. They can check it in Talon, under Check. It proves your wallet signed these exact words, and it can&apos;t move any money.</p>
       <textarea aria-label="Signed message" readOnly value={out} className={`${area} h-56 font-mono text-xs`} />
-      <Btn onClick={async () => { await navigator.clipboard.writeText(out).catch(() => {}); setCopied(true); }}><Icon n="copy" />{copied ? "Copied" : "Copy"}</Btn>
-      <Btn kind="ghost" onClick={() => { setOut(""); setText(""); setCopied(false); }}>Sign another</Btn>
+      <Btn onClick={async () => setCopied(await copyText(out) ? "Copied" : "Couldn't copy. Select the text above instead.")}><Icon n="copy" />{copied || "Copy"}</Btn>
+      <Btn kind="ghost" onClick={() => { setOut(""); setText(""); setCopied(""); }}>Sign another</Btn>
     </div>
   );
   return (
