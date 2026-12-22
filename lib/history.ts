@@ -149,7 +149,11 @@ export async function history(address: string, limit: number): Promise<{ list: T
   await Promise.all([0, 1, 2].map(async () => {
     for (let e = queue.shift(); e; e = queue.shift()) {
       const tx = await rpc<any>("getTransaction", [e.signature, { ...confirmed, encoding: "json", maxSupportedTransactionVersion: 1 }]);
-      if (tx) seen.set(`${address}/${e.signature}`, readTx(address, e.signature, e.blockTime, tx));
+      if (!tx) continue;
+      // Anyone can send anything here: one that can't be read is left out, and the rest still show.
+      let read: Tx | null = null;
+      try { read = readTx(address, e.signature, e.blockTime, tx); } catch {}
+      seen.set(`${address}/${e.signature}`, read);
     }
   }));
   const list = wanted.flatMap((e): Tx[] => {

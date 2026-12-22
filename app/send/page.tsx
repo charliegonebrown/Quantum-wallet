@@ -123,7 +123,7 @@ function Review({ wallet, q, name, twin, checked, busy, fail, clear, sign, send,
         </section>
       ) : (
         <dl className="mt-3 divide-y divide-line/60 rounded-[24px] bg-panel px-5">
-          {!!q.token?.rent && row(`Opening their ${q.token ? "token" : ""} account`, `${sol(Number(q.token.rent))} SOL`)}
+          {!!q.token?.rent && row("Opening their token account", `${sol(Number(q.token.rent))} SOL`)}
           {row("Network fee", `${sol(Number(NETWORK_FEE))} SOL`)}
           {row("Expires in", clock, over)}
         </dl>
