@@ -12,7 +12,7 @@ export const TOKEN_ACCOUNT_SIZE = 165;
  * is shown by its address: a fake "USDC" never looks like the real one.
  */
 export const KNOWN: Record<string, { symbol: string; name: string }> = {
-  "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU": { symbol: "USDC", name: "USD Coin (devnet)" },
+  "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU": { symbol: "USDC", name: "USDC" },
 };
 
 /** Where `owner` keeps its `mint` tokens. */

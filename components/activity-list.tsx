@@ -66,7 +66,7 @@ function Details({ t, who, close }: { t: Tx; who?: string; close: () => void }) 
   return (
     <Sheet title={t.label} close={close}>
       <div className="space-y-4 pb-2">
-        {t.units !== null && <div className="flex items-center gap-3"><Coin mint={t.mint ?? "SOL"} symbol={/…|collectible/.test(t.token) ? undefined : t.token} size={48} /><p className="min-w-0 break-all font-display text-[32px] font-semibold leading-tight">{sign(t.units)}{formatUnits(size(t.units), t.decimals)} <span className="text-lg text-silver">{t.token}</span></p></div>}
+        {t.units !== null && <div className="flex items-center gap-3"><Coin mint={t.mint ?? "SOL"} size={48} /><p className="min-w-0 break-all font-display text-[32px] font-semibold leading-tight">{sign(t.units)}{formatUnits(size(t.units), t.decimals)} <span className="text-lg text-silver">{t.token}</span></p></div>}
         {t.peer && <div className="rounded-2xl bg-ink p-4"><div className="mb-2 flex items-center gap-2.5"><Avatar address={t.peer} size={32} /><span className="min-w-0 flex-1 truncate font-medium">{out || t.kind === "sent" ? "To " : "From "}{who ?? "this address"}</span><Chip onClick={async () => setCopied(await copyText(t.peer!))}>{copied ? "Copied" : "Copy"}</Chip></div><AddressBlock address={t.peer} /></div>}
         <dl className="divide-y divide-line/60 rounded-2xl bg-ink px-4">{rows.map(([k, v]) => <div key={k} className="flex justify-between gap-6 py-3"><dt className="shrink-0 text-mute">{k}</dt><dd className="min-w-0 text-right">{v}</dd></div>)}</dl>
         {t.peer && t.kind === "sent" && !t.mint && <Btn href={`/send?to=${t.peer}`} replace>Send again</Btn>}

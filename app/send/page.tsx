@@ -80,7 +80,7 @@ function Send({ wallet }: { wallet: Stored }) {
       <div className="card rounded-[28px] p-5">
         <div className="flex items-center gap-3">
           <input value={amt} onChange={(e) => setAmt(e.target.value)} aria-label={`Amount in ${symbol}`} inputMode="decimal" placeholder="0" autoComplete="off" className={`min-w-0 flex-1 bg-transparent font-display font-semibold tracking-tight text-bone outline-none placeholder:text-bone/30 ${amt.length > 8 ? "text-3xl" : "text-5xl"}`} />
-          <button onClick={() => go("token")} aria-label={`Sending ${symbol}. Change`} className="flex shrink-0 items-center gap-2 rounded-full bg-bone/10 py-1.5 pl-1.5 pr-3 font-semibold"><Coin mint={asset || "SOL"} symbol={asset ? (token?.known ? symbol : undefined) : "SOL"} size={32} />{asset && !token?.known ? "" : symbol}<Icon n="down" s={16} /></button>
+          <button onClick={() => go("token")} aria-label={`Sending ${symbol}. Change`} className="flex shrink-0 items-center gap-2 rounded-full bg-bone/10 py-1.5 pl-1.5 pr-3 font-semibold"><Coin mint={asset || "SOL"} size={32} />{asset && !token?.known ? "" : symbol}<Icon n="down" s={16} /></button>
         </div>
         <div className="mt-4 flex min-h-9 items-center justify-between gap-3 text-sm text-silver"><span className="min-w-0 truncate">{balance !== undefined ? `Available ${formatUnits(balance, decimals)} ${symbol}` : asset && held.value ? "You don't hold this token" : state.error || held.error || "Loading balance…"}</span>{!!balance && <button onClick={() => setAmt(plainUnits(balance, decimals))} className="min-h-9 shrink-0 rounded-full bg-bone/10 px-4 font-semibold text-bone">Max</button>}</div>
       </div>

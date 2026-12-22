@@ -33,7 +33,7 @@ function Token({ wallet }: { wallet: Stored }) {
   const actions = [[`/send${mint ? `?asset=${mint}` : ""}`, "send", "Send"], ["/receive", "receive", "Receive"], ...(mint ? [] : [["/stake", "stake", "Stake"]])];
   return (
     <Screen title={name} back="/">
-      <div className="flex flex-col items-center pb-6 pt-2 text-center"><Coin mint={mint || "SOL"} symbol={mint ? (about?.known ? about.symbol : undefined) : "SOL"} size={64} />
+      <div className="flex flex-col items-center pb-6 pt-2 text-center"><Coin mint={mint || "SOL"} size={64} />
         <div className="mt-4"><Big units={point ? BigInt(Math.round(point.value)) : units} decimals={mint ? about?.decimals ?? 0 : 9} symbol={symbol} most={9} /></div>
         {point && <p className="mt-2 text-sm text-mute">{new Date(point.time * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>}</div>
       {!mint && <div className="mb-6"><DotChart txs={activity.value} now={state.value?.spendable} days={RANGES[range]} rows={11} blank={hide} onPoint={setPoint} /><div className="mt-4 flex justify-center"><Pills label="Time shown" options={Object.keys(RANGES) as Range[]} value={range} onChange={setRange} /></div></div>}

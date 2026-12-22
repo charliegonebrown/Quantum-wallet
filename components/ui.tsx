@@ -4,6 +4,7 @@ import { Link } from "@/components/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { useBack } from "@/lib/back";
+import { LOGOS } from "@/lib/logos";
 import { useStored } from "@/lib/wallet";
 
 const ICONS: Record<string, string> = {
@@ -42,16 +43,13 @@ export function Fingerprint({ address, size = 56, className = "text-silver" }: {
 export function Avatar({ address, size = 44, className = "bg-raised" }: { address: string; size?: number; className?: string }) {
   return <span style={{ width: size, height: size }} className={`grid shrink-0 place-items-center rounded-full ${className}`}><Fingerprint address={address} size={Math.round(size * 0.58)} className="text-bone" /></span>;
 }
-const RIM = Array.from({ length: 28 }, (_, i) => { const a = (i / 28) * Math.PI * 2; return `M${(22 + 18.6 * Math.cos(a)).toFixed(1)} ${(22 + 18.6 * Math.sin(a)).toFixed(1)}h.01`; }).join("");
-/** A token as a coin: its symbol if Talon knows it, else the pattern of its address, so no two look alike. */
-export function Coin({ mint, symbol, size = 44 }: { mint: string; symbol?: string; size?: number }) {
-  if (!symbol) return <Avatar address={mint} size={size} />;
-  return (
-    <span style={{ width: size, height: size }} className="relative grid shrink-0 place-items-center rounded-full bg-raised">
-      <svg viewBox="0 0 44 44" aria-hidden className="absolute inset-0 text-mute"><path d={RIM} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
-      <span className="font-display font-semibold text-bone" style={{ fontSize: size * (symbol.length > 3 ? 0.23 : 0.27) }}>{symbol}</span>
-    </span>
-  );
+/** A token as a coin: its own logo if Talon knows it, else the pattern of its address, so no two look alike. */
+export function Coin({ mint, size = 44 }: { mint: string; size?: number }) {
+  const logo = LOGOS[mint];
+  if (!logo) return <Avatar address={mint} size={size} />;
+  // USDC's is a whole coin. Solana's is a mark, with room around it on a dark one.
+  const wide = mint === "SOL" ? Math.round(size * 0.54) : size;
+  return <span style={{ width: size, height: size }} className="grid shrink-0 place-items-center overflow-hidden rounded-full bg-black"><img src={logo} alt="" style={{ width: wide }} /></span>;
 }
 /** A whole address, in fours, with the two ends people compare brighter than the rest. */
 export function AddressBlock({ address }: { address: string }) {

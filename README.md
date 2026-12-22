@@ -69,6 +69,9 @@ which can replace the programs. Or locally, with Node 24: `npm ci && npm run dev
 | `android/` | The Android app |
 | `brand/` | The logo, solid and in dots |
 
+The Solana and USDC logos in `public/coins/` are their owners' official files, unaltered, and only
+show which coin is meant. They belong to the Solana Foundation and Circle, which have no part in Talon.
+
 ## Next
 
 - [ ] Independent audit
