@@ -58,6 +58,8 @@ await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
 await page.getByRole("button", { name: "Test my backup" }).click();
 await page.getByRole("heading", { name: "You're all set" }).waitFor();
 check(true, "the backup opens, and Talon knows it is installed");
+const kept = await page.evaluate(async () => ({ kept: await navigator.storage.persisted(), asked: await navigator.storage.persist() }));
+console.log("       storage", JSON.stringify(kept));
 await page.getByRole("link", { name: "Go to wallet" }).click();
 await page.getByRole("heading", { name: "Finish setting up" }).waitFor();
 await shot("6-home");

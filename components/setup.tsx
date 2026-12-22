@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { firstDeposit } from "@/components/gate";
 import { Icon } from "@/components/ui";
 import type { WalletState } from "@/lib/chain";
-import { isInstalled, isPhone } from "@/lib/device";
+import { isApple, isInstalled, isPhone } from "@/lib/device";
 import type { Stored } from "@/lib/vault";
 
 /** What is left before this wallet is ready and safe to use. Gone once it's all done. */
@@ -15,7 +15,7 @@ export function Setup({ wallet, state }: { wallet: Stored; state?: WalletState }
   const steps = [
     { done: state.active || state.funded, icon: "drop", title: "Add test SOL", note: `It's free. The first ${firstDeposit(state)} SOL turns your wallet on.`, href: "/explore" },
     { done: wallet.backedUp, icon: "download", title: "Back up your wallet", note: "The only way back if this phone is lost.", href: "/settings/backup" },
-    ...(install === null ? [] : [{ done: !install, icon: "phone", title: "Install Talon", note: "So this phone keeps your key.", href: "/settings/install" }]),
+    ...(install === null ? [] : [{ done: !install, icon: "phone", title: "Install Talon", note: isApple() ? "So this phone keeps your key." : "It opens like any app.", href: "/settings/install" }]),
   ];
   const left = steps.filter((s) => !s.done);
   if (!left.length) return null;

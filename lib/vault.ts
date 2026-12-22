@@ -222,13 +222,15 @@ export function readWallets(): Stored[] {
   return listCache.value;
 }
 
+/** Asks the browser not to clear any of this when space runs low. One that sees Talon used often agrees, without asking anyone. */
+export const askToKeep = () => void navigator.storage?.persist?.().catch(() => {});
+
 function save(active: Stored | null, others: Stored[]) {
   if (active) localStorage.setItem(STORAGE_KEY, JSON.stringify(active));
   else localStorage.removeItem(STORAGE_KEY);
   if (others.length) localStorage.setItem(OTHERS, JSON.stringify(others));
   else localStorage.removeItem(OTHERS);
-  // Asks the browser not to clear it when space runs low.
-  void navigator.storage?.persist?.().catch(() => {});
+  askToKeep();
   notify();
 }
 /** A name not taken yet. */

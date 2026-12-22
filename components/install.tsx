@@ -2,6 +2,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Btn, Icon } from "@/components/ui";
 import { isAndroid, isApple, isInstalled, isSafari } from "@/lib/device";
+import { askToKeep, readStored } from "@/lib/vault";
 
 // The browser offers to install once, soon after the first page opens, so the offer is kept for whenever it's wanted.
 type Offer = Event & { prompt: () => void; userChoice: Promise<unknown> };
@@ -10,10 +11,12 @@ const listeners = new Set<() => void>();
 const keep = (next: Offer | null) => { offer = next; listeners.forEach((l) => l()); };
 const useOffer = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => offer, () => null);
 
-/** Starts the service worker, and keeps the browser's offer to install. Once, in the root layout. */
+/** Starts the service worker, asks to keep the wallet stored, and holds on to the browser's offer to install. Once, in the root layout. */
 export function ServiceWorker() {
   useEffect(() => {
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+    // Asked again each time the installed app opens: the browser may say no at first, and yes once it's in use.
+    if (isInstalled() && readStored()) askToKeep();
     const offered = (e: Event) => { e.preventDefault(); keep(e as Offer); }, done = () => keep(null);
     addEventListener("beforeinstallprompt", offered); addEventListener("appinstalled", done);
     return () => { removeEventListener("beforeinstallprompt", offered); removeEventListener("appinstalled", done); };
@@ -43,7 +46,7 @@ export function Install({ fresh }: { fresh?: boolean }) {
     <div className="space-y-2">
       {oneTap}
       <Btn kind={oneTap ? "ghost" : "primary"} href="/apk" file onClick={() => setGot(true)}><Icon n="download" />{oneTap ? "Or download the APK file" : "Download the Android app"}</Btn>
-      {got ? <div role="status" className="pt-2"><Steps list={["Your browser asks before it downloads any app file. Tap Download anyway, then open the file.", "If Android asks, allow your browser to install apps, and tap Install.", fresh ? "Open Talon and create your wallet there." : "Open Talon. A wallet from your phone's main browser is already in it. From any other, restore your backup file there."]} /></div>
+      {got ? <div role="status" className="pt-2"><Steps list={["Your browser asks before it downloads any app file. Tap Download anyway, then open the file.", "If Android asks, allow your browser to install apps, and tap Install.", fresh ? "Open Talon and create your wallet there." : "Open Talon. If your wallet isn't there yet, restore it from your backup file."]} /></div>
         : !oneTap && <p className="px-1 pt-2 text-sm text-mute">Or open your browser&apos;s menu, the three dots, and tap Install app or Add to Home screen.</p>}
     </div>
   );

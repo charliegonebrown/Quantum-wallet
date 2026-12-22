@@ -1,8 +1,8 @@
 "use client";
 /**
  * Setting up: a password, then the backup file (saved and tested), then
- * installing Talon, so the phone doesn't clear the key. With a wallet already
- * here, this is only for adding another; Settings has the rest.
+ * installing Talon. With a wallet already here, this is only for adding
+ * another; Settings has the rest.
  */
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -49,7 +49,7 @@ export default function Page() {
   );
 }
 
-/** The last step: an installed app keeps the key; a browser tab may not. */
+/** The last step. An iPhone needs it most: Safari clears what a tab has stored after a week without a visit. */
 function InstallStep() {
   const [place, setPlace] = useState<"installed" | "apple" | "other" | null>(null);
   useEffect(() => setPlace(isInstalled() ? "installed" : isApple() ? "apple" : "other"), []);
@@ -57,7 +57,7 @@ function InstallStep() {
   return (
     <Screen title={place === "installed" ? "Ready" : "Install"} back="/" side={<Steps at={3} />} foot={<><Btn href="/" replace>Go to wallet</Btn>{place !== "installed" && <p className="py-1 text-center text-sm text-mute">You can install later from Settings.</p>}</>}>
       <Heading>{place === "installed" ? "You're all set" : "Install Talon"}</Heading>
-      <p className="mb-6 mt-3 text-silver">{place === "installed" ? "Your backup works, and Talon is installed." : place === "apple" ? "Safari clears a site's data after about a week without a visit, your key with it. The installed app keeps it, but starts empty: you restore your wallet there with the file you just saved." : "Your key lives in this browser, and browsers can clear a site's data. Installed, Talon keeps it."}</p>
+      <p className="mb-6 mt-3 text-silver">{place === "installed" ? "Your backup works, and Talon is installed." : place === "apple" ? "Safari clears a site's data after about a week without a visit, your key with it. The installed app keeps it, but starts empty: you restore your wallet there with the file you just saved." : "Installed, Talon opens from your home screen like any app. If you ever clear your browsing data, restore your wallet with the file you just saved."}</p>
       {place !== "installed" && <Install />}
     </Screen>
   );
