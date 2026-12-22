@@ -6,8 +6,12 @@ apk=$1 image="system-images;android-36;google_apis;x86_64"
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
 sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+# Libraries the emulator loads even with sound and windows off.
+printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nDPkg::Lock::Timeout "300";\n' | sudo tee /etc/apt/apt.conf.d/99-patient > /dev/null
+sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list; sudo apt-get update -qq
+sudo apt-get install -y -qq libpulse0 libnss3 libxkbfile1 libxcb-cursor0 libx11-xcb1 > /dev/null
 (yes || true) | sdkmanager --licenses > /dev/null 2>&1 || true
-sdkmanager --install emulator platform-tools "$image" > /dev/null
+sdkmanager --install emulator platform-tools "$image" > /dev/null 2>&1
 echo no | avdmanager create avd -n phone -k "$image" -d pixel_7 --force | tail -2
 emulator -version | head -1; emulator -accel-check || true; emulator -list-avds; df -h / | tail -1
 emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
