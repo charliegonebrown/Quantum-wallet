@@ -1,26 +1,29 @@
 import { webkit, devices } from "playwright";
-const APP = "http://localhost:3000";
-const wallet = process.env.W;
-/** One way of getting to a full page load. Says whether the page survived it. */
-const run = async (name, options, act) => {
-  const browser = await webkit.launch(), context = await browser.newContext({ ...devices["iPhone 14"], ...options }), page = await context.newPage();
-  let out = "fine";
-  page.on("crash", () => { out = "CRASHED"; });
-  try {
-    await page.goto(APP); await page.getByRole("link", { name: "Create wallet" }).waitFor();
-    await page.waitForTimeout(1500); await act(page);
-  } catch (e) { out += ` (${e.message.split("\n")[0].slice(0, 110)})`; }
-  console.log(`${out.padEnd(10)} ${name}`);
-  await browser.close();
+import { readFileSync } from "node:fs";
+const APP = "http://localhost:3000", PASSWORD = "correct-horse-devnet-9";
+const create = async (p) => { await p.getByRole("link", { name: "Create wallet" }).click(); await p.getByLabel("Password", { exact: true }).fill(PASSWORD); await p.getByLabel("Confirm password").fill(PASSWORD); await p.keyboard.press("Enter"); await p.getByText("Save your backup file").waitFor({ timeout: 60_000 }); };
+const later = async (p) => { await p.getByRole("link", { name: "Do this later" }).click(); await p.getByRole("heading", { name: "Finish setting up" }).waitFor({ timeout: 90_000 }); };
+const send = async (p) => { await p.getByRole("link", { name: "Send", exact: true }).click(); await p.getByLabel("Amount in SOL").fill("0.1"); };
+const sheet = async (p) => { await p.getByRole("button", { name: /Sending SOL/ }).click(); await p.getByRole("dialog").getByText("Solana").waitFor(); await p.waitForTimeout(300); };
+const load = async (p) => { await p.goto(`${APP}/settings`); await p.getByRole("heading", { name: "Settings" }).waitFor(); };
+const paths = {
+  "create, load": [create, load],
+  "create, home, load": [create, later, load],
+  "home, send, load": [create, later, send, load],
+  "home, send, sheet open, load": [create, later, send, sheet, load],
+  "home, send, sheet, back, load": [create, later, send, sheet, async (p) => { await p.goBack(); await p.getByRole("dialog").waitFor({ state: "detached" }); }, load],
+  "home, send, sheet, close button, load": [create, later, send, sheet, async (p) => { await p.getByRole("button", { name: "Close" }).click(); await p.getByRole("dialog").waitFor({ state: "detached" }); }, load],
+  "download, load": [create, async (p) => { await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "Download backup file" }).click()]); }, load],
+  "download, home, load": [create, async (p) => { const [d] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "Download backup file" }).click()]); await d.saveAs("/tmp/b.json"); }, later, load],
 };
-for (const sw of ["allow", "block"]) {
-  const o = { serviceWorkers: sw };
-  await run(`[worker ${sw}] load, load again`, o, async (p) => { await p.goto(`${APP}/settings/network`); await p.getByText("Status").waitFor(); });
-  await run(`[worker ${sw}] link, load`, o, async (p) => { await p.getByRole("link", { name: "Create wallet" }).click(); await p.getByText("Choose a password").waitFor(); await p.goto(`${APP}/settings/network`); await p.getByText("Status").waitFor(); });
-  await run(`[worker ${sw}] link, back, load`, o, async (p) => { await p.getByRole("link", { name: "Create wallet" }).click(); await p.getByText("Choose a password").waitFor(); await p.goBack(); await p.getByRole("link", { name: "Create wallet" }).waitFor(); await p.goto(`${APP}/settings/network`); await p.getByText("Status").waitFor(); });
-  await run(`[worker ${sw}] a step, back, load`, o, async (p) => { await p.evaluate(() => { history.pushState({ ...history.state, talon: "x" }, ""); }); await p.goBack(); await p.waitForTimeout(300); await p.goto(`${APP}/settings/network`); await p.getByText("Status").waitFor(); });
-  await run(`[worker ${sw}] a step, back, reload`, o, async (p) => { await p.evaluate(() => { history.pushState({ ...history.state, talon: "x" }, ""); }); await p.goBack(); await p.waitForTimeout(300); await p.reload(); await p.getByRole("link", { name: "Create wallet" }).waitFor(); });
+for (const sw of ["allow", "block"]) for (const [name, steps] of Object.entries(paths)) {
+  const results = [];
+  for (let n = 0; n < 3; n++) {
+    const browser = await webkit.launch(), context = await browser.newContext({ ...devices["iPhone 14"], acceptDownloads: true, serviceWorkers: sw }), page = await context.newPage(); page.setDefaultTimeout(20_000);
+    let out = "fine", at = -1; page.on("crash", () => { out = "CRASHED"; });
+    try { await page.goto(APP); for (at = 0; at < steps.length; at++) await steps[at](page); } catch (e) { out = `${out === "fine" ? "error" : out}@${at}`; if (!/crash/i.test(e.message)) out += ` ${e.message.split("\n")[0].slice(0, 90)}`; }
+    results.push(out); await browser.close();
+  }
+  console.log(`RESULT [worker ${sw}] ${name}: ${results.join(" | ")}`);
 }
-// The same on a page with nothing of ours in it.
-for (const back of [false, true]) await run(`[blank page] push${back ? ", back" : ""}, load`, { serviceWorkers: "block" }, async (p) => { await p.goto(`${APP}/nft-test.json`); await p.evaluate(() => history.pushState({ a: 1 }, "")); if (back) await p.goBack(); await p.goto(`${APP}/icon-192.png`); });
 process.exit(0);
