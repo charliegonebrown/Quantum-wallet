@@ -1,8 +1,8 @@
 "use client";
 /**
  * Setting up: a password, then the backup file (saved and tested), then
- * installing Talon. With a wallet already
- * here, this is only for adding another; Settings has the rest.
+ * installing Talon. With a wallet already here, this is only for adding
+ * another; Settings has the rest.
  */
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
