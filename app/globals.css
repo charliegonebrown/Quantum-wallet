@@ -4,7 +4,7 @@ html:has(dialog[open]) { overflow: hidden; }
 body { @apply bg-ink font-sans text-bone antialiased; font-feature-settings: "tnum"; -webkit-tap-highlight-color: transparent; }
 input::placeholder, textarea::placeholder { color: #85858f; }
 :focus-visible { outline: 2px solid #c9c9d2; outline-offset: 2px; }
-input:focus-visible, textarea:focus-visible { outline: none; }
+input:focus-visible, textarea:focus-visible, .sheet:focus-visible { outline: none; }
 
 /* Clear of a phone's camera cutout and home bar. */
 .safe-top { padding-top: max(0.75rem, env(safe-area-inset-top)); }

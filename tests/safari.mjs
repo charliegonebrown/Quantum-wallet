@@ -17,8 +17,12 @@ try {
   await page.getByText("On iPhone, install Talon first").waitFor();
   await page.waitForTimeout(1200);
   await shot("i1-welcome");
+  const last = await page.getByRole("link", { name: "Restore from backup" }).boundingBox();
+  check(last.y + last.height <= page.viewportSize().height, "both ways to start fit on the screen");
   await page.getByRole("link", { name: "Show me" }).click();
   await page.getByText("create your wallet there").waitFor();
+  await page.getByText("behind the three dots").waitFor();
+  check((await page.getByText("Open this page in Safari").count()) === 0, "the steps fit Safari as it is now, and don't send its users to Safari");
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("link", { name: "Create wallet" }).click();
   check(true, "says to install first, because Safari and the installed app keep separate storage");
@@ -51,6 +55,7 @@ try {
   await page.getByRole("dialog").getByText("Solana").waitFor();
   await page.waitForTimeout(300);
   await shot("i5-sheet");
+  check(await page.getByRole("dialog").evaluate((e) => e === document.activeElement), "a sheet opens without a ring around its close button");
   await page.goBack();
   await page.getByRole("dialog").waitFor({ state: "detached" });
   check((await page.getByLabel("Amount in SOL").inputValue()) === "0.1", "swiping back closes the token list and keeps the amount");

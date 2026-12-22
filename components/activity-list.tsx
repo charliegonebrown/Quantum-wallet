@@ -23,7 +23,7 @@ const sign = (units: bigint) => (units < 0n ? "−" : "+"), size = (units: bigin
 /** The names people gave to addresses: contacts, their other wallets, and their vault. */
 function useNames(address: string) {
   const contacts = useContacts(), wallets = useWallets();
-  return (peer?: string) => peer && (contacts.find((c) => c.address === peer)?.name ?? wallets.find((w) => w.address === peer)?.name ?? (peer === vaultOf(address) ? "Your vault" : undefined));
+  return (peer?: string) => peer && (contacts.find((c) => c.address === peer)?.name ?? wallets.find((w) => w.address === peer)?.name ?? (peer === vaultOf(address) ? "your vault" : undefined));
 }
 
 /** The wallet's activity, by day. Tap one for all of it. */

@@ -82,5 +82,6 @@ export function DotFalcon({ className = "" }: { className?: string }) {
     size.observe(canvas); seen.observe(canvas); addEventListener("pointermove", point, { passive: true });
     return () => { cancelAnimationFrame(frame); size.disconnect(); seen.disconnect(); removeEventListener("pointermove", point); };
   }, []);
-  return <canvas ref={ref} role="img" aria-label="Talon's falcon, drawn in dots" className={className} />;
+  // A canvas holds on to the height it last had. In a box of its own, it shrinks when the screen needs the room.
+  return <div className={`relative ${className}`}><canvas ref={ref} role="img" aria-label="Talon's falcon, drawn in dots" className="absolute inset-0 h-full w-full" /></div>;
 }

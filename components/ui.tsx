@@ -132,9 +132,10 @@ export function Loading({ rows = 3, label = "Loading" }: { rows?: number; label?
 /** A panel that rises over the screen. Tap outside it, or go back, to close. */
 export function Sheet({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); }, []);
+  // The browser would pick the close button. A field is what someone came to fill in; without one, the panel itself.
+  useEffect(() => { const d = ref.current; if (d && !d.open) { d.showModal(); (d.querySelector("input") ?? d).focus(); } }, []);
   return (
-    <dialog ref={ref} aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => { if (e.target === ref.current) close(); }} className="sheet">
+    <dialog ref={ref} tabIndex={-1} aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => { if (e.target === ref.current) close(); }} className="sheet">
       <div className="safe-bottom px-5 pt-3">
         <div className="mb-2 flex items-center justify-between"><h2 className="font-display text-lg font-semibold">{title}</h2><IconBtn icon="close" label="Close" onClick={close} plain /></div>
         {children}

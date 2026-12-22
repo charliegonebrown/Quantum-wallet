@@ -4,6 +4,8 @@ export const isInstalled = () => matchMedia("(display-mode: standalone)").matche
 export const isPhone = () => /iphone|ipad|android/i.test(navigator.userAgent) || isApple();
 /** iPhone, or iPad (which calls itself a Mac). */
 export const isApple = () => /iphone|ipad/i.test(navigator.userAgent) || (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+/** Safari itself: the iPhone's other browsers add their own name. */
+export const isSafari = () => isApple() && /version\//i.test(navigator.userAgent) && !/crios|fxios|edgios|opt\/|opios|gsa\/|duckduckgo/i.test(navigator.userAgent) && !isInApp();
 /**
  * Inside another app's own browser (Telegram, X, Instagram…). It keeps its
  * storage apart from the real browser's, and can lose it, and a key with it.
