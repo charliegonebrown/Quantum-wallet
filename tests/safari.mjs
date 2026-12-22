@@ -10,7 +10,8 @@ const check = (ok, what) => { if (!ok) throw new Error(`FAILED: ${what}`); conso
 mkdirSync("shots", { recursive: true });
 const browser = await webkit.launch(), context = await browser.newContext({ ...devices["iPhone 14"], acceptDownloads: true }), page = await context.newPage();
 const problems = [];
-page.on("pageerror", (e) => problems.push(e.message));
+// Safari's engine also says "due to access control checks" of any request that is cut off, by leaving the page for one.
+page.on("pageerror", (e) => { if (!/due to access control checks/.test(e.message)) problems.push(e.message); });
 const shot = async (name) => { const small = await page.screenshot({ type: "jpeg", quality: 45, scale: "css" }); console.log(`SHOT ${name} ${small.toString("base64")}`); };
 try {
   // The loading screen, with every script held back.
