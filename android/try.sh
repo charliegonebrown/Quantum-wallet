@@ -35,9 +35,15 @@ adb shell am set-debug-app --persistent com.android.chrome
 adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check ${CHROME_FLAGS:-}' > /data/local/tmp/chrome-command-line"
 adb install "$apk"
 app=io.github.charliegonebrown.talon
-adb shell input keyevent KEYCODE_HOME; sleep 2
-adb shell monkey -p $app -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
-for n in 1 2 3 4 5 6 7 8; do shot "a$n-opening"; done
-sleep 12; shot b-open
-adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | head -2
-adb logcat -d | grep -iE "talon|digital.?asset|OriginVerif|TWA|trusted.?web" | tail -30 || true
+adb shell input keyevent KEYCODE_HOME; sleep 5; shot 0-home
+adb logcat -c
+adb shell am start -W -n $app/com.google.androidbrowserhelper.trusted.LauncherActivity | tr -d '\r'
+for n in 1 2 3 4 5 6; do shot "1-opening-$n"; done
+sleep 15; shot 2-open
+adb shell dumpsys activity activities | grep -E "topResumedActivity" | head -1 | tr -d '\r'
+adb logcat -d | grep -E "TWALauncher|OriginVerif|DigitalAsset|TwaLauncher|AndroidRuntime|FATAL" | tail -20 || true
+# The page inside, driven like any other: is it full screen, and does the wallet work there?
+adb forward tcp:9222 localabstract:chrome_devtools_remote > /dev/null
+npm install --no-save --prefix /tmp/pw playwright-core@1.63.0 > /dev/null 2>&1
+cp android/try.mjs /tmp/pw/try.mjs && node /tmp/pw/try.mjs
+shot 9-after
