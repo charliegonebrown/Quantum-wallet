@@ -43,7 +43,7 @@ export function Install({ fresh }: { fresh?: boolean }) {
     <div className="space-y-2">
       {oneTap}
       <Btn kind={oneTap ? "ghost" : "primary"} href="/apk" file onClick={() => setGot(true)}><Icon n="download" />{oneTap ? "Or download the APK file" : "Download the Android app"}</Btn>
-      {got ? <div role="status" className="pt-2"><Steps list={["Your browser asks before it downloads any app file. Tap Download anyway, then open the file.", "If Android asks, allow your browser to install apps, and tap Install.", fresh ? "Open Talon and create your wallet there." : "Open Talon. A wallet from your phone's main browser is already in it. From any other, restore your backup file there."]} /></div>
+      {got ? <div role="status" className="pt-2"><Steps list={["Your browser asks before it downloads any app file. Tap Download anyway, then open the file.", "If Android asks, allow your browser to install apps, and tap Install.", fresh ? "Open Talon and create your wallet there." : "Open Talon. If your wallet isn't there yet, restore it from your backup file."]} /></div>
         : !oneTap && <p className="px-1 pt-2 text-sm text-mute">Or open your browser&apos;s menu, the three dots, and tap Install app or Add to Home screen.</p>}
     </div>
   );
