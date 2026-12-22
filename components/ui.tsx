@@ -132,7 +132,7 @@ export function Loading({ rows = 3, label = "Loading" }: { rows?: number; label?
 /** A panel that rises over the screen. Tap outside it, or go back, to close. */
 export function Sheet({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); }, []);
+  useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); return () => { if (sessionStorage.getItem("hunt") === "close") d?.close(); }; }, []);
   return (
     <dialog ref={ref} aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => { if (e.target === ref.current) close(); }} className="sheet">
       <div className="safe-bottom px-5 pt-3">
