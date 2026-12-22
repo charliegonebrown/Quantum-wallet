@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.charliegonebrown.talon",
+      "sha256_cert_fingerprints": ["AA:E5:3F:21:DC:A1:5A:D3:A0:59:89:CA:CE:BB:66:85:59:79:AE:8F:10:C1:D9:73:3F:9A:82:08:39:09:C0:82"]
+    }
+  }
+]
