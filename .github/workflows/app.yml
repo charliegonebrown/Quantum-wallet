@@ -74,8 +74,9 @@ jobs:
           npm install --no-save --package-lock=false playwright@1.63.0
           # The runner's Microsoft package list sometimes refuses downloads; the browser needs nothing from it.
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
-          # Its download server sometimes stalls: give it a limit and another go.
-          for _ in 1 2 3; do timeout 240 npx playwright install --with-deps chromium webkit && break; done
+          # The runner's package servers are sometimes slow: apt drops a stalled download and tries again, and waits its turn.
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nDPkg::Lock::Timeout "300";\n' | sudo tee /etc/apt/apt.conf.d/99-patient > /dev/null
+          npx playwright install --with-deps chromium webkit || npx playwright install --with-deps chromium webkit
           if [ -z "$APP_URL" ]; then
             export APP_URL=http://localhost:3000
             RELAYER_KEY="$(cat "$PAYER_FILE")" npx next start -p 3000 > server.log 2>&1 &
