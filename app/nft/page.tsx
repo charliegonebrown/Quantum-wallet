@@ -1,5 +1,6 @@
 "use client";
 /** One collectible, large, and what can be done with it. */
+import { useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { Gate } from "@/components/gate";
 import { NftPicture } from "@/components/nft-picture";
@@ -12,7 +13,7 @@ import type { Stored } from "@/lib/vault";
 import { explorer, short, useLive } from "@/lib/wallet";
 export default function Page() { return <Gate>{(wallet) => <Collectible wallet={wallet} />}</Gate>; }
 function Collectible({ wallet }: { wallet: Stored }) {
-  const [mint] = useState(() => new URLSearchParams(location.search).get("mint") ?? "");
+  const mint = useSearchParams().get("mint") ?? "";
   const load = useCallback(() => nfts(wallet.address), [wallet.address]);
   const { value, error } = useLive<Nft[]>(load, 60, `nfts/${wallet.address}`); const hidden = useHidden(); const [copied, setCopied] = useState(false);
   const nft = value?.find((n) => n.mint === mint), off = hidden.includes(mint);

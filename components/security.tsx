@@ -23,7 +23,7 @@ export function NewPassword({ label, busy: working, act, children }: { label: st
         <Field label={children ? "New password" : "Password"} type="password" autoComplete="new-password" value={pw} onChange={(e) => { setPw(e.target.value); setFail(""); }} />
         <Field label={children ? "Confirm new password" : "Confirm password"} type="password" autoComplete="new-password" value={pw2} onChange={(e) => { setPw2(e.target.value); setFail(""); }} /></div>
       <Fault>{fail || weak || (pw2 && pw !== pw2 && "Passwords don't match.")}</Fault>
-      <div className="mt-7"><Btn disabled={off} onClick={go}>{busy ? working : label}</Btn></div>
+      <div className="mt-7"><Btn disabled={off} submit>{busy ? working : label}</Btn></div>
     </form>
   );
 }
@@ -41,7 +41,7 @@ export function OpenBackup({ label, onOpen }: { label: string; onOpen: (wallet: 
     <form onSubmit={(e) => { e.preventDefault(); if (!off) void go(); }}>
       <div className="space-y-5"><FilePick name={file.name} onText={(text, name) => { setFile({ text, name }); setFail(""); }} /><Field label="Password" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setFail(""); }} /></div>
       <Fault>{fail}</Fault>
-      <div className="mt-6"><Btn disabled={off} onClick={go}>{busy ? "Opening…" : label}</Btn></div>
+      <div className="mt-6"><Btn disabled={off} submit>{busy ? "Opening…" : label}</Btn></div>
     </form>
   );
 }
@@ -95,7 +95,7 @@ export function FingerprintLock({ wallet }: { wallet: Stored }) {
         <Field label="Your wallet password" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setFail(""); }} />
         <Fault>{fail}</Fault>
         <p className="mb-4 mt-3 text-sm text-mute">Anyone who can unlock this phone will be able to send.</p>
-        <Btn disabled={busy || !pw} onClick={add}>{busy ? "Setting up…" : `Turn on ${biometric()}`}</Btn></form>}
+        <Btn disabled={busy || !pw} submit>{busy ? "Setting up…" : `Turn on ${biometric()}`}</Btn></form>}
     </section>
   );
 }

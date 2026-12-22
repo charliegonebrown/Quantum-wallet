@@ -13,7 +13,7 @@ export default function Page() {
     <Screen title="Wallets" back="/" foot={<><Btn href="/create?add"><Icon n="plus" />Create a new wallet</Btn><Btn href="/create?add&restore" kind="ghost">Restore another wallet</Btn></>}>
       <ul>{wallets.map((w, i) => <WalletRow key={w.address} wallet={w} used={i === 0} rename={() => { setEditing(w); setName(w.name ?? ""); setFail(""); }} />)}</ul>
       <p className="mt-5 text-sm text-mute">Each wallet has its own key, password and backup file. Contacts are shared.</p>
-      {editing && <Sheet title="Rename wallet" close={() => setEditing(null)}><form className="space-y-4 pb-2" onSubmit={(e) => { e.preventDefault(); rename(); }}><Field label="Wallet name" maxLength={24} autoComplete="off" value={name} onChange={(e) => { setName(e.target.value); setFail(""); }} /><Fault>{fail}</Fault><Btn disabled={!name.trim()} onClick={rename}>Save</Btn></form></Sheet>}
+      {editing && <Sheet title="Rename wallet" close={() => setEditing(null)}><form className="space-y-4 pb-2" onSubmit={(e) => { e.preventDefault(); rename(); }}><Field label="Wallet name" maxLength={24} autoComplete="off" value={name} onChange={(e) => { setName(e.target.value); setFail(""); }} /><Fault>{fail}</Fault><Btn disabled={!name.trim()} submit>Save</Btn></form></Sheet>}
     </Screen>
   );
 }

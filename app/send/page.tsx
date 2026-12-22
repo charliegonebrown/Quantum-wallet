@@ -109,7 +109,7 @@ function Review({ wallet, q, name, twin, checked, busy, fail, clear, sign, send,
   const row = (k: string, v: React.ReactNode, warn?: boolean) => <div key={k} className="flex justify-between gap-6 py-3.5"><dt className="text-mute">{k}</dt><dd className={warn ? "text-warn" : ""}>{v}</dd></div>;
   const foot = checked ? (<><Btn disabled={!checked.ok || over || !!busy} onClick={send}>{busy || "Send now"}</Btn><Btn kind="ghost" disabled={!!busy} onClick={back}>Cancel</Btn></>)
     : finger ? (<><Btn disabled={over || !!busy} onClick={() => sign(() => openWithPasskey(wallet))}><Icon n="finger" />{busy || `Sign with ${biometric()}`}</Btn><Btn kind="ghost" disabled={!!busy} onClick={() => { setFinger(false); clear(); }}>Use password</Btn></>)
-    : <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (pw && !busy && !over) void sign(() => unlock(wallet, pw)); }}><Field label="Wallet password" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); clear(); }} /><Btn disabled={over || !pw || !!busy} onClick={() => sign(() => unlock(wallet, pw))}>{busy || "Sign and check"}</Btn></form>;
+    : <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (pw && !busy && !over) void sign(() => unlock(wallet, pw)); }}><Field label="Wallet password" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); clear(); }} /><Btn disabled={over || !pw || !!busy} submit>{busy || "Sign and check"}</Btn></form>;
   return (
     <Screen title="Review" back={busy ? () => {} : back} foot={foot}>
       <div className="card rounded-[28px] p-5"><p className="text-sm text-silver">You send</p>

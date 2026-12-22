@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 };
 // Each page load carries its own script nonce (proxy.ts), so none is prebuilt.
 export const dynamic = "force-dynamic";
-export const viewport: Viewport = { themeColor: "#0e0e10", colorScheme: "dark", viewportFit: "cover" };
+export const viewport: Viewport = { themeColor: "#0e0e10", colorScheme: "dark", viewportFit: "cover", interactiveWidget: "resizes-content" };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en"><body>

@@ -11,10 +11,10 @@ export function Sign({ wallet, label, act, disabled, back, kind }: { wallet: Sto
   const go = async (open: () => Promise<Uint8Array>) => { setBusy(true); setFail(""); await new Promise((r) => setTimeout(r, 60)); try { await act(open); setPw(""); } catch (e) { setFail((e as Error).message); } setBusy(false); };
   const off = busy || disabled || (!finger && !pw);
   return (
-    <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (!off && !finger) void go(() => unlock(wallet, pw)); }}>
+    <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (!off) void go(() => (finger ? openWithPasskey(wallet) : unlock(wallet, pw))); }}>
       {!finger && <Field label="Wallet password" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setFail(""); }} />}
       <Fault>{fail}</Fault>
-      <div className="pt-2"><Btn kind={kind} disabled={off} onClick={() => go(() => (finger ? openWithPasskey(wallet) : unlock(wallet, pw)))}>{finger && <Icon n="finger" />}{busy ? "Working…" : label}</Btn></div>
+      <div className="pt-2"><Btn kind={kind} disabled={off} submit>{finger && <Icon n="finger" />}{busy ? "Working…" : label}</Btn></div>
       {finger && <Btn kind="ghost" disabled={busy} onClick={() => { setFinger(false); setFail(""); }}>Use password</Btn>}
       {back && <Btn kind="ghost" disabled={busy} onClick={back}>Cancel</Btn>}
     </form>

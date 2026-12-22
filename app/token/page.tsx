@@ -1,5 +1,6 @@
 "use client";
 /** One token: how much there is, what to do with it, and what happened to it. SOL when no mint is named. */
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityList } from "@/components/activity-list";
 import { Big, DotChart, type Point } from "@/components/balance-card";
@@ -20,7 +21,7 @@ type Range = keyof typeof RANGES;
 export default function Page() { return <Gate>{(wallet) => <Token wallet={wallet} />}</Gate>; }
 
 function Token({ wallet }: { wallet: Stored }) {
-  const [mint] = useState(() => new URLSearchParams(location.search).get("mint") ?? "");
+  const mint = useSearchParams().get("mint") ?? "";
   const state = useWalletState(wallet.address), held = useTokens(wallet.address), activity = useHistory(wallet.address, 30), hide = usePrivate();
   const hidden = useHidden(), watched = useWatched(); const [range, setRange] = useState<Range>("All"); const [point, setPoint] = useState<Point | null>(null); const [copied, setCopied] = useState(false);
   const [info, setInfo] = useState<Awaited<ReturnType<typeof readMint>>>(null);

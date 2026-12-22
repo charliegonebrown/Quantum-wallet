@@ -46,7 +46,7 @@ function Locked({ wallet, open, popup }: { wallet: Stored; open: () => void; pop
         {finger && <Btn disabled={busy} onClick={() => go(() => openWithPasskey(wallet))}><Icon n="finger" />Unlock with {biometric()}</Btn>}
         <Field label="Wallet password" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setFail(""); }} />
         <Fault>{fail}</Fault>
-        <Btn kind={finger ? "ghost" : "primary"} disabled={busy || !pw} onClick={() => go(() => unlock(wallet, pw))}>{busy ? "Opening…" : "Unlock"}</Btn>
+        <Btn kind={finger ? "ghost" : "primary"} disabled={busy || !pw} submit>{busy ? "Opening…" : "Unlock"}</Btn>
       </form>
       <button onClick={() => setSheet("forgot")} className="safe-bottom mt-2 py-4 text-sm text-silver">Forgot your password?</button>
       {sheet === "wallets" && <Sheet title="Switch wallet" close={() => setSheet("")}><ul className="pb-2">{others.map((w) => <li key={w.address}><button onClick={() => switchWallet(w.address)} className="flex w-full items-center gap-3 py-3 text-left"><Avatar address={w.address} /><span><span className="block font-medium">{w.name}</span><span className="block font-mono text-xs text-mute">{short(w.address)}</span></span></button></li>)}</ul><p className="pb-3 text-sm text-mute">Each wallet opens with its own password.</p></Sheet>}

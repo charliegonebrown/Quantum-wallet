@@ -10,6 +10,9 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 .safe-top { padding-top: max(0.75rem, env(safe-area-inset-top)); }
 .safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
 
+/* Buttons that stay at the bottom: what scrolls under them fades out just above. */
+.foot::before { content: ""; position: absolute; inset: -20px 0 100%; background: linear-gradient(to top, #0e0e10, transparent); pointer-events: none; }
+
 /* The graphite card: the balance, and the amount being sent. */
 .card { background: linear-gradient(160deg, #3e3e45, #232327 72%); color: #f2f2f5; }
 
