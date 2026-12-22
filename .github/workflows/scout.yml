@@ -11,8 +11,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - run: |
-          M=https://dl.google.com/dl/android/maven2/com/google/androidbrowserhelper/androidbrowserhelper/2.8.0
-          curl -sf -o s.jar $M/androidbrowserhelper-2.8.0-sources.jar && unzip -qo s.jar -d s; cd s; find . -name "*.java" | grep trusted | head -60
-          for f in LauncherActivityMetadata LauncherActivity ShortcutTrampolineActivity ColdShortcutActivity; do echo "FILE $f"; find . -name "$f.java" -exec cat {} \; | grep -v "^ \*\|^/\*\|^import\|^//" | sed 's/^/L /'; done
-          curl -sf -o /tmp/h.aar $M/androidbrowserhelper-2.8.0.aar; cd /tmp && unzip -qo h.aar -d h && find h/res -type f | head -40 && cat h/res/values/values.xml | cut -c1-2500
+          git clone -q --depth 1 --branch v2.8.0 https://github.com/GoogleChrome/android-browser-helper s 2>/dev/null || git clone -q --depth 1 https://github.com/GoogleChrome/android-browser-helper s
+          cd s; git log -1 --format=%cd; D=androidbrowserhelper/src/main; ls $D/java/com/google/androidbrowserhelper/trusted
+          for f in LauncherActivityMetadata LauncherActivity ShortcutTrampolineActivity ColdShortcutActivity; do echo "FILE $f"; find $D -name "$f.java" -exec cat {} \; | sed 's/^/L /'; done
+          find $D/res -type f | xargs -I{} sh -c 'echo "RES {}"; sed "s/^/R /" {}' | cut -c1-240
+          echo "FILE demo"; find demos/twa-basic -name AndroidManifest.xml -exec cat {} \; | sed 's/^/D /'; find demos/twa-basic -name "styles.xml" -o -name "themes.xml" | xargs cat | sed 's/^/D /'
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --list 2>/dev/null | grep -oE "system-images;android-3[0-9][^ ]*(google_apis|google_apis_playstore);x86_64" | sort -u | tr '\n' ' ' | sed 's/^/IMAGES /'
