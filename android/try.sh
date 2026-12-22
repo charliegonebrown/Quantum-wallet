@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs the app on an emulated phone, opens it, and prints small pictures of what is on the screen.
 set -euo pipefail
-trap 'echo "--- stopped at line $LINENO"; tail -n 40 emulator.log 2>/dev/null; df -h / | tail -1' ERR
+trap 'echo "--- stopped at line $LINENO"; tail -n 15 emulator.log | cut -c1-200 2>/dev/null; df -h / | tail -1' ERR
 apk=$1 image="system-images;android-36;google_apis;x86_64"
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
 sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
@@ -41,6 +41,8 @@ adb shell am start -W -n $app/com.google.androidbrowserhelper.trusted.LauncherAc
 for n in 1 2 3 4 5 6; do shot "1-opening-$n"; done
 sleep 15; shot 2-open
 adb shell dumpsys activity activities | grep -E "topResumedActivity" | head -1 | tr -d '\r'
+if adb logcat -d | grep -q "FATAL EXCEPTION"; then adb logcat -d | grep -E "AndroidRuntime" | head -30; echo "The app stopped."; false; fi
+adb shell dumpsys shortcut | grep -A12 "io.github.charliegonebrown.talon" | grep -E "shortLabel|ShortcutInfo" | cut -c1-160 | head || true
 adb logcat -d | grep -E "TWALauncher|OriginVerif|DigitalAsset|TwaLauncher|AndroidRuntime|FATAL" | tail -20 || true
 # The page inside, driven like any other: is it full screen, and does the wallet work there?
 adb forward tcp:9222 localabstract:chrome_devtools_remote > /dev/null
