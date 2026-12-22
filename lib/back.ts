@@ -39,12 +39,13 @@ export function useSteps<T extends string>(first: T) {
   }, [first]);
   /** `instead` takes the place of this step, for one that can't be returned to. */
   const go = useCallback((next: T, instead = false) => {
+    if (sessionStorage.getItem("hunt")?.includes("nohist")) { setStep(next); return; }
     const state = window.history.state ?? {};
     window.history[instead ? "replaceState" : "pushState"]({ ...state, talon: next, talonDeep: (state.talonDeep ?? 0) + (instead ? 0 : 1) }, "");
     setStep(next);
     scrollTo(0, 0);
   }, []);
-  const back = useCallback(() => window.history.back(), []);
+  const back = useCallback(() => { if (sessionStorage.getItem("hunt")?.includes("nohist")) setStep(first); else window.history.back(); }, [first]);
   /** Straight back to the first step, however many there were on the way. */
   const home = useCallback(() => { const deep = window.history.state?.talonDeep ?? 0; if (deep) window.history.go(-deep); else go(first, true); }, [first, go]);
   return { step, go, back, home };
