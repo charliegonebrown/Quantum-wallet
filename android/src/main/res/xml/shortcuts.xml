@@ -1,0 +1,24 @@
+<!-- What a long press on the icon offers, as in app/manifest.ts. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="send" android:icon="@drawable/shortcut_send" android:shortcutShortLabel="@string/send">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="io.github.charliegonebrown.talon"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:data="https://quantum-wallet-green.vercel.app/send" />
+    </shortcut>
+    <shortcut android:shortcutId="receive" android:icon="@drawable/shortcut_receive" android:shortcutShortLabel="@string/receive">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="io.github.charliegonebrown.talon"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:data="https://quantum-wallet-green.vercel.app/receive" />
+    </shortcut>
+    <shortcut android:shortcutId="scan" android:icon="@drawable/shortcut_scan" android:shortcutShortLabel="@string/scan">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="io.github.charliegonebrown.talon"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:data="https://quantum-wallet-green.vercel.app/send?scan" />
+    </shortcut>
+</shortcuts>

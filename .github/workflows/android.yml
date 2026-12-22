@@ -54,6 +54,8 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.1.0"
           "$tools/zipalign" -c -P 16 4 unsigned/*.apk
           "$tools/apksigner" sign --key "$keys/android.pk8" --cert android/certificate.pem --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --min-sdk-version 26 --out talon.apk unsigned/*.apk
+        env:
+          DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}
       - name: Check
         run: |
           tools="$ANDROID_HOME/build-tools/36.1.0"
