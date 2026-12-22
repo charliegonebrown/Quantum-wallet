@@ -1,19 +1,47 @@
 "use client";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import { DotMark, Mark } from "@/components/mark";
+import { useEffect, useRef, useState } from "react";
+import { DotMark } from "@/components/mark";
 import { Avatar, Btn, Fault, Field, Icon, Sheet } from "@/components/ui";
 import { biometric } from "@/lib/device";
 import { hasPasskey, openWithPasskey } from "@/lib/passkey";
 import { isLocked, markUnlocked, removeWallet, subscribe, switchWallet, unlock, type Stored } from "@/lib/vault";
 import { short, useStored, useWallets } from "@/lib/wallet";
 
-/** While the page finds out whether there is a wallet: the mark, not a blank. */
-const Splash = () => <div aria-busy="true" className="grid min-h-dvh place-items-center text-bone"><Mark size={72} /></div>;
+/** When the falcon's first blink is over (globals.css), in ms, and where a tab notes that it has been seen. */
+const BLINK = 620, OPENED = "talon/opened";
+
+/**
+ * The loading screen while Talon opens. It is in the page as it arrives, so
+ * the falcon is there, and blinking, before any script is. Someone opening
+ * the app sees that blink out: a fraction of a second on a fast phone, and
+ * nothing extra on a slow one. Then the falcon fades into the app, or flies
+ * up to its place on the lock screen. `ready` is when what's behind can show.
+ */
+function Splash({ ready, brief, done }: { ready: boolean; brief: boolean; done: () => void }) {
+  const falcon = useRef<HTMLDivElement>(null), end = useRef(done); const [to, setTo] = useState<number | "fade" | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    const blink = brief || sessionStorage.getItem(OPENED) ? undefined : falcon.current?.getAnimations?.({ subtree: true })[0];
+    const left = blink ? Math.max(0, BLINK - Number(blink.currentTime ?? 0)) : 0;
+    sessionStorage.setItem(OPENED, "1");
+    const go = setTimeout(() => {
+      const place = document.getElementById("perch")?.getBoundingClientRect().top;
+      setTo(place === undefined ? "fade" : place - falcon.current!.getBoundingClientRect().top);
+    }, left), over = setTimeout(() => end.current(), left + 280);
+    return () => { clearTimeout(go); clearTimeout(over); };
+  }, [ready, brief]);
+  return (
+    <div role="status" aria-label="Opening Talon" className={`fixed inset-0 z-50 grid place-items-center ${to === null ? "" : "pointer-events-none"}`}>
+      <div className={`absolute inset-0 bg-ink transition-opacity duration-200 ${to === null ? "" : "opacity-0"}`} />
+      <div ref={falcon} style={typeof to === "number" ? { transform: `translateY(${to}px)` } : undefined} className={`relative transition duration-[250ms] ease-out ${to === "fade" ? "opacity-0" : ""}`}><DotMark size={148} blinks /></div>
+    </div>
+  );
+}
 
 /** Covers the app until the wallet in use opens it. */
 export function AppLock({ children }: { children: React.ReactNode }) {
-  const wallet = useStored(), path = usePathname(); const [locked, setLocked] = useState<boolean | null>(null);
+  const wallet = useStored(), path = usePathname(); const [locked, setLocked] = useState<boolean | null>(null); const [opening, setOpening] = useState(true);
   useEffect(() => {
     const check = () => setLocked(isLocked());
     const used = () => { if (!isLocked()) markUnlocked(); };
@@ -24,12 +52,14 @@ export function AppLock({ children }: { children: React.ReactNode }) {
     document.addEventListener("visibilitychange", shown);
     return () => { clearInterval(timer); stop(); for (const e of ["pointerdown", "keydown"]) removeEventListener(e, used); document.removeEventListener("visibilitychange", shown); };
   }, []);
-  if (wallet === undefined || locked === null) return <Splash />;
-  if (!wallet || !locked) return <>{children}</>;
-  return <Locked key={wallet.address} wallet={wallet} open={() => { markUnlocked(); setLocked(false); }} popup={path === "/connect"} />;
+  const ready = wallet !== undefined && locked !== null, popup = path === "/connect";
+  return (<>
+    {!ready ? null : wallet && locked ? <Locked key={wallet.address} wallet={wallet} open={() => { markUnlocked(); setLocked(false); }} popup={popup} opening={opening} /> : children}
+    {opening && <Splash ready={ready} brief={popup} done={() => setOpening(false)} />}
+  </>);
 }
 
-function Locked({ wallet, open, popup }: { wallet: Stored; open: () => void; popup: boolean }) {
+function Locked({ wallet, open, popup, opening }: { wallet: Stored; open: () => void; popup: boolean; opening: boolean }) {
   const [pw, setPw] = useState(""); const [busy, setBusy] = useState(false); const [fail, setFail] = useState(""); const [finger, setFinger] = useState(false);
   const [sheet, setSheet] = useState<"" | "wallets" | "forgot">(""); const others = useWallets().filter((w) => w.address !== wallet.address);
   useEffect(() => setFinger(hasPasskey(wallet.address)), [wallet]);
@@ -39,7 +69,7 @@ function Locked({ wallet, open, popup }: { wallet: Stored; open: () => void; pop
   };
   return (
     <main className="mx-auto flex min-h-dvh max-w-[430px] flex-col px-5">
-      <div className="grid flex-1 place-items-center pb-6 pt-16"><DotMark size={148} /></div>
+      <div className="grid flex-1 place-items-center pb-6 pt-16"><div id="perch" className={opening ? "invisible" : ""}><DotMark size={148} blinks={busy} /></div></div>
       <h1 className="text-center font-display text-3xl font-semibold">Talon is locked</h1>
       <p className="mb-7 mt-2 text-center text-mute">{others.length > 0 ? <button onClick={() => setSheet("wallets")} className="inline-flex items-center gap-1.5 rounded-full py-1 text-silver">{wallet.name ?? "Your wallet"}<Icon n="down" s={15} /></button> : wallet.name ?? "Your wallet"}</p>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (pw && !busy) void go(() => unlock(wallet, pw)); }}>

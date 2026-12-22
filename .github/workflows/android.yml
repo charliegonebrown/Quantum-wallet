@@ -1,0 +1,85 @@
+name: Android app
+
+# Builds the app in android/, signs it, and opens it on an emulated phone.
+on:
+  push:
+    paths: ["android/**", "public/.well-known/assetlinks.json", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: android-${{ github.ref }}
+
+jobs:
+  # Runs other people's code (Gradle and its plugins), so it gets no secrets.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: gradle -p android --no-daemon --console=plain assembleRelease
+      - run: ls -la android/build/outputs/apk/release/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned
+          path: android/build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
+
+  # Has the key, and runs only Google's signing tool from the runner's own Android SDK.
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: gh run download "$GITHUB_RUN_ID" -n unsigned -D unsigned
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Sign
+        run: |
+          keys="$RUNNER_TEMP/keys"; mkdir -m 700 "$keys"; trap 'rm -rf "$keys"' EXIT
+          node scripts/devnet-keys.mjs "$keys" android > /dev/null
+          if [ ! -f android/certificate.pem ]; then
+            openssl pkey -inform DER -in "$keys/android.pk8" -out "$keys/android.pem"
+            openssl req -new -x509 -key "$keys/android.pem" -sha256 -days 18263 -subj "/CN=Talon Wallet" -out android/certificate.pem
+            echo "No certificate yet. This one, which is public, belongs in android/certificate.pem:"; sed 's/^/CERT /' android/certificate.pem
+          fi
+          if ! cmp -s <(openssl pkey -inform DER -in "$keys/android.pk8" -pubout) <(openssl x509 -in android/certificate.pem -noout -pubkey); then
+            echo "::error::DEVNET_PAYER changed, so this isn't the key that signed the app people have. Android would refuse the update."; exit 1
+          fi
+          tools="$ANDROID_HOME/build-tools/36.1.0"
+          "$tools/zipalign" -c -P 16 4 unsigned/*.apk
+          "$tools/apksigner" sign --key "$keys/android.pk8" --cert android/certificate.pem --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --min-sdk-version 26 --out talon.apk unsigned/*.apk
+        env:
+          DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}
+      - name: Check
+        run: |
+          tools="$ANDROID_HOME/build-tools/36.1.0"
+          "$tools/apksigner" verify --verbose --print-certs talon.apk | grep -v "^WARNING"
+          "$tools/aapt2" dump badging talon.apk | grep -E "^package|sdkVersion|targetSdk|permission|application-label:|launchable"
+          print=$(openssl x509 -in android/certificate.pem -noout -fingerprint -sha256 | cut -d= -f2); echo "Fingerprint: $print"
+          grep -q "$print" public/.well-known/assetlinks.json || echo "::warning::public/.well-known/assetlinks.json doesn't name this certificate."
+          ls -la talon.apk; sha256sum talon.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: talon
+          path: talon.apk
+          if-no-files-found: error
+
+  try:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: gh run download "$GITHUB_RUN_ID" -n talon
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: android/try.sh talon.apk

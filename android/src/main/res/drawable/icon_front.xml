@@ -1,0 +1,7 @@
+<!-- Mark in components/mark.tsx, inside the part every launcher shows. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.46" android:scaleY="0.46" android:translateX="31.00" android:translateY="31.46">
+        <path android:fillColor="#f2f2f5" android:pathData="M50 32C63 28 82 20.5 97 9C97.5 27.5 88 38.8 74 43.2L65.5 46C62 47.2 60.6 49.4 60.3 53C60.8 69 56.5 79 50 89C43.5 79 39.2 69 39.7 53C39.4 49.4 38 47.2 34.5 46L26 43.2C12 38.8 2.5 27.5 3 9C18 20.5 37 28 50 32Z" />
+        <path android:fillColor="#f2f2f5" android:pathData="M65.05 55.06L84.92 48.22A12.2 12.2 0 1 1 65.05 55.06ZM34.95 55.06L15.08 48.22A12.2 12.2 0 1 0 34.95 55.06Z" />
+    </group>
+</vector>

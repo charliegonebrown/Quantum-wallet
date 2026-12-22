@@ -7,7 +7,7 @@
  *
  * Devnet only: whoever has DEVNET_PAYER can replace these programs.
  */
-import { createHmac, createPrivateKey, createPublicKey } from "node:crypto";
+import { createECDH, createHmac, createPrivateKey, createPublicKey } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -72,14 +72,15 @@ const keys = {
 if (!keys.payer.equals(secret)) throw new Error("DEVNET_PAYER is damaged: its two halves do not match.");
 
 const [folder, ...names] = process.argv.slice(2);
-const guardian = names.includes("guardian");
-const wanted = names.filter((name) => name !== "guardian");
+const guardian = names.includes("guardian"), android = names.includes("android");
+const wanted = names.filter((name) => name !== "guardian" && name !== "android");
 const unknown = wanted.find((name) => !(name in keys));
 if (unknown || (folder && names.length === 0)) throw new Error(`Which keys? Not: ${unknown ?? "none"}`);
 for (const [name, bytes] of Object.entries(keys)) {
   console.log(`${name}=${base58Encode(bytes.subarray(32))}`);
   if (wanted.includes(name)) writeFileSync(join(folder, `${name}.json`), JSON.stringify([...bytes]), { mode: 0o600 });
 }
+if (android) writeFileSync(join(folder, "android.pk8"), androidKey(), { mode: 0o600 });
 if (guardian) writeFileSync(join(folder, "guardian.json"), JSON.stringify([...guardianSeed()]), { mode: 0o600 });
 
 /**
@@ -90,4 +91,20 @@ if (guardian) writeFileSync(join(folder, "guardian.json"), JSON.stringify([...gu
  */
 function guardianSeed() {
   return createHmac("sha512", seed).update("quantum-wallet/devnet/falcon-guardian/v1").digest().subarray(0, 48);
+}
+
+/**
+ * The key that signs the Android app, as PKCS#8. Android takes an update only
+ * from the key that signed the app it replaces: android/certificate.pem says
+ * which that is.
+ */
+function androidKey() {
+  const curve = createECDH("prime256v1");
+  // A hash is out of the curve's range about once in four billion: then the next one.
+  for (let n = 1; ; n++) {
+    try { curve.setPrivateKey(createHmac("sha256", seed).update(`quantum-wallet/android-signing/v${n}`).digest()); } catch { continue; }
+    const point = curve.getPublicKey(), text = (bytes) => Buffer.from(bytes).toString("base64url");
+    const jwk = { kty: "EC", crv: "P-256", d: text(Buffer.from(curve.getPrivateKey("hex").padStart(64, "0"), "hex")), x: text(point.subarray(1, 33)), y: text(point.subarray(33)) };
+    return createPrivateKey({ key: jwk, format: "jwk" }).export({ type: "pkcs8", format: "der" });
+  }
 }

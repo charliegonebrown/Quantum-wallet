@@ -1,0 +1,36 @@
+plugins { id "com.android.application" version "9.5.3" }
+
+/**
+ * Talon for Android: the site, full screen, in the phone's own browser. There
+ * is no code of ours here and no copy of the app, so it never needs updating
+ * when the site does. The site vouches for this app, by its signature, in
+ * public/.well-known/assetlinks.json; without that Chrome shows an address bar.
+ */
+android {
+    namespace = "io.github.charliegonebrown.talon"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "io.github.charliegonebrown.talon"
+        minSdk = 26
+        targetSdk = 36
+        // Both go up with each release: Android refuses to go back.
+        versionCode = 1
+        versionName = "1.0"
+    }
+    buildTypes {
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    // A block only Google Play can read has no place in a file people download.
+    dependenciesInfo { includeInApk = false }
+}
+
+// Google's own library for this kind of app.
+dependencies { implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.8.0" }

@@ -243,16 +243,16 @@ export function store(vault: Stored) {
     // Another tab made one meanwhile. Replacing it could lose its only key.
     throw new Error("There is already a wallet on this device. Reload the page.");
   }
+  markUnlocked(); // First: saving makes the app look again at whether it is locked.
   save({ ...vault, name: vault.name ?? current?.name ?? freeName(readWallets()) }, readOthers());
-  markUnlocked();
 }
 
 /** Adds a wallet and starts using it. One already here is used instead. */
 export function addWallet(vault: Stored) {
   const all = readWallets(), known = all.find((w) => w.address === vault.address);
   const next = known ? { ...known, backedUp: known.backedUp || vault.backedUp } : { ...vault, name: vault.name ?? freeName(all) };
+  markUnlocked(); // First, as above: someone who just made a wallet mustn't meet the lock screen.
   save(next, all.filter((w) => w.address !== vault.address));
-  markUnlocked();
 }
 
 export function switchWallet(address: string) {

@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { useEffect, useRef, useState } from "react";
 import { DotFalcon } from "@/components/dot-falcon";
 import { Mark } from "@/components/mark";

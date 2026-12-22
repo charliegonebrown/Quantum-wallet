@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { useEffect, useState } from "react";
 import { Coin } from "@/components/ui";
 import { readMint, type Token } from "@/lib/chain";

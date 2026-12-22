@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { ActivityList } from "@/components/activity-list";
 import { BalanceCard } from "@/components/balance-card";
 import { Activate, Gate } from "@/components/gate";
