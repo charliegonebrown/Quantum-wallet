@@ -26,6 +26,9 @@
             </intent-filter>
         </activity>
 
+        <!-- The library switches this on or off each time it starts, and stops if it isn't here. -->
+        <activity android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity" android:exported="false" />
+
         <!-- Hands the loading picture to the browser, so it stays up until Talon's own is there. -->
         <provider
             android:name="androidx.core.content.FileProvider"
