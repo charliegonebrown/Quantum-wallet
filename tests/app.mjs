@@ -249,6 +249,8 @@ try {
   check((await page.getByRole("link", { name: /Add test SOL/ }).count()) === 0, "adding SOL is ticked off the setup list");
   await shot("5-home");
 
+  const logo = page.locator('main img[src="/coins/sol.svg"]').first();
+  check(await logo.evaluate((i) => i.complete && i.naturalWidth > 0), "SOL shows Solana's own logo");
   await page.getByRole("button", { name: "Hide balances" }).click();
   check(!(await page.locator("main").innerText()).includes("0.02"), "balances can be hidden from the screen");
   await page.getByRole("button", { name: "Show balances" }).click();
@@ -391,6 +393,7 @@ try {
   await shot("10-home-token");
   await page.getByText("Unverified. Could be a scam.").click();
   await page.getByText("Talon doesn't know this token").waitFor();
+  check((await page.locator("main img").count()) === 0, "a token Talon doesn't know can't wear a known coin's logo");
   await shot("10b-token");
   await page.getByRole("link", { name: "Send" }).click();
   await page.getByText(/Available 10 /).waitFor({ timeout: 90_000 });
@@ -562,7 +565,7 @@ try {
   await shot("26-search");
   await page.goto(APP);
   await page.getByText("Watching. You hold none yet.").waitFor({ timeout: 90_000 });
-  check(true, "an imported token shows on the home screen before any is held");
+  check(await page.locator('main img[src="/coins/usdc.svg"]').evaluate((i) => i.complete && i.naturalWidth > 0), "an imported token shows on the home screen before any is held, with its own logo");
   await shot("27-home-watched");
   await page.goto(`${APP}/explore`);
   await page.getByRole("heading", { name: "Get test SOL" }).waitFor();

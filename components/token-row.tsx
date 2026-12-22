@@ -13,7 +13,7 @@ export function TokenRow({ mint, symbol, name, note, amount, decimals = 9 }: { m
   const hide = usePrivate();
   return (
     <Link href={mint ? `/token?mint=${mint}` : "/token"} className="flex items-center gap-3 py-3">
-      <Coin mint={mint ?? "SOL"} symbol={symbol} />
+      <Coin mint={mint ?? "SOL"} />
       <span className="min-w-0 flex-1"><span className="block truncate font-medium">{name}</span>{note && <span className="block truncate text-sm text-mute">{note}</span>}</span>
       {amount === undefined ? <span className="dots h-3 w-14" /> : <span className="shrink-0 font-medium">{hide ? DOTS : brief(amount, decimals)}{symbol && <span className="font-normal text-mute"> {symbol}</span>}</span>}
     </Link>

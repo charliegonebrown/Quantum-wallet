@@ -21,7 +21,7 @@ function Tokens({ wallet }: { wallet: Stored }) {
     <Screen title="Tokens" back="/">
       {!value ? (error ? <p className="text-mute">{error}</p> : <Loading />) : (<>
         {shown.length ? <ul>{shown.map((h) => { const off = hidden.includes(h.mint); return (
-          <li key={h.account} className="flex items-center gap-3 py-3"><span className={`flex min-w-0 flex-1 items-center gap-3 ${off ? "opacity-45" : ""}`}><Coin mint={h.mint} symbol={h.known ? h.symbol : undefined} />
+          <li key={h.account} className="flex items-center gap-3 py-3"><span className={`flex min-w-0 flex-1 items-center gap-3 ${off ? "opacity-45" : ""}`}><Coin mint={h.mint} />
             <span className="min-w-0"><span className="block truncate font-medium">{h.symbol}</span><span className="block text-sm text-mute">{brief(h.amount, h.decimals)}{h.known ? "" : ", unverified"}</span></span></span>
             <Chip on={off} label={`${off ? "Show" : "Hide"} ${h.symbol}`} onClick={() => setHidden(h.mint, !off)}>{off ? "Show" : "Hide"}</Chip></li>); })}</ul> : <p className="py-2 text-mute">No tokens yet. Ones sent to this wallet show here.</p>}
         {shown.length > 0 && <p className="mt-1 text-sm text-mute">A hidden token stays in your wallet. It only leaves your home screen and activity.</p>}
