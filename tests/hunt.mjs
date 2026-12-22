@@ -7,16 +7,11 @@ const send = async (p) => { await p.getByRole("link", { name: "Send", exact: tru
 const sheet = async (p) => { await p.getByRole("button", { name: /Sending SOL/ }).click(); await p.getByRole("dialog").getByText("Solana").waitFor(); await p.waitForTimeout(300); };
 const load = async (p) => { await p.goto(`${APP}/settings`); await p.getByRole("heading", { name: "Settings" }).waitFor(); };
 const paths = {
-  "create, load": [create, load],
-  "create, home, load": [create, later, load],
-  "home, send, load": [create, later, send, load],
-  "home, send, sheet open, load": [create, later, send, sheet, load],
   "home, send, sheet, back, load": [create, later, send, sheet, async (p) => { await p.goBack(); await p.getByRole("dialog").waitFor({ state: "detached" }); }, load],
-  "home, send, sheet, close button, load": [create, later, send, sheet, async (p) => { await p.getByRole("button", { name: "Close" }).click(); await p.getByRole("dialog").waitFor({ state: "detached" }); }, load],
-  "download, load": [create, async (p) => { await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "Download backup file" }).click()]); }, load],
-  "download, home, load": [create, async (p) => { const [d] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "Download backup file" }).click()]); await d.saveAs("/tmp/b.json"); }, later, load],
+  "home, send, sheet, back, reload": [create, later, send, sheet, async (p) => { await p.goBack(); await p.getByRole("dialog").waitFor({ state: "detached" }); }, async (p) => { await p.reload(); await p.getByLabel("Amount in SOL").waitFor(); }],
 };
-for (const sw of ["allow", "block"]) for (const [name, steps] of Object.entries(paths)) {
+console.log("RESULT engine", (await (await webkit.launch()).version()));
+for (const sw of ["allow"]) for (const [name, steps] of Object.entries(paths)) {
   const results = [];
   for (let n = 0; n < 3; n++) {
     const browser = await webkit.launch(), context = await browser.newContext({ ...devices["iPhone 14"], acceptDownloads: true, serviceWorkers: sw }), page = await context.newPage(); page.setDefaultTimeout(20_000);
