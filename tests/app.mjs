@@ -77,8 +77,22 @@ try {
   const landing = await (await fetch(`${APP}/about`)).text();
   check(landing.includes("A wallet a quantum computer can") && /property="og:image" content="https:/.test(landing), "and is there without scripts, with a picture for shared links");
 
+  // The loading screen, with every script held back: it can't depend on any.
+  const quiet = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" }), opening = await quiet.newPage();
+  await opening.route(/_next\/static\/.*\.js/, (r) => r.abort());
+  await opening.goto(APP);
+  await opening.getByRole("status", { name: "Opening Talon" }).waitFor();
+  const eye = (at) => opening.locator(".blink").first().evaluate((e, ms) => { for (const a of e.getAnimations()) { a.pause(); a.currentTime = ms; } return e.getBoundingClientRect().height; }, at);
+  const wideOpen = await eye(0), closed = await eye(385);
+  await shot("0c-opening", opening);
+  check(closed < wideOpen * 0.6 && Math.abs((await eye(1000)) - wideOpen) < 1, "the falcon blinks while Talon opens, before any script has loaded");
+  await quiet.close();
+
+  const opened = Date.now();
   await page.goto(APP);
   await page.getByText("A Solana wallet held by a post-quantum key").waitFor();
+  await page.getByRole("status", { name: "Opening Talon" }).waitFor({ state: "detached" });
+  check(Date.now() - opened < 6000, `and makes way at once  (${Date.now() - opened} ms in all)`);
   await shot("1-welcome");
 
   await page.getByRole("link", { name: "Create wallet" }).click();
@@ -87,8 +101,10 @@ try {
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Confirm password").fill(PASSWORD);
   await shot("2-create");
+  const made = Date.now();
   await page.getByRole("button", { name: "Create wallet" }).click();
-  await page.getByText("Save your backup file").waitFor({ timeout: 60_000 });
+  await page.getByText("Save your backup file").or(page.getByText("Talon is locked")).first().waitFor({ timeout: 60_000 });
+  check((await page.getByText("Talon is locked").count()) === 0, `a new wallet goes straight on to its backup, not to the lock screen  (${Date.now() - made} ms)`);
   const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem("quantum-wallet/v1")));
   const address = (await stored()).address;
   console.log(`      wallet ${address}`);
@@ -229,6 +245,21 @@ try {
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("heading", { name: "Settings" }).waitFor();
   check(here() === "/settings", "Back returns to the screen before, not always to the wallet");
+  // On a slow connection a tap still answers at once: the screens in sight were fetched ahead.
+  await page.goto(APP); await page.getByRole("heading", { name: "Tokens" }).waitFor(); await sleep(2500);
+  await cdp.send("Network.enable");
+  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 1500, downloadThroughput: 50_000, uploadThroughput: 50_000 });
+  const waits = [];
+  for (const [link, title] of [["Explore", "Explore"], ["Settings", "Settings"], ["Activity", "Activity"]]) {
+    const tapped = Date.now();
+    await page.getByRole("link", { name: link, exact: true }).click();
+    await page.getByRole("heading", { name: title, level: 1 }).waitFor();
+    waits.push(Date.now() - tapped);
+  }
+  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  check(Math.max(...waits) < 1000, `screens open at once with 1.5 s of delay on the line  (${waits.join(", ")} ms)`);
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("heading", { name: "Settings", level: 1 }).waitFor();
   await page.getByRole("link", { name: "Wallet", exact: true }).click();
 
   await page.getByRole("link", { name: "Scan a QR code" }).click();

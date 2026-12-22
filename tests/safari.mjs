@@ -13,6 +13,17 @@ const problems = [];
 page.on("pageerror", (e) => problems.push(e.message));
 const shot = async (name) => { const small = await page.screenshot({ type: "jpeg", quality: 45, scale: "css" }); console.log(`SHOT ${name} ${small.toString("base64")}`); };
 try {
+  // The loading screen, with every script held back.
+  const quiet = await browser.newContext({ ...devices["iPhone 14"], serviceWorkers: "block" }), opening = await quiet.newPage();
+  await opening.route(/_next\/static\/.*\.js/, (r) => r.abort());
+  await opening.goto(APP);
+  await opening.getByRole("status", { name: "Opening Talon" }).waitFor();
+  const eye = (at) => opening.locator(".blink").first().evaluate((e, ms) => { for (const a of e.getAnimations()) { a.pause(); a.currentTime = ms; } return e.getBoundingClientRect().height; }, at);
+  const wideOpen = await eye(0), closed = await eye(385);
+  console.log(`SHOT i0-opening ${(await opening.screenshot({ type: "jpeg", quality: 45, scale: "css" })).toString("base64")}`);
+  check(closed < wideOpen * 0.6, "the falcon blinks while Talon opens");
+  await quiet.close();
+
   await page.goto(APP);
   await page.getByText("On iPhone, install Talon first").waitFor();
   await page.waitForTimeout(1200);
@@ -30,7 +41,8 @@ try {
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Confirm password").fill(PASSWORD);
   await page.keyboard.press("Enter");
-  await page.getByText("Save your backup file").waitFor({ timeout: 60_000 });
+  await page.getByText("Save your backup file").or(page.getByText("Talon is locked")).first().waitFor({ timeout: 60_000 });
+  check((await page.getByText("Talon is locked").count()) === 0, "a new wallet goes straight on to its backup");
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download backup file" }).click()]);
   await download.saveAs("shots/iphone-backup.json");
   // As it comes back from Drive or a chat: another name, and no longer known as JSON.
