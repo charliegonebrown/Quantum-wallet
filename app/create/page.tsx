@@ -13,7 +13,7 @@ import { isApple, isInstalled } from "@/lib/device";
 import { addWallet, createVault, type Stored } from "@/lib/vault";
 import { useStored } from "@/lib/wallet";
 
-const Heading = ({ children }: { children: React.ReactNode }) => <h2 className="font-display text-3xl font-semibold leading-tight">{children}</h2>;
+const Heading = ({ children }: { children: React.ReactNode }) => <h2 className="text-balance font-display text-3xl font-semibold leading-tight">{children}</h2>;
 const Steps = ({ at }: { at: number }) => <span role="img" aria-label={`Step ${at} of 3`} className="flex gap-1.5">{[1, 2, 3].map((i) => <span key={i} className={`h-2 w-2 rounded-full ${i <= at ? "bg-bone" : "bg-raised"}`} />)}</span>;
 
 export default function Page() {

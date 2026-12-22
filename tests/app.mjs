@@ -360,8 +360,10 @@ try {
   await page.getByRole("button", { name: "Sign with fingerprint" }).click();
   await page.getByRole("button", { name: "Send now" }).click();
   await page.getByText(/2\.5 .* sent/).waitFor({ timeout: 120_000 });
-  const theirs = await connection.getAccountInfo(await ata(friend, mint.publicKey));
-  check(new DataView(Uint8Array.from(theirs.data).buffer).getBigUint64(64, true) === 2_500_000n, "a token signed for with a fingerprint arrives in full");
+  // The node asked here can be a moment behind the one that told the app.
+  let theirs = null;
+  for (let i = 0; i < 20 && !theirs; i++) { theirs = await connection.getAccountInfo(await ata(friend, mint.publicKey)); if (!theirs) await sleep(1500); }
+  check(!!theirs && new DataView(Uint8Array.from(theirs.data).buffer).getBigUint64(64, true) === 2_500_000n, "a token signed for with a fingerprint arrives in full");
   const spent = feeBefore - Number(await connection.getBalance(relayer));
   check(spent <= 20_000, `the sender pays for the receiver's token account, not the relayer  (${spent} lamports)`);
   for (const [what, change] of [["another token amount", { lamports: "9000000" }], ["another token", { token: { ...sendBody.token, mint: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU" } }], ["SOL instead of the token", { token: undefined }]]) {
@@ -471,6 +473,9 @@ try {
     const back = staked - 3 * 5000;
     for (let i = 0; i < 20 && Number(await connection.getBalance(me)) < back; i++) await sleep(2000);
     check(Number(await connection.getBalance(me)) === back, "unstaked and withdrawn: every lamport comes back, less three network fees");
+    await page.goto(`${APP}/activity`);
+    for (const what of ["Staked", "Started unstaking", "Withdrew stake"]) await page.getByText(what, { exact: true }).first().waitFor({ timeout: 90_000 });
+    check(true, "activity names staking for what it is");
     await page.goto(`${APP}/send?to=${payer.publicKey.toBase58()}`);
     await page.getByText(/Available 1\.0/).waitFor({ timeout: 90_000 });
     await page.getByPlaceholder("0", { exact: true }).fill("1.01");
@@ -575,6 +580,10 @@ try {
   check(Number(await connection.getBalance(relayer)) === relayerBeforeApp, "a site's transaction repays its fee too: the relayer ends where it began");
   for (let i = 0; i < 20 && Number(await connection.getBalance(friend)) === friendBefore; i++) await sleep(2000);
   check(Number(await connection.getBalance(friend)) === friendBefore + 1_000_000, "the site's payment arrives, signed with Falcon");
+  await page.goto(`${APP}/activity`);
+  await page.getByRole("button", { name: /Sent.*Ada.*0\.001 / }).click({ timeout: 90_000 });
+  await page.getByRole("dialog").getByText("Paid through Talon Connect").waitFor();
+  check(true, "and shows in activity with the note it carried");
 
   // A site that tries to take a token account away is refused, before any password.
   await appTx([new TransactionInstruction({ programId: new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"), keys: [{ pubkey: mine, isSigner: false, isWritable: true }, { pubkey: me, isSigner: true, isWritable: false }], data: Buffer.from([6, 2, 1, ...friend.toBytes()]) })]);
@@ -705,6 +714,11 @@ try {
   await page.getByText("Ready", { exact: true }).waitFor({ timeout: 120_000 });
   await page.getByRole("button", { name: "Finish" }).click();
   await paid(had + 13_000_000, "and goes out once it has waited");
+
+  await page.goto(`${APP}/activity`);
+  for (const what of ["Opened a vault", "Moved to vault", "Sent from vault", "Asked to send from vault"]) await page.getByText(what, { exact: true }).first().waitFor({ timeout: 90_000 });
+  await shot("8c-activity-vault");
+  check((await page.getByText(/Sent.*−0\.0000/).count()) === 0, "activity names what the vault did, and no fee is shown as a payment");
 
   // The phone is stolen: a new wallet, and the recovery file.
   const vaultOf = async () => (await page.evaluate(() => JSON.parse(localStorage.getItem("quantum-wallet/v1")))).address;

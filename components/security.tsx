@@ -53,7 +53,7 @@ export function BackupPanel({ wallet }: { wallet: Stored }) {
   const name = `talon-${wallet.address.slice(0, 6)}.json`;
   const tested = (opened: Stored) => { if (opened.address !== wallet.address) setFail("That file works, but it's for a different wallet."); else { setFail(""); store({ ...wallet, backedUp: true }); } };
   return (<>
-    <h2 className="font-display text-3xl font-semibold leading-tight">{wallet.backedUp ? "Your backup works" : "Save your backup file"}</h2>
+    <h2 className="text-balance font-display text-3xl font-semibold leading-tight">{wallet.backedUp ? "Your backup works" : "Save your backup file"}</h2>
     <p className="mb-6 mt-3 text-silver">It holds your key, locked with your password. Keep it somewhere other than this phone. Without both the file and the password, nobody can recover this wallet.</p>
     <div className="space-y-2">
       <Btn kind={wallet.backedUp || saved ? "ghost" : "primary"} onClick={() => { saveFile(backupText(wallet), name); setSaved(true); }}><Icon n="download" />Download backup file</Btn>

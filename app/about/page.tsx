@@ -31,7 +31,7 @@ export default function About() {
         <section className="grid items-center gap-4 pb-20 md:grid-cols-[1fr_1.05fr] md:pb-28 md:pt-6">
           <DotFalcon className="order-first h-[46vh] max-h-[440px] w-full md:order-last md:h-[600px] md:max-h-none" />
           <div>
-            <h1 className="font-display text-[clamp(2.7rem,7vw,5.4rem)] font-semibold leading-[0.97] tracking-[-0.03em]">A wallet a quantum computer can&apos;t open.</h1>
+            <h1 className="text-balance font-display text-[clamp(2.7rem,7vw,5.4rem)] font-semibold leading-[0.97] tracking-[-0.03em]">A wallet a quantum computer can&apos;t open.</h1>
             <p className="mt-6 max-w-[33rem] text-lg leading-relaxed text-silver">Talon is a Solana wallet held by a Falcon-512 key, a post-quantum signature chosen by NIST. There is no ordinary key behind it for a quantum computer to break.</p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/" className={`rounded-full bg-bone px-7 py-4 font-semibold text-ink ${ring}`}>Open Talon</Link>
@@ -42,7 +42,7 @@ export default function About() {
         </section>
 
         <section className="grid gap-6 py-16 md:grid-cols-[1fr_1.4fr] md:py-24">
-          <h2 className="font-display text-3xl font-semibold leading-tight tracking-[-0.02em] md:text-4xl">Why the key matters</h2>
+          <h2 className="text-balance font-display text-3xl font-semibold leading-tight tracking-[-0.02em] md:text-4xl">Why the key matters</h2>
           <div className="max-w-[38rem] space-y-4 text-lg leading-relaxed text-silver">
             <p>Every ordinary Solana wallet is guarded by one Ed25519 key, and on Solana your address is that key&apos;s public half. A large enough quantum computer could work back from it to the private key, and everything it guards.</p>
             <p>Talon&apos;s key is built on lattice maths that no known quantum attack can solve. Breaking it would need something new, not just a bigger machine.</p>
@@ -50,7 +50,7 @@ export default function About() {
         </section>
 
         <section id="how" className="scroll-mt-6 py-16 md:py-24">
-          <h2 className="font-display text-3xl font-semibold leading-tight tracking-[-0.02em] md:text-4xl">How a transfer stays yours</h2>
+          <h2 className="text-balance font-display text-3xl font-semibold leading-tight tracking-[-0.02em] md:text-4xl">How a transfer stays yours</h2>
           <ol className="mt-10 grid gap-10 md:grid-cols-3">
             {steps.map(([title, text], i) => (
               <li key={title}>
@@ -63,14 +63,14 @@ export default function About() {
         </section>
 
         <section className="py-16 md:py-24">
-          <h2 className="font-display text-3xl font-semibold leading-tight tracking-[-0.02em] md:text-4xl">Everything a wallet does</h2>
+          <h2 className="text-balance font-display text-3xl font-semibold leading-tight tracking-[-0.02em] md:text-4xl">Everything a wallet does</h2>
           <dl className="mt-10 grid gap-x-12 gap-y-9 sm:grid-cols-2 lg:grid-cols-3">
             {features.map(([title, text]) => <div key={title}><dt className="font-display text-xl font-semibold">{title}</dt><dd className="mt-2 leading-relaxed text-mute">{text}</dd></div>)}
           </dl>
         </section>
 
         <section className="grid gap-6 py-16 md:grid-cols-[1fr_1.4fr] md:py-24">
-          <h2 className="font-display text-3xl font-semibold leading-tight tracking-[-0.02em] md:text-4xl">What it doesn&apos;t cover</h2>
+          <h2 className="text-balance font-display text-3xl font-semibold leading-tight tracking-[-0.02em] md:text-4xl">What it doesn&apos;t cover</h2>
           <div className="max-w-[38rem] space-y-4 text-lg leading-relaxed text-silver">
             <p>Solana&apos;s validators still sign with ordinary keys. Only Solana can change that, and it would affect every wallet alike.</p>
             <p>Talon is a beta on devnet and hasn&apos;t been audited yet. Nobody can get your wallet back without your backup file and its password, not even us.</p>

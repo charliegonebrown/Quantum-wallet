@@ -24,7 +24,7 @@ function Welcome() {
     <main className="flex flex-1 flex-col px-5">
       <div className="safe-top flex items-center gap-2.5"><Mark size={28} /><span className="font-display text-lg font-semibold">Talon</span></div>
       <DotFalcon className="min-h-[220px] w-full flex-1" />
-      <h1 className="font-display text-[34px] font-semibold leading-[1.08] tracking-tight">A Solana wallet held by a post-quantum key</h1>
+      <h1 className="font-display text-balance text-[34px] font-semibold leading-[1.08] tracking-tight">A Solana wallet held by a post-quantum key</h1>
       <p className="mt-3 text-silver">Your Falcon-512 key is made on this device, and only its signature can move your SOL.</p>
       <div className="safe-bottom mt-6 space-y-2">
         {place === "app" && <Notice action={<Chip onClick={async () => setCopied(await copyText(location.origin))}>{copied ? "Copied" : "Copy link"}</Chip>}>You&apos;re inside another app&apos;s browser, which can lose your wallet. Open Talon in Chrome or Safari first.</Notice>}

@@ -22,7 +22,7 @@ const useNow = () => { const [now, setNow] = useState(() => Date.now() / 1000); 
 const Waits = ({ value, onChange }: { value: number; onChange: (v: number) => void }) => (
   <div role="group" aria-label="Waiting period" className="flex flex-wrap gap-2">{DELAYS.map(([v, text]) => <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)} className={`min-h-11 rounded-full px-4 text-sm font-semibold ${v === value ? "bg-bone text-ink" : "bg-panel text-silver"}`}>{text}</button>)}</div>
 );
-const Heading = ({ children }: { children: React.ReactNode }) => <h2 className="font-display text-3xl font-semibold leading-tight">{children}</h2>;
+const Heading = ({ children }: { children: React.ReactNode }) => <h2 className="text-balance font-display text-3xl font-semibold leading-tight">{children}</h2>;
 const Rows = ({ rows }: { rows: [string, React.ReactNode][] }) => <dl className="divide-y divide-line/60 rounded-[24px] bg-panel px-5">{rows.map(([k, v]) => <div key={k} className="flex justify-between gap-6 py-4"><dt className="text-mute">{k}</dt><dd className="text-right">{v}</dd></div>)}</dl>;
 
 export default function Page() { return <Gate>{(wallet) => <Vaults key={wallet.address} wallet={wallet} />}</Gate>; }
