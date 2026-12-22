@@ -80,7 +80,7 @@ export function Screen({ title, back, side, foot, children }: { title: string; b
           <span className="grid min-w-11 place-items-center">{side}</span>
         </header>
       ) : (
-        <header className="safe-top flex min-h-11 items-center justify-between px-5 pb-5"><h1 className="font-display text-[28px] font-semibold leading-tight">{title}</h1>{side}</header>
+        <header className="safe-top flex items-center justify-between px-5 pb-5"><h1 className="mt-2 font-display text-[28px] font-semibold leading-tight">{title}</h1>{side}</header>
       )}
       <div className="flex-1 px-5 pb-6">{children}</div>
       {foot && <div className="foot safe-bottom sticky bottom-0 z-10 space-y-2 bg-ink px-5 pt-2">{foot}</div>}
@@ -90,7 +90,7 @@ export function Screen({ title, back, side, foot, children }: { title: string; b
 
 /** `submit` sends the form it is in, as Enter on the keyboard then does too. */
 export function Btn({ children, onClick, href, kind = "primary", disabled, replace, submit }: { children: React.ReactNode; onClick?: () => void; href?: string; kind?: "primary" | "ghost" | "danger"; disabled?: boolean; replace?: boolean; submit?: boolean }) {
-  const look = { primary: "bg-bone text-ink active:bg-silver", ghost: "bg-panel text-bone active:bg-raised", danger: "bg-warn text-ink active:opacity-80" }[kind];
+  const look = { primary: "bg-bone text-ink active:bg-silver", ghost: "bg-bone/[.09] text-bone active:bg-bone/[.16]", danger: "bg-warn text-ink active:opacity-80" }[kind];
   const c = `flex min-h-14 w-full items-center justify-center gap-2 rounded-full px-5 text-base font-semibold disabled:opacity-35 ${look}`;
   return href && !disabled ? <Link href={href} replace={replace} className={c}>{children}</Link> : <button type={submit ? "submit" : "button"} onClick={onClick} disabled={disabled} className={c}>{children}</button>;
 }

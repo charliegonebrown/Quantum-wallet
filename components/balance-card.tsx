@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Icon } from "@/components/ui";
 import { copyText } from "@/lib/copy";
@@ -53,8 +54,8 @@ export function Big({ units, decimals = 9, symbol = "SOL", most = 4 }: { units?:
 }
 
 export function BalanceCard({ address, spendable, txs }: { address: string; spendable?: number; txs?: Tx[] }) {
-  const hide = usePrivate(); const [point, setPoint] = useState<Point | null>(null); const [copied, setCopied] = useState(false);
-  const copy = async () => { if (await copyText(address)) { setCopied(true); setTimeout(() => setCopied(false), 1800); } else location.assign("/receive"); };
+  const router = useRouter(), hide = usePrivate(); const [point, setPoint] = useState<Point | null>(null); const [copied, setCopied] = useState(false);
+  const copy = async () => { if (await copyText(address)) { setCopied(true); setTimeout(() => setCopied(false), 1800); } else router.push("/receive"); };
   return (
     <section aria-label="Balance" className="card mt-4 rounded-[28px] p-5">
       <div className="flex items-center justify-between text-sm">

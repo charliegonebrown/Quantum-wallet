@@ -35,7 +35,7 @@ See [SECURITY.md](SECURITY.md).
 
 | Where | What it proves |
 |---|---|
-| `.github/workflows/app.yml` | The whole app in a browser on live devnet, then a load test. On every push |
+| `.github/workflows/app.yml` | The whole app in a browser on live devnet, the first steps again on an iPhone's browser engine, then a load test. On every push |
 | `.github/workflows/programs.yml` | Attacks on the programs, and every vault rule, on a local validator |
 | `.github/workflows/verify.yml` | That devnet runs exactly this source, and who can upgrade it. Weekly |
 | `.github/workflows/devnet.yml` | Builds, deploys and tests the programs. Started by hand |

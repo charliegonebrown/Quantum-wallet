@@ -8,10 +8,12 @@ import { renameWallet, switchWallet, type Stored } from "@/lib/vault";
 import { short, useWalletState, useWallets } from "@/lib/wallet";
 export default function Page() {
   const wallets = useWallets(); const [editing, setEditing] = useState<Stored | null>(null); const [name, setName] = useState(""); const [fail, setFail] = useState("");
+  // The one in use is kept first; here each stays in its place, whichever that is.
+  const list = [...wallets].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "", undefined, { numeric: true }));
   const rename = () => { try { renameWallet(editing!.address, name); setEditing(null); } catch (x) { setFail((x as Error).message); } };
   return (
     <Screen title="Wallets" back="/" foot={<><Btn href="/create?add"><Icon n="plus" />Create a new wallet</Btn><Btn href="/create?add&restore" kind="ghost">Restore another wallet</Btn></>}>
-      <ul>{wallets.map((w, i) => <WalletRow key={w.address} wallet={w} used={i === 0} rename={() => { setEditing(w); setName(w.name ?? ""); setFail(""); }} />)}</ul>
+      <ul>{list.map((w) => <WalletRow key={w.address} wallet={w} used={w.address === wallets[0].address} rename={() => { setEditing(w); setName(w.name ?? ""); setFail(""); }} />)}</ul>
       <p className="mt-5 text-sm text-mute">Each wallet has its own key, password and backup file. Contacts are shared.</p>
       {editing && <Sheet title="Rename wallet" close={() => setEditing(null)}><form className="space-y-4 pb-2" onSubmit={(e) => { e.preventDefault(); rename(); }}><Field label="Wallet name" maxLength={24} autoComplete="off" value={name} onChange={(e) => { setName(e.target.value); setFail(""); }} /><Fault>{fail}</Fault><Btn disabled={!name.trim()} submit>Save</Btn></form></Sheet>}
     </Screen>
