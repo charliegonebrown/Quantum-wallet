@@ -75,6 +75,17 @@ try {
   await shot("0b-landing-desktop", wide); await wide.close();
   check(true, "the landing page opens");
   const landing = await (await fetch(`${APP}/about`)).text();
+  const apk = await fetch(`${APP}/apk`, { redirect: "manual" });
+  check(landing.includes('href="/apk"') && /^https:\/\/github\.com\/charliegonebrown\/Quantum-wallet\/releases\/latest\/download\/talon\.apk$/.test(apk.headers.get("location") ?? ""), "and offers the Android app, from this project's own releases");
+  // The install screen, as an Android phone sees it.
+  const android = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36" }), phone = await android.newPage();
+  await phone.goto(`${APP}/settings/install`);
+  await phone.getByRole("link", { name: "Download the Android app" }).evaluate((a) => a.addEventListener("click", (e) => e.preventDefault()));
+  await phone.getByRole("status", { name: "Opening Talon" }).waitFor({ state: "detached" });
+  await phone.getByRole("link", { name: "Download the Android app" }).click();
+  await phone.getByText("allow your browser to install apps").waitFor();
+  await shot("2e-install-android", phone); await android.close();
+  check(true, "an Android phone is shown how to install it");
   check(landing.includes("A wallet a quantum computer can") && /property="og:image" content="https:/.test(landing), "and is there without scripts, with a picture for shared links");
 
   // The loading screen, with every script held back: it can't depend on any.
@@ -82,10 +93,12 @@ try {
   await opening.route(/_next\/static\/.*\.js/, (r) => r.abort());
   await opening.goto(APP);
   await opening.getByRole("status", { name: "Opening Talon" }).waitFor();
-  const eye = (at) => opening.locator(".blink").first().evaluate((e, ms) => { for (const a of e.getAnimations()) { a.pause(); a.currentTime = ms; } return e.getBoundingClientRect().height; }, at);
-  const wideOpen = await eye(0), closed = await eye(385);
+  /** How tall both eyes are, so far into the blink. */
+  const eyes = (at) => opening.locator(".blink").evaluateAll((all, ms) => all.map((e) => { for (const a of e.getAnimations()) { a.pause(); a.currentTime = ms; } return e.getBoundingClientRect().height; }), at);
+  const wideOpen = await eyes(0), closed = await eyes(385);
   await shot("0c-opening", opening);
-  check(closed < wideOpen * 0.6 && Math.abs((await eye(1000)) - wideOpen) < 1, "the falcon blinks while Talon opens, before any script has loaded");
+  const reopened = await eyes(1000);
+  check(closed.length === 2 && closed.every((h, i) => h < wideOpen[i] * 0.6 && Math.abs(reopened[i] - wideOpen[i]) < 1), "the falcon blinks while Talon opens, before any script has loaded");
   await quiet.close();
 
   const opened = Date.now();
@@ -144,6 +157,7 @@ try {
   await page.evaluate(() => sessionStorage.clear());
   await page.reload();
   await page.getByText("Talon is locked").waitFor({ timeout: 30_000 });
+  await page.getByRole("status", { name: "Opening Talon" }).waitFor({ state: "detached" });
   await shot("2b-locked");
   await page.getByLabel("Wallet password").fill("not-the-password-1");
   await page.getByRole("button", { name: "Unlock" }).click();

@@ -17,7 +17,7 @@ const keep = async (cache, request, response) => {
 };
 self.addEventListener("fetch", (event) => {
   const request = event.request, url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
+  if (request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/") || url.pathname === "/apk") return;
   if (url.pathname.startsWith("/_next/static/") || /\.(png|woff2?)$/.test(url.pathname)) {
     event.respondWith(caches.open(CACHE).then(async (cache) => {
       const kept = await cache.match(request);
