@@ -2,6 +2,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Btn, Icon } from "@/components/ui";
 import { isAndroid, isApple, isInstalled, isSafari } from "@/lib/device";
+import { askToKeep, readStored } from "@/lib/vault";
 
 // The browser offers to install once, soon after the first page opens, so the offer is kept for whenever it's wanted.
 type Offer = Event & { prompt: () => void; userChoice: Promise<unknown> };
@@ -10,10 +11,12 @@ const listeners = new Set<() => void>();
 const keep = (next: Offer | null) => { offer = next; listeners.forEach((l) => l()); };
 const useOffer = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => offer, () => null);
 
-/** Starts the service worker, and keeps the browser's offer to install. Once, in the root layout. */
+/** Starts the service worker, asks to keep the wallet stored, and holds on to the browser's offer to install. Once, in the root layout. */
 export function ServiceWorker() {
   useEffect(() => {
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+    // Asked again each time the installed app opens: the browser may say no at first, and yes once it's in use.
+    if (isInstalled() && readStored()) askToKeep();
     const offered = (e: Event) => { e.preventDefault(); keep(e as Offer); }, done = () => keep(null);
     addEventListener("beforeinstallprompt", offered); addEventListener("appinstalled", done);
     return () => { removeEventListener("beforeinstallprompt", offered); removeEventListener("appinstalled", done); };
