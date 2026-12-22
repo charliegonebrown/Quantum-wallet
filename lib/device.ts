@@ -4,6 +4,7 @@ export const isInstalled = () => matchMedia("(display-mode: standalone)").matche
 export const isPhone = () => /iphone|ipad|android/i.test(navigator.userAgent) || isApple();
 /** iPhone, or iPad (which calls itself a Mac). */
 export const isApple = () => /iphone|ipad/i.test(navigator.userAgent) || (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+export const isAndroid = () => /android/i.test(navigator.userAgent);
 /** Safari itself: the iPhone's other browsers add their own name. */
 export const isSafari = () => isApple() && /version\//i.test(navigator.userAgent) && !/crios|fxios|edgios|opt\/|opios|gsa\/|duckduckgo/i.test(navigator.userAgent) && !isInApp();
 /**

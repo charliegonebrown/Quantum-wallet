@@ -35,9 +35,9 @@ export default function About() {
             <p className="mt-6 max-w-[33rem] text-lg leading-relaxed text-silver">Talon is a Solana wallet held by a Falcon-512 key, a post-quantum signature chosen by NIST. There is no ordinary key behind it for a quantum computer to break.</p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/" className={`rounded-full bg-bone px-7 py-4 font-semibold text-ink ${ring}`}>Open Talon</Link>
-              <a href="#how" className={`rounded-full bg-panel px-7 py-4 font-semibold ${ring}`}>How it works</a>
+              <a href="/apk" className={`rounded-full bg-panel px-7 py-4 font-semibold ${ring}`}>Download for Android</a>
             </div>
-            <p className="mt-5 text-sm text-mute">Public beta on Solana devnet, with test SOL only.</p>
+            <p className="mt-5 text-sm text-mute">Public beta on Solana devnet, with test SOL only. The Android app is 0.2 MB and asks for no permissions.</p>
           </div>
         </section>
 

@@ -18,10 +18,10 @@ try {
   await opening.route(/_next\/static\/.*\.js/, (r) => r.abort());
   await opening.goto(APP);
   await opening.getByRole("status", { name: "Opening Talon" }).waitFor();
-  const eye = (at) => opening.locator(".blink").first().evaluate((e, ms) => { for (const a of e.getAnimations()) { a.pause(); a.currentTime = ms; } return e.getBoundingClientRect().height; }, at);
-  const wideOpen = await eye(0), closed = await eye(385);
+  const eyes = (at) => opening.locator(".blink").evaluateAll((all, ms) => all.map((e) => { for (const a of e.getAnimations()) { a.pause(); a.currentTime = ms; } return e.getBoundingClientRect().height; }), at);
+  const wideOpen = await eyes(0), closed = await eyes(385);
   console.log(`SHOT i0-opening ${(await opening.screenshot({ type: "jpeg", quality: 45, scale: "css" })).toString("base64")}`);
-  check(closed < wideOpen * 0.6, "the falcon blinks while Talon opens");
+  check(closed.length === 2 && closed.every((h, i) => h < wideOpen[i] * 0.6), "the falcon blinks while Talon opens");
   await quiet.close();
 
   await page.goto(APP);

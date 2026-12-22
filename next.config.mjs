@@ -4,6 +4,10 @@ export default {
   poweredByHeader: false,
   // A screen opened or fetched ahead stays good for half an hour: it holds no data, only the app itself.
   experimental: { staleTimes: { dynamic: 1800, static: 1800 } },
+  // The Android app, as GitHub built and signed it (.github/workflows/android.yml).
+  async redirects() {
+    return [{ source: "/apk", destination: "https://github.com/charliegonebrown/Quantum-wallet/releases/latest/download/talon.apk", permanent: false }];
+  },
   async headers() {
     return [
       {

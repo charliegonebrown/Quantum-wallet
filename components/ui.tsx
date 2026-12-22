@@ -88,10 +88,11 @@ export function Screen({ title, back, side, foot, children }: { title: string; b
   );
 }
 
-/** `submit` sends the form it is in, as Enter on the keyboard then does too. */
-export function Btn({ children, onClick, href, kind = "primary", disabled, replace, submit }: { children: React.ReactNode; onClick?: () => void; href?: string; kind?: "primary" | "ghost" | "danger"; disabled?: boolean; replace?: boolean; submit?: boolean }) {
+/** `submit` sends the form it is in, as Enter on the keyboard then does too. `file` is for a link to a download, not to a screen. */
+export function Btn({ children, onClick, href, kind = "primary", disabled, replace, submit, file }: { children: React.ReactNode; onClick?: () => void; href?: string; kind?: "primary" | "ghost" | "danger"; disabled?: boolean; replace?: boolean; submit?: boolean; file?: boolean }) {
   const look = { primary: "bg-bone text-ink active:bg-silver", ghost: "bg-bone/[.09] text-bone active:bg-bone/[.16]", danger: "bg-warn text-ink active:opacity-80" }[kind];
   const c = `flex min-h-14 w-full items-center justify-center gap-2 rounded-full px-5 text-base font-semibold disabled:opacity-35 ${look}`;
+  if (file) return <a href={href} onClick={onClick} className={c}>{children}</a>;
   return href && !disabled ? <Link href={href} replace={replace} className={c}>{children}</Link> : <button type={submit ? "submit" : "button"} onClick={onClick} disabled={disabled} className={c}>{children}</button>;
 }
 /** A small one, inside a row or a card. */

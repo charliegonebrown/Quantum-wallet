@@ -48,4 +48,4 @@ adb logcat -d | grep -E "TWALauncher|OriginVerif|DigitalAsset|TwaLauncher|Androi
 adb forward tcp:9222 localabstract:chrome_devtools_remote > /dev/null
 npm install --no-save --prefix /tmp/pw playwright-core@1.63.0 > /dev/null 2>&1
 cp android/try.mjs /tmp/pw/try.mjs && node /tmp/pw/try.mjs
-shot 9-after
+sleep 4; shot 9-after

@@ -1,7 +1,7 @@
 <p align="center"><img src="brand/icon.svg" width="112" alt="Talon"></p>
 <h1 align="center">Talon</h1>
 <p align="center">A Solana wallet held by a Falcon-512 (post-quantum) key.<br>
-<a href="https://quantum-wallet-green.vercel.app">Open Talon</a> · <a href="https://quantum-wallet-green.vercel.app/about">What it is</a><br>
+<a href="https://quantum-wallet-green.vercel.app">Open Talon</a> · <a href="https://quantum-wallet-green.vercel.app/apk">Android app</a> · <a href="https://quantum-wallet-green.vercel.app/about">What it is</a><br>
 Built by Charliebrown</p>
 
 Public beta on Solana devnet, with test SOL only. It hasn't been audited yet, so it isn't for real money.
@@ -12,7 +12,7 @@ Public beta on Solana devnet, with test SOL only. It hasn't been audited yet, so
 - **A vault** with a daily limit, a waiting period and a recovery key, enforced on chain (`programs/guard`).
 - **Staking**, signed messages, and **Talon Connect** (`public/connect.js`) for other sites.
 - **An encrypted backup file** that is tested before it counts, fingerprint or Face ID signing, and an app lock.
-- Installs on a phone's home screen, and opens without a connection.
+- Installs on a phone's home screen, or as an Android app, and opens without a connection.
 
 Each transfer repays its own network fee of 0.000005 SOL inside the transaction it signs.
 A relayer sends it, because Solana's own fee payer has to be an ordinary key. That key can
@@ -31,11 +31,24 @@ changed only in their addresses. Talon Guard is ours. All three can be upgraded 
 Falcon-512 signature (`scripts/guardian.ts`), and that key comes from the `DEVNET_PAYER` secret.
 See [SECURITY.md](SECURITY.md).
 
+## Android app
+
+`android/` is a small shell around the site: it opens Talon full screen in the phone's own
+browser and asks for no permissions. It holds no copy of the app, so it needs a new version
+only when the shell itself changes: raise `versionCode` and `versionName` in
+`android/build.gradle`, and `main` releases it. Its signing key comes from `DEVNET_PAYER`.
+Without that secret Android refuses updates. To check a download, compare
+`apksigner verify --print-certs talon.apk` with `public/.well-known/assetlinks.json`.
+
+Wallets are stored per web address. Moving the site to another one means everyone restores
+from their backup file, and a new version of this app.
+
 ## Checks
 
 | Where | What it proves |
 |---|---|
 | `.github/workflows/app.yml` | The whole app in a browser on live devnet, the first steps again on an iPhone's browser engine, then a load test. On every push |
+| `.github/workflows/android.yml` | The Android app is built, signed, and used on an emulated phone. A new version on `main` is then released |
 | `.github/workflows/programs.yml` | Attacks on the programs, and every vault rule, on a local validator |
 | `.github/workflows/verify.yml` | That devnet runs exactly this source, and who can upgrade it. Weekly |
 | `.github/workflows/devnet.yml` | Builds, deploys and tests the programs. Started by hand |
@@ -53,6 +66,7 @@ which can replace the programs. Or locally, with Node 24: `npm ci && npm run dev
 | `app/`, `components/` | The screens |
 | `lib/` | Keys, transactions, and reading Solana |
 | `programs/guard/` | The vault program |
+| `android/` | The Android app |
 | `brand/` | The logo, solid and in dots |
 
 ## Next
