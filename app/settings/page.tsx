@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { useEffect, useState } from "react";
 import { Gate } from "@/components/gate";
 import { Row, Section } from "@/components/settings";

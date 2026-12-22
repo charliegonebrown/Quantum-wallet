@@ -35,7 +35,7 @@ function SignTab({ wallet }: { wallet: Stored }) {
     <div className="space-y-4">
       <label className="block text-sm text-mute">Message<textarea value={text} maxLength={MAX_MESSAGE} onChange={(e) => setText(e.target.value)} placeholder="What you want to prove you wrote" className={area} /></label>
       <p className="text-sm text-mute">Only sign words you understand. A signed message can&apos;t move money, but it can be shown to others as yours.</p>
-      <Sign wallet={wallet} label="Sign message" disabled={!text.trim()} act={async (open) => setOut(await signMessage(wallet, text, open))} />
+      <Sign wallet={wallet} label="Sign message" doing="Signing…" disabled={!text.trim()} act={async (open) => setOut(await signMessage(wallet, text, open))} />
     </div>
   );
 }

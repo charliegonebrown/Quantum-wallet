@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { useCallback } from "react";
 import { Gate } from "@/components/gate";
 import { NftPicture } from "@/components/nft-picture";

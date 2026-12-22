@@ -1,8 +1,9 @@
 "use client";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { useEffect, useRef, useState } from "react";
 import { Activate, Gate } from "@/components/gate";
 import { HealthNotice } from "@/components/health";
+import { DotMark } from "@/components/mark";
 import { Scanner, type Scanned } from "@/components/scanner";
 import { TokenPicker } from "@/components/token-picker";
 import { AddressBlock, Avatar, Btn, Chip, Coin, Fault, Field, Icon, Notice, Screen } from "@/components/ui";
@@ -142,8 +143,8 @@ function Sent({ wallet, q, id }: { wallet: Stored; q: Quote; id: string }) {
   const what = `${formatUnits(q.lamports, q.decimals)} ${q.symbol}`;
   return (
     <Screen title={result === "confirmed" ? "Sent" : result === "failed" ? "Not sent" : "Sending"} back="/" foot={<Btn href="/" replace>Done</Btn>}>
-      <div className="flex flex-col items-center pt-10 text-center">
-        <span className={`grid h-20 w-20 place-items-center rounded-full ${result === "failed" ? "bg-warn text-ink" : result === "confirmed" ? "bg-bone text-ink" : "dots text-bone"}`}>{result === "confirmed" ? <Icon n="check" s={34} /> : result === "failed" ? <Icon n="close" s={34} /> : null}</span>
+      <div className="flex flex-col items-center pt-6 text-center">
+        <div className="grid h-28 place-items-center">{result === "confirmed" || result === "failed" ? <span className={`grid h-20 w-20 place-items-center rounded-full text-ink ${result === "failed" ? "bg-warn" : "bg-bone"}`}><Icon n={result === "failed" ? "close" : "check"} s={34} /></span> : <DotMark size={112} blinks={result === "pending"} />}</div>
         <p role="status" className="mt-6 break-all font-display text-3xl font-semibold">{result === "confirmed" ? `${what} sent` : result === "failed" ? "This transfer failed" : `${what} on its way`}</p>
         <p className="mt-2 text-mute">{result === "failed" ? "Nothing left your wallet." : result === "unknown" ? "Devnet is slow to confirm. Check Activity before you send again." : `To ${contact?.name ?? short(q.to)}`}</p>
         <a href={id ? explorer("tx", id) : explorer("address", wallet.address)} target="_blank" rel="noreferrer" className="mt-3 flex items-center gap-2 py-2 text-sm text-silver">See it on Solana Explorer<Icon n="out" s={15} /></a>

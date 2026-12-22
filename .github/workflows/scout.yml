@@ -19,7 +19,7 @@ jobs:
           curl -s https://services.gradle.org/versions/current | tr '\n' ' ' | cut -c1-500 | sed 's/^/RESULT gradle /'; echo
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --list 2>/dev/null | grep -E "system-images;android-(3[0-9]|[4-9][0-9]).*(google_apis_playstore|google_apis);x86_64 |platforms;android-3[4-9]|platforms;android-[4-9]|build-tools;3[5-9]|build-tools;[4-9]" | awk '{print $1}' | sort -u | tr '\n' ' ' | sed 's/^/RESULT images /'; echo
           curl -s -o /tmp/h.aar $M/com/google/androidbrowserhelper/androidbrowserhelper/$V/androidbrowserhelper-$V.aar; cd /tmp && unzip -qo h.aar AndroidManifest.xml -d h && sed 's/^/MANIFEST /' h/AndroidManifest.xml
-  before:
+  after:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:

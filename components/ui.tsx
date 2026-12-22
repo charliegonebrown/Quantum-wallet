@@ -1,6 +1,6 @@
 "use client";
 /** The pieces every screen is made of. */
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { useBack } from "@/lib/back";

@@ -2,6 +2,8 @@
 /** @type {import('next').NextConfig} */
 export default {
   poweredByHeader: false,
+  // A screen opened or fetched ahead stays good for half an hour: it holds no data, only the app itself.
+  experimental: { staleTimes: { dynamic: 1800, static: 1800 } },
   async headers() {
     return [
       {

@@ -3,7 +3,9 @@
  * brow a pair of raised wings. Original artwork, on a 100-unit square.
  */
 export const BROW = "M50 32C63 28 82 20.5 97 9C97.5 27.5 88 38.8 74 43.2L65.5 46C62 47.2 60.6 49.4 60.3 53C60.8 69 56.5 79 50 89C43.5 79 39.2 69 39.7 53C39.4 49.4 38 47.2 34.5 46L26 43.2C12 38.8 2.5 27.5 3 9C18 20.5 37 28 50 32Z";
-export const EYES = "M65.05 55.06L84.92 48.22A12.2 12.2 0 1 1 65.05 55.06ZM34.95 55.06L15.08 48.22A12.2 12.2 0 1 0 34.95 55.06Z";
+/** The eye on the right. The other is its mirror image. */
+const EYE = "M65.05 55.06L84.92 48.22A12.2 12.2 0 1 1 65.05 55.06Z";
+export const EYES = `${EYE}M34.95 55.06L15.08 48.22A12.2 12.2 0 1 0 34.95 55.06Z`;
 
 /** Takes the text colour. */
 export function Mark({ size = 28, className }: { size?: number; className?: string }) {
@@ -24,11 +26,17 @@ const LATTICE: [string, string][] = [
   ["1.75","M41 65.6h.01m2.99 0h.01m2.99 0h.01m2.99 0h.01m2.99 0h.01m2.99 0h.01m2.99 0h.01M42.5 68.2h.01m2.99 0h.01m2.99 0h.01m2.99 0h.01m2.99 0h.01m2.99 0h.01M44 70.8h.01m2.99 0h.01m2.99 0h.01m2.99 0h.01m2.99 0h.01"],
   ["1.5","M42.5 73.4h.01m2.99 0h.01m2.99 0h.01m2.99 0h.01m2.99 0h.01m2.99 0h.01M44 75.9h.01m2.99 0h.01m2.99 0h.01m2.99 0h.01m2.99 0h.01M45.5 78.5h.01m2.99 0h.01m2.99 0h.01m2.99 0h.01"],
   ["1.25","M47 81.1h.01m2.99 0h.01m2.99 0h.01M48.5 83.7h.01m2.99 0h.01M50 86.3h.01"]];
-export function DotMark({ size = 200, className }: { size?: number; className?: string }) {
+/**
+ * It `blinks` while Talon is busy. Each eye is an element of its own, which a
+ * browser can move by itself: the page is often too busy to at those moments.
+ */
+export function DotMark({ size = 200, blinks }: { size?: number; blinks?: boolean }) {
+  const part = (children: React.ReactNode) => <svg width={size} height={size} viewBox="0 0 100 100" fill="currentColor" className="absolute inset-0">{children}</svg>;
+  const eye = <span className={`absolute inset-0 ${blinks ? "blink" : ""}`}>{part(<path d={EYE} />)}</span>;
   return (
-    <svg width={size} height={size} viewBox="0 0 100 100" fill="currentColor" aria-hidden className={className}>
-      <g stroke="currentColor" strokeLinecap="round">{LATTICE.map(([width, dots]) => <path key={width} strokeWidth={width} d={dots} />)}</g>
-      <path d={EYES} />
-    </svg>
+    <span aria-hidden className="relative block shrink-0" style={{ width: size, height: size }}>
+      {part(<g stroke="currentColor" strokeLinecap="round">{LATTICE.map(([width, dots]) => <path key={width} strokeWidth={width} d={dots} />)}</g>)}
+      {eye}<span className="absolute inset-0 -scale-x-100">{eye}</span>
+    </span>
   );
 }

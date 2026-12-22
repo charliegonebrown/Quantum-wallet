@@ -7,7 +7,7 @@ import { Big, DotChart, type Point } from "@/components/balance-card";
 import { Gate } from "@/components/gate";
 import { Row, Section } from "@/components/settings";
 import { Coin, Icon, Notice, Pills, Screen } from "@/components/ui";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { readMint } from "@/lib/chain";
 import { copyText } from "@/lib/copy";
 import { setHidden, useHidden } from "@/lib/hidden";

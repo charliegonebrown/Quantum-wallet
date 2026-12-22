@@ -2,6 +2,7 @@
 /** The pieces of Settings that guard the key: backup, password, fingerprint, app lock, removal. */
 import { useEffect, useState } from "react";
 import { FilePick, canShareFiles, saveFile, shareFile } from "@/components/file-pick";
+import { LoadingScreen } from "@/components/loader";
 import { Btn, Chip, Fault, Field, Icon } from "@/components/ui";
 import { programControl, type Control } from "@/lib/chain";
 import { biometric } from "@/lib/device";
@@ -23,7 +24,8 @@ export function NewPassword({ label, busy: working, act, children }: { label: st
         <Field label={children ? "New password" : "Password"} type="password" autoComplete="new-password" value={pw} onChange={(e) => { setPw(e.target.value); setFail(""); }} />
         <Field label={children ? "Confirm new password" : "Confirm password"} type="password" autoComplete="new-password" value={pw2} onChange={(e) => { setPw2(e.target.value); setFail(""); }} /></div>
       <Fault>{fail || weak || (pw2 && pw !== pw2 && "Passwords don't match.")}</Fault>
-      <div className="mt-7"><Btn disabled={off} submit>{busy ? working : label}</Btn></div>
+      <div className="mt-7"><Btn disabled={off} submit>{label}</Btn></div>
+      {busy && <LoadingScreen label={working} over />}
     </form>
   );
 }
@@ -41,7 +43,8 @@ export function OpenBackup({ label, onOpen }: { label: string; onOpen: (wallet: 
     <form onSubmit={(e) => { e.preventDefault(); if (!off) void go(); }}>
       <div className="space-y-5"><FilePick name={file.name} onText={(text, name) => { setFile({ text, name }); setFail(""); }} /><Field label="Password" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setFail(""); }} /></div>
       <Fault>{fail}</Fault>
-      <div className="mt-6"><Btn disabled={off} submit>{busy ? "Opening…" : label}</Btn></div>
+      <div className="mt-6"><Btn disabled={off} submit>{label}</Btn></div>
+      {busy && <LoadingScreen label="Opening your backup…" over />}
     </form>
   );
 }

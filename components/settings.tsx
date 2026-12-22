@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { Icon } from "@/components/ui";
 
 /** Rows that belong together, under a title if they need one. */

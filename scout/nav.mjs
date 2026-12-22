@@ -9,9 +9,9 @@ await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 40
 let asked = 0; page.on("request", (r) => { if (r.url().includes("_rsc")) asked++; });
 await page.reload(); await page.getByRole("heading", { name: "Finish setting up" }).waitFor(); await page.waitForTimeout(4000);
 console.log("RESULT prefetches after opening home:", asked);
-const tap = async (what, click, there) => { const t = Date.now(); await click(); let first = 0; const any = page.locator("[data-loading]").first().waitFor({ timeout: 8000 }).then(() => { first = Date.now() - t; }, () => {}); await there(); const all = Date.now() - t; await Promise.race([any, page.waitForTimeout(50)]); console.log(`RESULT ${what}: something after ${first || all} ms, the screen after ${all} ms`); await page.waitForTimeout(1500); };
+const tap = async (what, click, there) => { const t = Date.now(); await click(); let first = 0; const any = page.locator(".blink").first().waitFor({ timeout: 8000 }).then(() => { first = Date.now() - t; }, () => {}); await there(); const all = Date.now() - t; await Promise.race([any, page.waitForTimeout(50)]); console.log(`RESULT ${what}: something after ${first || all} ms, the screen after ${all} ms`); await page.waitForTimeout(1500); };
 for (let round = 1; round <= 2; round++) {
-  await tap(`round ${round} Activity`, () => page.getByRole("link", { name: "Activity", exact: true }).click(), () => page.getByRole("heading", { name: "Activity" }).waitFor());
+  await tap(`round ${round} Activity`, () => page.getByRole("link", { name: "Activity", exact: true }).click(), () => page.getByRole("heading", { name: "Activity", level: 1 }).waitFor());
   await tap(`round ${round} Explore`, () => page.getByRole("link", { name: "Explore", exact: true }).click(), () => page.getByRole("heading", { name: "Explore" }).waitFor());
   await tap(`round ${round} Settings`, () => page.getByRole("link", { name: "Settings", exact: true }).click(), () => page.getByRole("heading", { name: "Settings" }).waitFor());
   await tap(`round ${round} Wallet`, () => page.getByRole("link", { name: "Wallet", exact: true }).click(), () => page.getByRole("heading", { name: "Finish setting up" }).waitFor());

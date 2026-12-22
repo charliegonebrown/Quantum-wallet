@@ -2,6 +2,7 @@
 import type { TransactionInstruction } from "@solana/web3.js";
 import { useEffect, useRef, useState } from "react";
 import { Gate } from "@/components/gate";
+import { LoadingScreen } from "@/components/loader";
 import { Sign } from "@/components/sign";
 import { Mark } from "@/components/mark";
 import { Avatar, Btn, Fault, Icon, Notice } from "@/components/ui";
@@ -31,7 +32,7 @@ export default function Page() {
     return () => removeEventListener("message", heard);
   }, []);
   if (alone) return <main className="flex flex-1 flex-col items-center justify-center px-5 text-center"><Mark size={84} /><p className="mb-6 mt-6 text-silver">Apps open this page to ask Talon something. There&apos;s nothing to do here on its own.</p><Btn href="/">Go to wallet</Btn></main>;
-  if (!request) return <main className="grid flex-1 place-items-center text-mute" aria-busy="true">Waiting for the app…</main>;
+  if (!request) return <main className="flex flex-1 flex-col"><LoadingScreen label="Waiting for the app…" /></main>;
   return <Gate>{(wallet) => <Answer wallet={wallet} request={request} />}</Gate>;
 }
 
@@ -105,7 +106,7 @@ function Send({ wallet, request, answer }: { wallet: Stored; request: Request; a
   if (!checked) return (
     <div className="mt-4 space-y-4">
       <p className="px-1 text-silver">Sign, and Talon asks Solana what this would do to your wallet. Nothing moves until you approve what it says.</p>
-      <Sign wallet={wallet} label="Sign and check" act={async (open) => { const signed = await signApp(wallet, ixs, open); setBusy("Checking…"); try { setChecked({ signed, changes: await checkApp(signed) }); } finally { setBusy(""); } }} back={() => answer({ error: "You declined in Talon." })} />
+      <Sign wallet={wallet} label="Sign and check" doing="Signing and checking…" act={async (open) => { const signed = await signApp(wallet, ixs, open); setBusy("Checking…"); try { setChecked({ signed, changes: await checkApp(signed) }); } finally { setBusy(""); } }} back={() => answer({ error: "You declined in Talon." })} />
     </div>
   );
   const { changes } = checked, sol = BigInt(changes.sol);
