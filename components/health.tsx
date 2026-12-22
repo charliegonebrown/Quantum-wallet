@@ -18,7 +18,7 @@ export function HealthNotice({ address }: { address?: string }) {
     return h;
   }, [address]);
   const { value } = useLive<Health>(load, 30);
-  if (value?.stopped) return <div className="mb-3"><Notice>Solana isn&apos;t confirming anything right now. Your funds are safe. Sending works again once it&apos;s back.</Notice></div>;
-  if (value?.disagree && strikes.current >= 2) return <div className="mb-3"><Notice>Solana&apos;s data providers disagree about this wallet right now. Wait a few minutes before you send, or rely on a payment that just arrived.</Notice></div>;
-  return null;
+  const text = value?.stopped ? "Solana isn't confirming anything right now. Your funds are safe. Sending works again once it's back."
+    : value?.disagree && strikes.current >= 2 ? "Solana's data providers disagree about this wallet right now. Wait a few minutes before you send, or rely on a payment that just arrived." : "";
+  return text ? <div className="my-3"><Notice>{text}</Notice></div> : null;
 }

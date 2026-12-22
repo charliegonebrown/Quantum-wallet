@@ -60,7 +60,7 @@ async function ask(id: Uint8Array<ArrayBuffer>, salt: Uint8Array<ArrayBuffer>): 
     })) as PublicKeyCredential | null;
   } catch {}
   const secret = credential && prfOf(credential)?.results?.first;
-  if (!secret) throw new Error("Fingerprint didn't work. Use your password.");
+  if (!secret) throw new Error("That didn't work. Use your password.");
   return secret;
 }
 
@@ -80,9 +80,9 @@ export async function addPasskey(wallet: Stored, secretKey: Uint8Array) {
       },
     })) as PublicKeyCredential | null;
   } catch {}
-  if (!created) throw new Error("Fingerprint wasn't set up. Nothing changed.");
+  if (!created) throw new Error("It wasn't set up. Nothing changed.");
   if (!prfOf(created)?.enabled && !prfOf(created)?.results) {
-    throw new Error("This phone or browser can't protect a key with a fingerprint yet. Your password still works.");
+    throw new Error("This phone or browser can't protect a key this way yet. Your password still works.");
   }
   const id = new Uint8Array(created.rawId);
   // Some phones give the secret when the passkey is made, others only when it is used.
@@ -109,7 +109,7 @@ export async function addPasskey(wallet: Stored, secretKey: Uint8Array) {
 /** The Falcon key. The caller clears it. */
 export async function openWithPasskey(wallet: Stored): Promise<Uint8Array> {
   const saved = read(wallet.address);
-  if (!saved) throw new Error("Fingerprint isn't set up on this device.");
+  if (!saved) throw new Error("It isn't set up on this device. Use your password.");
   const key = await aesKey(await ask(fromBase64(saved.id, saved.idLength), fromBase64(saved.salt, 32)));
   try {
     return new Uint8Array(
@@ -120,6 +120,6 @@ export async function openWithPasskey(wallet: Stored): Promise<Uint8Array> {
       )
     );
   } catch {
-    throw new Error("Fingerprint didn't work. Use your password.");
+    throw new Error("That didn't work. Use your password.");
   }
 }

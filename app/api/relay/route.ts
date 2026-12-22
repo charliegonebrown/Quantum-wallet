@@ -10,7 +10,7 @@
 import { Connection, Keypair, PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { ACCOUNT_SIZE, PROGRAM_ID, VALID_SLOTS, falconAccount, isAddress, prepareTransfer } from "@/lib/account";
-import { fromBase64 } from "@/lib/encoding";
+import { fromBase58, fromBase64 } from "@/lib/encoding";
 import { GUARD, GUARD_ERRORS } from "@/lib/guard";
 import { tokenAccount } from "@/lib/token";
 import { TOKEN, TOKEN_2022, prepareApp, readAppIxs, type AppChanges } from "@/lib/app-tx";
@@ -29,26 +29,6 @@ class Refused extends Error {
   }
 }
 
-const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-function base58(text: string): Uint8Array {
-  const bytes: number[] = [];
-  for (const char of text) {
-    let carry = ALPHABET.indexOf(char);
-    if (carry < 0) throw new Error("not base58");
-    for (let i = 0; i < bytes.length; i++) {
-      carry += bytes[i] * 58;
-      bytes[i] = carry & 0xff;
-      carry >>= 8;
-    }
-    for (; carry > 0; carry >>= 8) bytes.push(carry & 0xff);
-  }
-  for (const char of text) {
-    if (char !== "1") break;
-    bytes.push(0);
-  }
-  return Uint8Array.from(bytes.reverse());
-}
-
 /**
  * The fee keys: RELAYER_KEY, and RELAYER_KEY_BACKUP if it is set, a separate
  * wallet. The backup takes over when the first runs low, so one drained or
@@ -60,7 +40,7 @@ function feeKeys() {
     const read = async (name: string) => {
       try {
         const text = process.env[name]!.trim();
-        const secret = text.startsWith("[") ? Uint8Array.from(JSON.parse(text)) : base58(text);
+        const secret = text.startsWith("[") ? Uint8Array.from(JSON.parse(text)) : fromBase58(text);
         if (secret.length !== 64) throw new Error();
         return await Keypair.fromSeed(secret.slice(0, 32));
       } catch {

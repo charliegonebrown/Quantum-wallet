@@ -1,16 +1,14 @@
 "use client";
 import { Gate } from "@/components/gate";
 import { BackupPanel, RemoveWallet } from "@/components/security";
-import { AddressBlock, Fingerprint, Header } from "@/components/ui";
+import { Avatar, Screen } from "@/components/ui";
+import { short } from "@/lib/wallet";
 export default function Page() {
   return <Gate>{(wallet) => (
-    <main>
-      <Header title="Backup" back="/settings" />
-      <div className="px-5">
-        <div className="mb-8 flex items-center gap-4"><Fingerprint address={wallet.address} size={64} /><AddressBlock address={wallet.address} /></div>
-        <BackupPanel wallet={wallet} />
-        <RemoveWallet wallet={wallet} />
-      </div>
-    </main>
+    <Screen title="Backup" back="/settings">
+      <div className="mb-7 flex items-center gap-3"><Avatar address={wallet.address} /><p><span className="block font-medium">{wallet.name ?? "Your wallet"}</span><span className="block font-mono text-sm text-mute">{short(wallet.address)}</span></p></div>
+      <BackupPanel wallet={wallet} />
+      <RemoveWallet wallet={wallet} />
+    </Screen>
   )}</Gate>;
 }

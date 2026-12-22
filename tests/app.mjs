@@ -42,10 +42,25 @@ page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
 page.on("console", (m) => { if (m.type() === "error" && !/429|Failed to load resource|ERR_FAILED/.test(m.text())) problems.push(m.text()); });
 /** Saved, and printed small, so a run can be looked at from its log alone. */
 const shot = async (name, on = page) => {
-  await on.screenshot({ path: `shots/${name}.png`, fullPage: true });
-  const small = await on.screenshot({ type: "jpeg", quality: 45, scale: "css", fullPage: true });
+  await on.screenshot({ path: `shots/${name}.png` });
+  const small = await on.screenshot({ type: "jpeg", quality: 45, scale: "css" });
   console.log(`SHOT ${name} ${small.toString("base64")}`);
 };
+/** What a QR code on the page says, read from its picture. */
+const { default: Reader } = await import("../lib/jsqr/jsQR.js"), jsQR = typeof Reader === "function" ? Reader : Reader.default;
+const readQr = async (name) => {
+  const picture = (await page.getByRole("img", { name }).screenshot()).toString("base64"), helper = await browser.newPage();
+  const { width, height, data } = await helper.evaluate(async (b) => {
+    const image = new Image(); image.src = `data:image/png;base64,${b}`; await image.decode();
+    const canvas = document.createElement("canvas"); canvas.width = image.width; canvas.height = image.height;
+    const c = canvas.getContext("2d"); c.drawImage(image, 0, 0);
+    let text = ""; for (const x of c.getImageData(0, 0, image.width, image.height).data) text += String.fromCharCode(x);
+    return { width: image.width, height: image.height, data: btoa(text) };
+  }, picture);
+  await helper.close();
+  return jsQR(new Uint8ClampedArray(Buffer.from(data, "base64")), width, height)?.data;
+};
+const here = () => new URL(page.url()).pathname;
 let sendBody;
 page.on("request", (r) => { if (r.url().endsWith("/api/relay") && r.method() === "POST" && r.postData()?.includes('"send"') && !r.postData()?.includes('"preview"')) sendBody = JSON.parse(r.postData()); });
 
@@ -59,6 +74,8 @@ try {
   await wide.goto(`${APP}/about`); await sleep(2500);
   await shot("0b-landing-desktop", wide); await wide.close();
   check(true, "the landing page opens");
+  const landing = await (await fetch(`${APP}/about`)).text();
+  check(landing.includes("A wallet a quantum computer can") && /property="og:image" content="https:/.test(landing), "and is there without scripts, with a picture for shared links");
 
   await page.goto(APP);
   await page.getByText("A Solana wallet held by a post-quantum key").waitFor();
@@ -139,9 +156,16 @@ try {
   problems.length = 0; // The browser reports the injection it just blocked.
 
   await page.goto(APP);
-  await page.getByText("Add SOL").waitFor({ timeout: 90_000 });
-  await page.getByText("Your balance shows here").waitFor({ timeout: 90_000 });
+  await page.getByRole("heading", { name: "Finish setting up" }).waitFor({ timeout: 90_000 });
+  await page.getByRole("link", { name: /Add test SOL/ }).waitFor();
   await shot("3b-home-empty");
+  // The faucet button. Its answer is played here: the real faucet gives out little, and rarely.
+  await page.route("https://api.devnet.solana.com/**", (route) => (route.request().postData()?.includes("requestAirdrop") ? route.fulfill({ status: 429, json: { error: { message: "busy" } } }) : route.fallback()));
+  await page.goto(`${APP}/explore`);
+  await page.getByRole("button", { name: "Get 1 test SOL" }).click();
+  await page.getByRole("link", { name: /open faucet/ }).waitFor();
+  await page.unroute("https://api.devnet.solana.com/**");
+  check(true, "when the one-tap faucet is busy, it offers Solana's website");
   const publicKey = (await stored()).publicKey;
   const early = await fetch(`${APP}/api/relay`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "activate", publicKey }) });
   check(early.status === 400, `the relayer won't pay for an account  (${(await early.json()).error})`);
@@ -161,7 +185,11 @@ try {
   console.log(`      relayer holds ${relayerBefore / 1e9} SOL`);
 
   await page.goto(`${APP}/receive`);
-  await page.locator("svg[shape-rendering]").waitFor();
+  await page.getByRole("img", { name: "QR code of your address" }).waitFor();
+  check((await readQr("QR code of your address")) === address, "the QR code reads as the address");
+  await page.getByRole("button", { name: "Ask for an amount" }).click();
+  await page.getByLabel(/Amount to ask for/).fill("1.5");
+  check((await readQr("QR code asking for 1.5 SOL")) === `solana:${address}?amount=1.5`, "and with an amount, as a payment request any Solana wallet can read");
   // Copying the address: with the clipboard API, without it (in-app browsers), and when nothing works.
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP });
   await page.getByRole("button", { name: "Copy address" }).click();
@@ -176,7 +204,7 @@ try {
   await page.getByRole("button", { name: "Copy address" }).click();
   check(await page.getByLabel("Your address, to copy").inputValue() === address, "where copying is impossible, it shows the address ready to select");
   await page.reload();
-  await page.locator("svg[shape-rendering]").waitFor();
+  await page.getByRole("img", { name: "QR code of your address" }).waitFor();
   await shot("4-receive");
   await page.goto(APP);
   await page.getByText("0.02 SOL").waitFor({ timeout: 90_000 });
@@ -187,13 +215,33 @@ try {
   const cost = relayerBefore - Number(await connection.getBalance(relayer));
   check(cost > 0 && cost <= 20_000, `activation costs the relayer its network fee alone  (${cost} lamports, deposit ${deposit})`);
   check(Number((await on()).lamports) === deposit + 20_000_000, "and the owner keeps every lamport");
-  await page.getByText(/\+0\.02325/).waitFor({ timeout: 90_000 });
+  await page.getByText(/\+0\.0232/).waitFor({ timeout: 90_000 });
+  check((await page.getByRole("link", { name: /Add test SOL/ }).count()) === 0, "adding SOL is ticked off the setup list");
   await shot("5-home");
+
+  await page.getByRole("button", { name: "Hide balances" }).click();
+  check(!(await page.locator("main").innerText()).includes("0.02"), "balances can be hidden from the screen");
+  await page.getByRole("button", { name: "Show balances" }).click();
+  // Back goes where the person came from.
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("link", { name: "Contacts" }).click();
+  await page.getByRole("heading", { name: "Contacts" }).waitFor();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("heading", { name: "Settings" }).waitFor();
+  check(here() === "/settings", "Back returns to the screen before, not always to the wallet");
+  await page.getByRole("link", { name: "Wallet", exact: true }).click();
 
   await page.getByRole("link", { name: "Scan a QR code" }).click();
   await page.getByText("Available 0.019995 SOL").waitFor({ timeout: 90_000 });
   await page.waitForFunction((a) => [...document.querySelectorAll("input")].some((i) => i.value === a), friend.toBase58(), { timeout: 60_000 });
   check((await page.getByPlaceholder("0", { exact: true }).inputValue()) === "0.005", "the camera reads an address and amount from a QR code");
+  check((await page.getByRole("navigation", { name: "Main" }).count()) === 0, "nothing covers the buttons of a payment");
+  await shot("5b-send");
+  await page.getByRole("button", { name: "Review" }).click();
+  await page.getByText("You send").waitFor({ timeout: 60_000 });
+  await page.goBack();
+  await page.getByRole("button", { name: "Review" }).waitFor();
+  check((await page.getByPlaceholder("0", { exact: true }).inputValue()) === "0.005" && (await page.getByLabel("Recipient").inputValue()) === friend.toBase58(), "the phone's back button returns from Review with everything still filled in");
   await page.getByRole("button", { name: "Review" }).click();
   await page.getByText("You send").waitFor({ timeout: 60_000 });
   await page.getByLabel("Wallet password").fill("not-the-password-1");
@@ -294,9 +342,12 @@ try {
   await shot("9-fingerprint");
 
   await page.goto(APP);
-  await page.getByText("Unverified token").waitFor({ timeout: 90_000 });
+  await page.getByText("Unverified. Could be a scam.").waitFor({ timeout: 90_000 });
   await shot("10-home-token");
-  await page.getByText("Unverified token").click();
+  await page.getByText("Unverified. Could be a scam.").click();
+  await page.getByText("Talon doesn't know this token").waitFor();
+  await shot("10b-token");
+  await page.getByRole("link", { name: "Send" }).click();
   await page.getByText(/Available 10 /).waitFor({ timeout: 90_000 });
   await page.getByPlaceholder("0", { exact: true }).fill("2.5");
   await page.getByRole("button", { name: "Ada" }).click();
@@ -323,6 +374,14 @@ try {
   await page.getByText("−2.5").waitFor({ timeout: 90_000 });
   await page.getByText("+10").waitFor({ timeout: 90_000 });
   check(true, "activity shows tokens coming and going");
+  await page.getByText("To Ada").first().waitFor();
+  await shot("8-activity");
+  await page.getByRole("button", { name: /Sent To Ada −0\.005 SOL/ }).click();
+  await page.getByRole("dialog").getByText("−0.005 SOL").waitFor();
+  await page.getByRole("dialog").getByText("0.000005 SOL", { exact: true }).waitFor();
+  await shot("8b-details");
+  await page.goBack();
+  check((await page.getByRole("dialog").count()) === 0 && here() === "/activity", "a payment opens with its contact's name and its fee apart, and back closes it");
 
   await page.goto(`${APP}/tokens`);
   await page.getByRole("button", { name: /Close 1 empty account/ }).waitFor({ timeout: 90_000 });
@@ -336,7 +395,7 @@ try {
   await page.goto(APP);
   await page.getByRole("link", { name: "Manage", exact: true }).waitFor({ timeout: 90_000 });
   await sleep(3000);
-  check((await page.getByText("Unverified token").count()) === 0, "a hidden token leaves the home screen");
+  check((await page.getByText("Unverified. Could be a scam.").count()) === 0, "a hidden token leaves the home screen");
   check((await page.getByText("Devnet · unaudited").count()) === 0, "the network tag is gone");
 
   // An NFT: one token, no decimals, with Metaplex metadata pointing at a picture.
@@ -367,6 +426,9 @@ try {
   const blocked = await fetch(`${APP}/api/nft?uri=${encodeURIComponent("https://localhost/x.json")}`);
   check(blocked.status === 404, "the picture fetcher refuses addresses it mustn't reach");
   await page.getByText("Talon Test Falcon").click();
+  await page.getByRole("heading", { name: "Talon Test Falcon" }).waitFor();
+  await shot("19b-nft");
+  await page.getByRole("link", { name: "Send" }).click();
   await page.getByText("Available 1 ").waitFor({ timeout: 90_000 });
   await page.getByPlaceholder("0", { exact: true }).fill("1");
   await page.getByRole("button", { name: "Ada" }).click();
@@ -389,6 +451,7 @@ try {
     await page.goto(`${APP}/stake`);
     await page.getByRole("button", { name: "Stake SOL" }).click();
     await page.getByRole("radio").first().waitFor({ timeout: 90_000 });
+    await page.getByRole("button", { name: "Choose another validator" }).click();
     await page.getByLabel(/Amount in SOL/).fill("1");
     await shot("20-stake");
     const fees = (await page.getByText(/% fee/).allInnerTexts()).map((t) => parseInt(t));
@@ -417,7 +480,6 @@ try {
     await page.getByRole("button", { name: "Send now" }).click();
     await page.getByText(/ sent$/).waitFor({ timeout: 120_000 });
   }
-  await shot("8-activity");
   // Signed messages: made with the fingerprint, checked, and caught when changed.
   await page.goto(`${APP}/message`);
   await page.getByLabel("Message").fill("I am the owner of this Talon wallet.");
@@ -559,6 +621,30 @@ try {
     check(backup === relayer.toBase58(), "with its first fee key empty, the relayer pays with the backup");
   }
 
+  const NEXT = "river-stone-lamp-forty", before2 = await stored();
+  await page.goto(`${APP}/settings/password`);
+  await page.getByLabel("Current password").fill(PASSWORD);
+  await page.getByLabel("New password", { exact: true }).fill(NEXT);
+  await page.getByLabel("Confirm new password").fill(NEXT);
+  await page.getByRole("button", { name: "Change password" }).click();
+  await page.getByText("Password changed").waitFor({ timeout: 60_000 });
+  const after2 = await stored();
+  check(after2.address === before2.address && after2.data !== before2.data && !after2.backedUp, "the password changes, the address doesn't, and Talon asks for a new backup");
+  await page.goto(`${APP}/settings`);
+  await page.getByRole("button", { name: "Lock Talon now" }).click();
+  await page.getByText("Talon is locked").waitFor();
+  await page.getByLabel("Wallet password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Unlock", exact: true }).click();
+  await page.getByText("Wrong password").waitFor({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Forgot your password?" }).click();
+  await page.getByText("nobody can reset it").waitFor();
+  await shot("2d-forgot");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByLabel("Wallet password").fill(NEXT);
+  await page.getByRole("button", { name: "Unlock", exact: true }).click();
+  await page.getByRole("heading", { name: "Settings" }).waitFor({ timeout: 60_000 });
+  check(true, "Lock now locks at once, and only the new password opens it");
+
   await page.goto(`${APP}/settings/backup`);
   await page.getByRole("button", { name: "Remove wallet from this device" }).click();
   await page.getByRole("button", { name: "Remove from this device" }).click();
@@ -568,7 +654,7 @@ try {
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Restore wallet" }).click();
   await page.getByRole("heading", { name: "Install Talon" }).waitFor({ timeout: 60_000 });
-  check((await stored()).address === address, "the wallet comes back from its backup");
+  check((await stored()).address === address, "the wallet comes back from its backup, with the password that backup was made with");
 
   // The vault: open it, put SOL in, spend within the limit, wait for more.
   const RECOVERY = "four-other-words-7";
@@ -675,14 +761,16 @@ try {
 
   // Installable, and opens without a connection.
   const manifest = await (await fetch(`${APP}/manifest.webmanifest`)).json();
-  check(manifest.display === "standalone" && manifest.icons.some((i) => i.sizes === "192x192"), "the app can be installed");
+  check(manifest.display === "standalone" && manifest.icons.some((i) => i.sizes === "192x192") && manifest.icons.some((i) => i.purpose === "maskable"), "the app can be installed");
   if (!APP.includes("localhost") || true) {
     await page.goto(APP);
     check(await page.evaluate(() => navigator.serviceWorker.ready.then((r) => !!r.active)), "its service worker runs");
     await page.goto(`${APP}/activity`); await page.goto(APP); await page.getByRole("link", { name: "Manage", exact: true }).waitFor({ timeout: 90_000 });
+    const shown = (await page.getByRole("region", { name: "Balance" }).innerText()).match(/[\d.]+\s*SOL/)?.[0];
     await context.setOffline(true);
     await page.reload();
     await page.getByRole("link", { name: "Manage", exact: true }).waitFor({ timeout: 30_000 });
+    check(!!shown && (await page.getByRole("region", { name: "Balance" }).innerText()).includes(shown), `without a connection, the last balance still shows  (${shown?.replace(/\s/g, "")})`);
     await context.setOffline(false);
     check(true, "and it opens without a connection");
     problems.length = 0; // Offline, the page reports what it couldn't load.

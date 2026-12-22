@@ -6,13 +6,13 @@ import { sha256 } from "@noble/hashes/sha256";
 import { concatBytes } from "@noble/hashes/utils";
 import { GUARD, VAULT_SIZE, readVault, type GuardVault } from "./guard";
 import { KNOWN, TOKEN_ACCOUNT_SIZE, TOKEN_PROGRAM, tokenAccount } from "./token";
-import type { Tx } from "./wallet";
 
 const RPC = "https://api.devnet.solana.com";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function rpc<T>(method: string, params: unknown[]): Promise<T> {
+export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   for (let attempt = 0; ; attempt++) {
+    if (navigator.onLine === false) throw new Error("You're offline.");
     const response = await fetch(RPC, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -73,7 +73,7 @@ export async function walletState(address: string): Promise<WalletState> {
 }
 
 export type Token = { mint: string; account: string; amount: bigint; decimals: number; symbol: string; name: string; known: boolean };
-const label = (mint: string) =>
+export const label = (mint: string) =>
   KNOWN[mint] ?? { symbol: `${mint.slice(0, 4)}…${mint.slice(-4)}`, name: "Unverified token" };
 
 /** A token's name and decimals, if the address is a token's mint on devnet. Null if it isn't one. */
@@ -100,7 +100,6 @@ export async function tokens(address: string): Promise<Token[]> {
     .sort((a, b) => Number(b.known) - Number(a.known) || a.mint.localeCompare(b.mint));
 }
 
-/** What making `owner`'s account for this token costs. 0 if it is there. */
 export type Holding = { account: string; mint: string; amount: bigint; decimals: number; lamports: number; closable: boolean; symbol: string; known: boolean };
 /** Every token account the wallet owns, empty ones too. */
 export async function holdings(address: string): Promise<Holding[]> {
@@ -184,6 +183,7 @@ export async function nfts(owner: string): Promise<Nft[]> {
   }));
 }
 
+/** What making `owner`'s account for this token costs. 0 if it is there. */
 export const tokenAccountCost = async (owner: string, mint: string) =>
   (await accountInfo(tokenAccount(new PublicKey(owner), new PublicKey(mint)).toBase58())) ? 0 : await rentFor(TOKEN_ACCOUNT_SIZE);
 
@@ -204,6 +204,24 @@ export async function findVaults(owner: string): Promise<FoundVault[]> {
     { ...confirmed, encoding: "base64", filters: [{ dataSize: VAULT_SIZE }, { memcmp: { offset: 8, bytes: owner } }] },
   ]);
   return Promise.all(list.map(({ pubkey, account }) => found(pubkey, account)));
+}
+
+/**
+ * Asks Solana's own faucet for 1 test SOL. False if it says no, which it often
+ * does: it is free and shared by everyone, so it isn't worth asking twice.
+ */
+export async function askFaucet(address: string): Promise<boolean> {
+  try {
+    const response = await fetch(RPC, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "requestAirdrop", params: [address, 1_000_000_000, confirmed] }),
+    });
+    const { result } = await response.json();
+    return typeof result === "string" && (await waitFor(result)) === "confirmed";
+  } catch {
+    return false;
+  }
 }
 
 export const expirySlot = async () => BigInt(await rpc<number>("getSlot", [confirmed])) + BigInt(VALID_SLOTS);
@@ -232,90 +250,6 @@ export async function waitFor(signature: string): Promise<"confirmed" | "failed"
     await sleep(1500);
   }
   return "unknown";
-}
-
-const seen = new Map<string, Tx | null>();
-
-export async function history(address: string, limit = 10): Promise<Tx[]> {
-  type Entry = { signature: string; blockTime: number | null; slot: number; err: unknown; confirmationStatus?: string };
-  // A token sent to us names our token account, and not always our address.
-  const accounts = (await tokens(address).catch(() => [])).slice(0, 4).map((t) => t.account);
-  const lists: Entry[][] = [];
-  for (const account of [address, ...accounts]) lists.push(await rpc("getSignaturesForAddress", [account, { ...confirmed, limit }]));
-  const list = [...new Map(lists.flat().map((entry) => [entry.signature, entry])).values()]
-    .sort((a, b) => b.slot - a.slot)
-    .slice(0, limit);
-  const txs: Tx[] = [];
-  for (const { signature, blockTime, err, confirmationStatus } of list) {
-    if (err) continue;
-    const key = `${address}/${signature}`;
-    if (!seen.has(key)) {
-      const tx = await rpc<any>("getTransaction", [
-        signature,
-        { ...confirmed, encoding: "json", maxSupportedTransactionVersion: 1 },
-      ]);
-      if (tx) seen.set(key, readTransfer(address, signature, blockTime, tx));
-    }
-    const read = seen.get(key);
-    // Shown as done only once final: a confirmed block can, rarely, still be undone.
-    if (read) txs.push({ ...read, status: confirmationStatus === "finalized" ? "confirmed" : "pending" });
-  }
-  return txs;
-}
-
-/** A transfer, read from how balances changed. Null for a transaction that moved nothing of ours. */
-function readTransfer(address: string, id: string, time: number | null, tx: any): Tx | null {
-  const keys: string[] = [
-    ...tx.transaction.message.accountKeys,
-    ...(tx.meta.loadedAddresses?.writable ?? []),
-    ...(tx.meta.loadedAddresses?.readonly ?? []),
-  ];
-  const change = keys.map((_, i) => tx.meta.postBalances[i] - tx.meta.preBalances[i]);
-  const mine = change[keys.indexOf(address)];
-  // The relayer creates the account and pays its rent: that isn't money received.
-  const creation =
-    tx.meta.preBalances[keys.indexOf(address)] === 0 &&
-    tx.transaction.message.instructions.some((ix: any) => keys[ix.programIdIndex] === PROGRAM_ID.toBase58());
-  // A token that came or went, whoever's account it is in.
-  const held = (list: any[] = []) => {
-    const sums = new Map<string, bigint>();
-    for (const b of list) sums.set(`${b.mint}/${b.owner}`, (sums.get(`${b.mint}/${b.owner}`) ?? 0n) + BigInt(b.uiTokenAmount.amount));
-    return sums;
-  };
-  const before = held(tx.meta.preTokenBalances), after = held(tx.meta.postTokenBalances);
-  for (const b of [...(tx.meta.postTokenBalances ?? []), ...(tx.meta.preTokenBalances ?? [])]) {
-    const delta = (owner: string) => (after.get(`${b.mint}/${owner}`) ?? 0n) - (before.get(`${b.mint}/${owner}`) ?? 0n);
-    if (b.owner !== address || delta(address) === 0n) continue;
-    const ours = delta(address);
-    const owners = [...new Set([...before.keys(), ...after.keys()].filter((k) => k.startsWith(`${b.mint}/`)).map((k) => k.split("/")[1]))];
-    const other = owners.find((owner) => owner !== address && delta(owner) !== 0n && delta(owner) > 0n !== ours > 0n);
-    return {
-      id,
-      kind: ours > 0n ? "received" : "sent",
-      peer: other ?? b.mint,
-      amount: Number(ours > 0n ? ours : -ours) / 10 ** b.uiTokenAmount.decimals,
-      token: label(b.mint).symbol,
-      mint: b.mint,
-      sol: (mine || 0) / 1e9,
-      time,
-      status: "confirmed",
-    };
-  }
-  if (!mine || creation) return null;
-  let peer = -1;
-  change.forEach((delta, i) => {
-    if (keys[i] !== address && Math.sign(delta) === -Math.sign(mine) && (peer < 0 || Math.abs(delta) > Math.abs(change[peer]))) peer = i;
-  });
-  return {
-    id,
-    kind: mine > 0 ? "received" : "sent",
-    peer: keys[peer] ?? address,
-    amount: Math.abs(mine) / 1e9,
-    token: "SOL",
-    sol: mine / 1e9,
-    time,
-    status: "confirmed",
-  };
 }
 
 /**

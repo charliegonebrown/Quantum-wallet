@@ -87,7 +87,7 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 | `lib/vector/` | Unchanged from upstream but for addresses and imports |
 
 About 3,000 lines besides `lib/vector`. Tests: `tests/falcon-vault.ts`, `tests/attacks.ts`, `tests/guard.ts`
-(14 attacks on the programs) and `tests/app.mjs` (the app in a browser), all on live devnet.
+(attacks on the programs) and `tests/app.mjs` (the app in a browser), all on live devnet.
 
 ## Found and fixed
 

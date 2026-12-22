@@ -6,13 +6,15 @@
  */
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Install, isInstalled } from "@/components/install";
-import { BackupPanel, OpenBackup, paint } from "@/components/security";
-import { Btn, Field, Mark } from "@/components/ui";
-import { addWallet, createVault, weakness, type Stored } from "@/lib/vault";
+import { Install } from "@/components/install";
+import { BackupPanel, NewPassword, OpenBackup, paint } from "@/components/security";
+import { Btn, Screen } from "@/components/ui";
+import { isApple, isInstalled } from "@/lib/device";
+import { addWallet, createVault, type Stored } from "@/lib/vault";
 import { useStored } from "@/lib/wallet";
 
-const message = (e: unknown) => (e as Error).message;
+const Heading = ({ children }: { children: React.ReactNode }) => <h2 className="font-display text-3xl font-semibold leading-tight">{children}</h2>;
+const Steps = ({ at }: { at: number }) => <span role="img" aria-label={`Step ${at} of 3`} className="flex gap-1.5">{[1, 2, 3].map((i) => <span key={i} className={`h-2 w-2 rounded-full ${i <= at ? "bg-bone" : "bg-raised"}`} />)}</span>;
 
 export default function Page() {
   const wallet = useStored(); const router = useRouter();
@@ -24,56 +26,39 @@ export default function Page() {
     if (next === null) router.replace("/settings"); else setMode(next);
   }, [router]);
   /** A new or restored wallet, beside any there are. Then the rest of setting up. */
-  const save = (w: Stored) => { addWallet(w); history.replaceState(null, "", "/create?setup"); setMode("setup"); };
-  const steps = wallet && mode === "setup" ? (wallet.backedUp ? 3 : 2) : 1;
-  return (
-    <main className="px-5 pb-10 pt-6">
-      <div className="mb-8 flex items-center gap-2"><Mark size={26} /><span className="flex-1 font-display text-lg font-semibold">Talon</span>{mode !== "restore" && <span className="text-sm text-mute">Step {steps} of 3</span>}</div>
-      {wallet === undefined || mode === null ? <p className="text-mute">Loading…</p>
-        : mode === "setup" && wallet ? (wallet.backedUp ? <InstallStep /> : <BackupPanel wallet={wallet} />)
-        : mode === "restore" ? <Restore save={save} other={() => setMode("create")} />
-        : <Create save={save} other={() => setMode("restore")} />}
-    </main>
+  const save = (w: Stored) => { addWallet(w); history.replaceState(null, "", "/create?setup"); setMode("setup"); scrollTo(0, 0); };
+  if (wallet === undefined || mode === null) return null;
+  if (mode === "setup" && wallet) return wallet.backedUp ? <InstallStep /> : (
+    <Screen title="Back up" back="/" side={<Steps at={2} />}><BackupPanel wallet={wallet} /><div className="mt-3"><Btn kind="ghost" href="/" replace>Do this later</Btn></div></Screen>
   );
-}
-
-function Create({ other, save }: { other: () => void; save: (w: Stored) => void }) {
-  const [pw, setPw] = useState(""); const [pw2, setPw2] = useState(""); const [busy, setBusy] = useState(false); const [fail, setFail] = useState("");
-  const err = pw && weakness(pw) ? weakness(pw) : pw2 && pw !== pw2 ? "Passwords don't match." : "";
-  const go = async () => {
-    setBusy(true); setFail(""); await paint();
-    try { save({ ...(await createVault(pw)), backedUp: false }); } catch (e) { setFail(message(e)); setBusy(false); }
-  };
-  return (<>
-    <h2 className="font-display text-3xl font-semibold leading-tight">Lock your key with a password</h2>
-    <p className="mb-8 mt-3 text-mute">Your Falcon key is created on this device and never leaves it unencrypted. The password is the lock on the safe that holds your only house key.</p>
-    <div className="space-y-4">
-      <Field label="Password" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
-      <Field label="Confirm password" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
-    </div>
-    {(err || fail) && <p role="alert" className="mt-3 text-sm text-warn">{err || fail}</p>}
-    <div className="mt-8 space-y-2"><Btn disabled={busy || !pw || !!err || pw !== pw2} onClick={go}>{busy ? "Creating your key…" : "Create wallet"}</Btn><Btn kind="ghost" onClick={other} disabled={busy}>I have a backup file</Btn></div>
-  </>);
-}
-
-function Restore({ other, save }: { other: () => void; save: (w: Stored) => void }) {
-  return (<>
-    <h2 className="font-display text-3xl font-semibold leading-tight">Restore your wallet</h2>
-    <p className="mb-8 mt-3 text-mute">Choose the backup file and enter the password you made it with.</p>
-    <OpenBackup label="Restore wallet" onOpen={save} />
-    <div className="mt-2"><Btn kind="ghost" onClick={other}>Create a new wallet instead</Btn></div>
-  </>);
+  if (mode === "restore") return (
+    <Screen title="Restore" back="/">
+      <Heading>Restore your wallet</Heading>
+      <p className="mb-7 mt-3 text-silver">Choose the backup file, and enter the password you made it with.</p>
+      <OpenBackup label="Restore wallet" onOpen={save} />
+      <div className="mt-2"><Btn kind="ghost" onClick={() => setMode("create")}>Create a new wallet instead</Btn></div>
+    </Screen>
+  );
+  return (
+    <Screen title="New wallet" back="/" side={<Steps at={1} />}>
+      <Heading>Choose a password</Heading>
+      <p className="mb-7 mt-3 text-silver">It locks your key on this device. Nobody can reset it, so pick one you&apos;ll remember, and don&apos;t reuse it.</p>
+      <NewPassword label="Create wallet" busy="Creating your key…" act={async (pw) => { await paint(); save({ ...(await createVault(pw)), backedUp: false }); }} />
+      <div className="mt-2"><Btn kind="ghost" onClick={() => setMode("restore")}>I have a backup file</Btn></div>
+    </Screen>
+  );
 }
 
 /** The last step: an installed app keeps the key; a browser tab may not. */
 function InstallStep() {
-  const [installed, setInstalled] = useState<boolean | null>(null);
-  useEffect(() => setInstalled(isInstalled()), []);
-  if (installed === null) return null;
-  return (<>
-    <h2 className="font-display text-3xl font-semibold leading-tight">{installed ? "You're all set" : "Install Talon"}</h2>
-    <p className="mt-3 text-mute">{installed ? "Your backup works, and Talon is installed." : "Your key lives in this browser, and browsers can clear it: Safari on iPhone does after about a week without a visit. Installed, Talon keeps it."}</p>
-    {!installed && <Install />}
-    <div className="mt-8 space-y-2"><Btn href="/">Go to wallet</Btn>{!installed && <p className="pt-2 text-center text-sm text-mute">You can install later from Settings.</p>}</div>
-  </>);
+  const [place, setPlace] = useState<"installed" | "apple" | "other" | null>(null);
+  useEffect(() => setPlace(isInstalled() ? "installed" : isApple() ? "apple" : "other"), []);
+  if (place === null) return null;
+  return (
+    <Screen title={place === "installed" ? "Ready" : "Install"} back="/" side={<Steps at={3} />} foot={<><Btn href="/" replace>Go to wallet</Btn>{place !== "installed" && <p className="py-1 text-center text-sm text-mute">You can install later from Settings.</p>}</>}>
+      <Heading>{place === "installed" ? "You're all set" : "Install Talon"}</Heading>
+      <p className="mb-6 mt-3 text-silver">{place === "installed" ? "Your backup works, and Talon is installed." : place === "apple" ? "Safari clears a site's data after about a week without a visit, your key with it. The installed app keeps it, but starts empty: you restore your wallet there with the file you just saved." : "Your key lives in this browser, and browsers can clear a site's data. Installed, Talon keeps it."}</p>
+      {place !== "installed" && <Install />}
+    </Screen>
+  );
 }

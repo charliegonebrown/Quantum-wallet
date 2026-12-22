@@ -1,38 +1,45 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Btn, Icon } from "@/components/ui";
+import { isApple, isInstalled } from "@/lib/device";
 
-/** Starts the service worker, once the page is up. */
+// The browser offers to install once, soon after the first page opens, so the offer is kept for whenever it's wanted.
+type Offer = Event & { prompt: () => void; userChoice: Promise<unknown> };
+let offer: Offer | null = null;
+const listeners = new Set<() => void>();
+const keep = (next: Offer | null) => { offer = next; listeners.forEach((l) => l()); };
+const useOffer = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => offer, () => null);
+
+/** Starts the service worker, and keeps the browser's offer to install. Once, in the root layout. */
 export function ServiceWorker() {
-  useEffect(() => { if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); }, []);
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+    const offered = (e: Event) => { e.preventDefault(); keep(e as Offer); }, done = () => keep(null);
+    addEventListener("beforeinstallprompt", offered); addEventListener("appinstalled", done);
+    return () => { removeEventListener("beforeinstallprompt", offered); removeEventListener("appinstalled", done); };
+  }, []);
   return null;
 }
 
-export const isInstalled = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
-export const isPhone = () => /iphone|ipad|android/i.test(navigator.userAgent);
-
-/** Offers to install Talon, where the browser can, or says how. With `always`, says so when it is installed. */
-export function Install({ always }: { always?: boolean }) {
-  const [prompt, setPrompt] = useState<any>(null); const [shown, setShown] = useState<"" | "installed" | "ios" | "other">("");
+/**
+ * How to install Talon here: one tap where the browser can, else the steps.
+ * An iPhone gives an installed app storage of its own, so a wallet made in
+ * Safari has to be restored there from its backup file. `fresh` is for before
+ * there is a wallet, when that step isn't needed.
+ */
+export function Install({ fresh }: { fresh?: boolean }) {
+  const [here, setHere] = useState<"" | "installed" | "apple" | "other">(""); const ready = useOffer();
   useEffect(() => {
-    if (isInstalled()) return setShown("installed");
-    setShown(/iphone|ipad/i.test(navigator.userAgent) ? "ios" : "other");
-    const keep = (e: Event) => { e.preventDefault(); setPrompt(e); };
-    const done = () => setShown("installed");
-    addEventListener("beforeinstallprompt", keep); addEventListener("appinstalled", done);
-    return () => { removeEventListener("beforeinstallprompt", keep); removeEventListener("appinstalled", done); };
+    setHere(isInstalled() ? "installed" : isApple() ? "apple" : "other");
+    const done = () => setHere("installed");
+    addEventListener("appinstalled", done);
+    return () => removeEventListener("appinstalled", done);
   }, []);
-  if (!shown) return null;
-  if (shown === "installed") return always ? <p role="status" className="mt-5 flex items-center gap-2 rounded-[24px] bg-panel p-5 font-medium"><Icon n="check" />Talon is installed on this device.</p> : null;
-  return (
-    <section className="mt-5 rounded-[28px] bg-panel p-5">
-      {prompt ? <Btn onClick={async () => { prompt.prompt(); await prompt.userChoice; setPrompt(null); }}>Install Talon</Btn> : shown === "ios" ? (
-        <ol className="space-y-3 text-[15px]">
-          <li className="flex gap-3"><span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-raised text-sm font-semibold">1</span>Open Talon in Safari.</li>
-          <li className="flex gap-3"><span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-raised text-sm font-semibold">2</span>Tap Share, the square with an arrow.</li>
-          <li className="flex gap-3"><span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-raised text-sm font-semibold">3</span>Tap Add to Home Screen, then Add.</li>
-        </ol>
-      ) : <p className="text-[15px] text-silver">Open your browser&apos;s menu (⋮), then tap Install app or Add to Home screen.</p>}
-    </section>
-  );
+  if (!here) return null;
+  if (here === "installed") return <p role="status" className="flex items-center gap-3 rounded-[24px] bg-panel p-5 font-medium"><Icon n="check" />Talon is installed on this device.</p>;
+  if (ready) return <Btn onClick={async () => { ready.prompt(); await ready.userChoice; keep(null); }}><Icon n="download" />Install Talon</Btn>;
+  const steps = here === "apple"
+    ? ["Open this page in Safari.", "Tap Share, the square with an arrow.", "Tap Add to Home Screen, then Add.", fresh ? "Open Talon from your Home Screen and create your wallet there." : "Open Talon from your Home Screen, tap Restore from backup, and choose the file you saved."]
+    : ["Open your browser's menu, the three dots.", "Tap Install app or Add to Home screen.", "Open Talon from your home screen. Your wallet is there."];
+  return <ol className="divide-y divide-line/60 rounded-[24px] bg-panel px-5">{steps.map((text, i) => <li key={text} className="flex gap-4 py-4"><span className="font-display font-semibold text-mute">{i + 1}</span>{text}</li>)}</ol>;
 }

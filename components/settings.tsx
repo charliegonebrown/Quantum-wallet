@@ -2,23 +2,23 @@
 import Link from "next/link";
 import { Icon } from "@/components/ui";
 
-/** A titled group of rows, the way wallet settings are laid out. */
+/** Rows that belong together, under a title if they need one. */
 export function Section({ title, children }: { title?: string; children: React.ReactNode }) {
   return (
-    <section className="mt-6">
-      {title && <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wider text-mute">{title}</h2>}
-      <ul className="divide-y divide-line overflow-hidden rounded-[24px] bg-panel">{children}</ul>
+    <section className={title ? "mt-7" : "mt-3"}>
+      {title && <h2 className="mb-2 px-1 text-sm text-mute">{title}</h2>}
+      <ul className="divide-y divide-line/60 overflow-hidden rounded-[24px] bg-panel">{children}</ul>
     </section>
   );
 }
-/** One setting: where it goes, and its current value. */
-export function Row({ icon, label, value, href, warn, note }: { icon: string; label: string; value?: React.ReactNode; href: string; warn?: boolean; note?: string }) {
-  const away = /^(https?:|mailto:)/.test(href), c = "flex items-center gap-3 px-4 py-3.5 active:bg-raised";
+/** One row: where it goes or what it does, and its value now. */
+export function Row({ icon, label, value, href, onClick, warn, note }: { icon: string; label: string; value?: React.ReactNode; href?: string; onClick?: () => void; warn?: boolean; note?: string }) {
+  const away = !!href && /^(https?:|mailto:)/.test(href), c = "flex w-full items-center gap-3.5 px-4 py-4 text-left active:bg-raised";
   const body = (<>
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-raised text-bone"><Icon n={icon} s={18} /></span>
-        <span className="min-w-0 flex-1"><span className="block text-[15px]">{label}</span>{note && <span className="block text-xs text-mute">{note}</span>}</span>
-        {value !== undefined && <span className={`truncate text-sm ${warn ? "text-warn" : "text-mute"}`}>{value}</span>}
-        <span className="text-mute"><Icon n="chevron" s={16} /></span>
+    <Icon n={icon} s={21} />
+    <span className="min-w-0 flex-1"><span className="block">{label}</span>{note && <span className="block text-sm text-mute">{note}</span>}</span>
+    {value !== undefined && <span className={`max-w-[45%] truncate text-sm ${warn ? "text-warn" : "text-mute"}`}>{value}</span>}
+    {href && <span className="text-mute"><Icon n={away ? "out" : "chevron"} s={16} /></span>}
   </>);
-  return <li>{away ? <a href={href} target={href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" className={c}>{body}</a> : <Link href={href} className={c}>{body}</Link>}</li>;
+  return <li>{!href ? <button type="button" onClick={onClick} className={c}>{body}</button> : away ? <a href={href} target={href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" className={c}>{body}</a> : <Link href={href} className={c}>{body}</Link>}</li>;
 }

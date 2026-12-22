@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Btn, Icon } from "@/components/ui";
+import { Btn, IconBtn } from "@/components/ui";
 import { isAddress } from "@/lib/account";
 
 export type Scanned = { address: string; amount?: string; mint?: string };
@@ -15,7 +15,8 @@ function readCode(text: string): Scanned | null {
   return { address: match[1], ...(amount && /^\d+(\.\d+)?$/.test(amount) && { amount }), ...(mint && isAddress(mint) && { mint }) };
 }
 
-export function Scanner({ onScan, onClose }: { onScan: (found: Scanned) => void; onClose: () => void }) {
+/** The camera, over the whole screen. `onType` for someone who would rather type the address. */
+export function Scanner({ onScan, onClose, onType = onClose }: { onScan: (found: Scanned) => void; onClose: () => void; onType?: () => void }) {
   const video = useRef<HTMLVideoElement>(null); const [note, setNote] = useState("Point your camera at a Solana QR code");
   const found = useRef(onScan); found.current = onScan;
   useEffect(() => {
@@ -48,11 +49,11 @@ export function Scanner({ onScan, onClose }: { onScan: (found: Scanned) => void;
     return () => { stopped = true; clearTimeout(timer); stream?.getTracks().forEach((t) => t.stop()); };
   }, []);
   return (
-    <div role="dialog" aria-label="Scan a QR code" className="fixed inset-0 z-20 flex flex-col bg-ink px-5 pb-8 pt-5">
-      <button onClick={onClose} aria-label="Close" className="grid h-10 w-10 place-items-center rounded-full bg-panel"><Icon n="back" /></button>
+    <div role="dialog" aria-label="Scan a QR code" className="safe-top safe-bottom fixed inset-0 z-20 flex flex-col bg-ink px-5">
+      <div className="-mx-1 flex items-center"><IconBtn icon="back" label="Back" onClick={onClose} plain /><p className="flex-1 text-center font-display text-lg font-semibold">Scan</p><span className="w-11" /></div>
       <div className="mx-auto mt-6 aspect-square w-full max-w-[390px] overflow-hidden rounded-[32px] bg-panel"><video ref={video} muted playsInline className="h-full w-full object-cover" /></div>
       <p role="status" className="mt-6 flex-1 text-center text-mute">{note}</p>
-      <Btn kind="ghost" onClick={onClose}>Enter the address instead</Btn>
+      <Btn kind="ghost" onClick={onType}>Type the address instead</Btn>
     </div>
   );
 }

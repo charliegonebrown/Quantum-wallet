@@ -1,66 +1,57 @@
 "use client";
-import { HealthNotice } from "@/components/health";
 import Link from "next/link";
 import { ActivityList } from "@/components/activity-list";
 import { BalanceCard } from "@/components/balance-card";
 import { Activate, Gate } from "@/components/gate";
-import { Fingerprint, Icon, Notice, Strip } from "@/components/ui";
-import { isInstalled, isPhone } from "@/components/install";
-import { useEffect, useState } from "react";
-import { formatUnits } from "@/lib/units";
+import { HealthNotice } from "@/components/health";
+import { Row, Section } from "@/components/settings";
+import { Setup } from "@/components/setup";
+import { TokenRow, useShownTokens } from "@/components/token-row";
+import { Avatar, Icon, IconBtn, Notice } from "@/components/ui";
+import { DOTS, usePrivate } from "@/lib/private";
+import { brief } from "@/lib/units";
 import type { Stored } from "@/lib/vault";
-import { useHidden } from "@/lib/hidden";
-import { useWatched } from "@/lib/watched";
-import { readMint } from "@/lib/chain";
 import { useVaults } from "@/lib/vault-client";
-import { sol, useHistory, useTokens, useWalletState } from "@/lib/wallet";
-export default function Page() { return <Gate>{(wallet) => <Home wallet={wallet} />}</Gate>; }
-const actions = [["/send", "send", "Send"], ["/receive", "receive", "Receive"], ["/stake", "clock", "Stake"], ["/vault", "lock", "Vault"]] as const;
-function Asset({ href, badge, name, note, amount, symbol }: { href: string; badge: string; name: string; note: string; amount: string; symbol: string }) {
-  return (
-    <Link href={href} className="flex items-center gap-3 py-3">
-      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-raised font-display text-[11px] font-semibold text-bone">{badge}</span>
-      <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-medium">{name}</span><span className="block text-xs text-mute">{note}</span></span>
-      <span className="whitespace-nowrap text-[15px] font-medium">{amount} <span className="text-mute">{symbol}</span></span>
-    </Link>
-  );
-}
+import { useHistory, useTokens, useWalletState } from "@/lib/wallet";
+
+export default function Page() { return <Gate>{(wallet) => <Home key={wallet.address} wallet={wallet} />}</Gate>; }
+
+const ACTIONS = [["/send", "send", "Send"], ["/receive", "receive", "Receive"], ["/stake", "stake", "Stake"], ["/vault", "vault", "Vault"]] as const;
+const Title = ({ children, href, more }: { children: string; href: string; more: string }) => <div className="mb-1 mt-8 flex items-baseline justify-between"><h2 className="font-display text-xl font-semibold">{children}</h2><Link href={href} className="py-1 text-sm text-silver">{more}</Link></div>;
+
 function Home({ wallet }: { wallet: Stored }) {
-  const [installNeeded, setInstallNeeded] = useState(false);
-  useEffect(() => setInstallNeeded(isPhone() && !isInstalled()), []);
-  const state = useWalletState(wallet.address); const held = useTokens(wallet.address); const txs = useHistory(wallet.address, 12); const vaults = useVaults(wallet.address); const hidden = useHidden(); const watched = useWatched(); const [extra, setExtra] = useState<{ mint: string; symbol: string; name: string; known: boolean }[]>([]);
-  useEffect(() => { if (!held.value) return; const mine = new Set(held.value.map((t) => t.mint)); Promise.all(watched.filter((m) => !mine.has(m) && !hidden.includes(m)).map((m) => readMint(m).catch(() => null))).then((list) => setExtra(list.filter((x): x is NonNullable<typeof x> => !!x))); }, [held.value, watched, hidden]);
+  const state = useWalletState(wallet.address), held = useTokens(wallet.address), activity = useHistory(wallet.address, 15), vaults = useVaults(wallet.address), hide = usePrivate();
+  const { tokens, collectibles, watching } = useShownTokens(held.value);
+  const inVaults = (vaults.value ?? []).reduce((sum, v) => sum + BigInt(v.balance), 0n);
   return (
-    <main className="px-5 pt-5">
-      <div className="flex items-center gap-3">
-        <Link href="/wallets" aria-label="Switch wallet" className="flex min-w-0 flex-1 items-center gap-2.5"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-panel"><Fingerprint address={wallet.address} size={26} /></span><span className="truncate font-display text-lg font-semibold">{wallet.name ?? "Talon"}</span><span className="rotate-[-90deg] text-mute"><Icon n="back" s={14} /></span></Link>
-        <Link href="/search" aria-label="Search" className="grid h-10 w-10 place-items-center rounded-full bg-panel"><Icon n="search" s={18} /></Link>
-        <Link href="/send?scan" aria-label="Scan a QR code" className="grid h-10 w-10 place-items-center rounded-full bg-panel"><Icon n="scan" s={18} /></Link>
-      </div>
+    <main className="flex-1 px-5 pb-4">
+      <header className="safe-top flex items-center gap-2">
+        <Link href="/wallets" aria-label="Switch wallet" className="flex min-w-0 flex-1 items-center gap-2.5 py-1"><Avatar address={wallet.address} size={40} className="bg-panel" /><span className="truncate font-display text-lg font-semibold">{wallet.name ?? "Talon"}</span><span className="text-mute"><Icon n="down" s={16} /></span></Link>
+        <IconBtn icon="search" label="Search" href="/search" />
+        <IconBtn icon="scan" label="Scan a QR code" href="/send?scan" />
+      </header>
       <HealthNotice address={wallet.address} />
-      <BalanceCard address={wallet.address} spendable={state.value?.spendable} txs={txs.value} />
-      {state.error && <div className="mt-3"><Notice>{state.error}</Notice></div>}
-      {state.value && !state.value.active && <div className="mt-3"><Activate wallet={wallet} state={state.value} done={state.refresh} /></div>}
-      {!wallet.backedUp && <div className="mt-3"><Strip icon="key" href="/settings/backup" action="Back up">Your backup isn&apos;t tested yet</Strip></div>}
-      {installNeeded && <div className="mt-3"><Strip icon="phone" href="/settings/install" action="Install">Install Talon so this phone keeps your key</Strip></div>}
-      <nav aria-label="Actions" className="mt-3 grid grid-cols-4 rounded-[32px] bg-panel px-2 py-5">
-        {actions.map(([href, icon, label]) => <Link key={href} href={href} className="flex flex-col items-center gap-2 text-[13px] font-medium"><span className="grid h-12 w-12 place-items-center rounded-full bg-raised text-bone"><Icon n={icon} /></span>{label}</Link>)}
+      <BalanceCard address={wallet.address} spendable={state.value?.spendable} txs={activity.value} />
+      {state.error && <div className="mt-3"><Notice quiet={!!state.value}>{state.value ? `${state.error} These are the last numbers Talon saw.` : state.error}</Notice></div>}
+      {state.value?.funded && <div className="mt-3"><Activate wallet={wallet} state={state.value} done={state.refresh} /></div>}
+      <nav aria-label="Actions" className="mt-3 grid grid-cols-4 gap-2">
+        {ACTIONS.map(([href, icon, label]) => <Link key={href} href={href} className="flex flex-col items-center gap-2 rounded-[22px] bg-panel pb-3 pt-4 text-sm font-medium active:bg-raised"><Icon n={icon} s={22} />{label}</Link>)}
       </nav>
-      {!!vaults.value?.length && <Link href="/vault" className="mt-3 flex items-center gap-3 rounded-[24px] bg-panel px-4 py-3.5">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-raised"><Icon n="lock" s={18} /></span>
-        <span className="min-w-0 flex-1"><span className="block text-[15px] font-medium">Vault</span><span className="block text-xs text-mute">{vaults.value.some((v) => v.frozen) ? "Frozen" : vaults.value.some((v) => v.waiting) ? "Something is waiting" : "Daily limit on"}</span></span>
-        <span className="whitespace-nowrap text-[15px] font-medium">{sol(vaults.value.reduce((sum, v) => sum + v.balance, 0))} <span className="text-mute">SOL</span></span>
-      </Link>}
-      <div className="mb-2 mt-6 flex items-baseline justify-between px-1"><h2 className="font-display text-lg font-semibold">Tokens</h2><Link href="/tokens" className="text-sm text-silver">Manage</Link></div>
-      <section aria-label="Assets" className="divide-y divide-line rounded-[32px] bg-panel px-5 py-2">
-        <Asset href="/send" badge="SOL" name="Solana" note="Test SOL, no real value" amount={state.value ? sol(state.value.spendable) : "–"} symbol="SOL" />
-        {held.value?.filter((t) => !hidden.includes(t.mint) && !(t.decimals === 0 && t.amount === 1n)).map((t) => <Asset key={t.mint} href={`/send?asset=${t.mint}`} badge={t.known ? t.symbol : "?"} name={t.known ? t.name : t.symbol} note={t.known ? "Test token, no real value" : "Unverified token. Could be a scam."} amount={formatUnits(t.amount, t.decimals)} symbol={t.known ? t.symbol : ""} />)}
-        {extra.map((t) => <Asset key={t.mint} href="/receive" badge={t.known ? t.symbol : "?"} name={t.known ? t.name : t.symbol} note="Watching. You hold none yet." amount="0" symbol={t.known ? t.symbol : ""} />)}
+      <Setup wallet={wallet} state={state.value} />
+
+      <Title href="/tokens" more="Manage">Tokens</Title>
+      <section aria-label="Tokens">
+        <TokenRow symbol="SOL" name="Solana" note="Devnet" amount={state.value && BigInt(state.value.spendable)} />
+        {tokens.map((t) => <TokenRow key={t.mint} mint={t.mint} symbol={t.known ? t.symbol : undefined} name={t.known ? t.name : t.symbol} note={t.known ? "Devnet" : "Unverified. Could be a scam."} amount={t.amount} decimals={t.decimals} />)}
+        {watching.map((t) => <TokenRow key={t.mint} mint={t.mint} symbol={t.known ? t.symbol : undefined} name={t.known ? t.name : t.symbol} note="Watching. You hold none yet." amount={0n} />)}
       </section>
-      <Link href="/nfts" className="mt-3 flex items-center gap-3 rounded-[24px] bg-panel px-4 py-3.5"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-raised"><Icon n="image" s={18} /></span><span className="flex-1 text-[15px] font-medium">Collectibles</span><span className="text-mute"><Icon n="chevron" s={16} /></span></Link>
-      <div className="mt-6"><ActivityList txs={txs.value} error={txs.error} most={3}>
-        <div className="mb-4 flex items-baseline justify-between"><h2 className="font-display text-lg font-semibold">Activity</h2><Link href="/activity" className="text-sm text-silver">See all</Link></div>
-      </ActivityList></div>
+      <Section>
+        {!!vaults.value?.length && <Row icon="vault" label="Vault" note={vaults.value.some((v) => v.frozen) ? "Frozen" : vaults.value.some((v) => v.waiting) ? "Something is waiting" : "Daily limit on"} value={`${hide ? DOTS : brief(inVaults, 9)} SOL`} href="/vault" />}
+        <Row icon="image" label="Collectibles" value={collectibles.length || undefined} href="/nfts" />
+      </Section>
+
+      <Title href="/activity" more="See all">Activity</Title>
+      <ActivityList address={wallet.address} txs={activity.value} error={activity.error} most={3} days={false} />
     </main>
   );
 }

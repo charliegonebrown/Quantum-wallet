@@ -1,12 +1,22 @@
-# Talon
+<p align="center"><img src="brand/icon.svg" width="112" alt="Talon"></p>
+<h1 align="center">Talon</h1>
+<p align="center">A Solana wallet held by a Falcon-512 (post-quantum) key.<br>
+<a href="https://quantum-wallet-green.vercel.app">Open Talon</a> · <a href="https://quantum-wallet-green.vercel.app/about">What it is</a><br>
+Built by Charliebrown</p>
 
-A Solana wallet whose funds are controlled by a Falcon-512 (post-quantum) key.
-Built by Charliebrown.
+Public beta on Solana devnet, with test SOL only. It hasn't been audited yet, so it isn't for real money.
 
-> **Experimental and unaudited. Test networks only. Do not use it with real money.**
+## What it does
 
-It builds on Blueshift's [Vector](https://github.com/blueshift-gg/vector) (MIT),
-which is itself unaudited. We run our own devnet copy, changed only in its addresses. Talon Guard is ours.
+- **Send and receive** SOL, tokens and NFTs, to an address, a contact or a `.sol` name. Solana previews every transfer first, and Talon stops if the answer isn't what you approved.
+- **A vault** with a daily limit, a waiting period and a recovery key, enforced on chain (`programs/guard`).
+- **Staking**, signed messages, and **Talon Connect** (`public/connect.js`) for other sites.
+- **An encrypted backup file** that is tested before it counts, fingerprint or Face ID signing, and an app lock.
+- Installs on a phone's home screen, and opens without a connection.
+
+Each transfer repays its own network fee of 0.000005 SOL inside the transaction it signs.
+A relayer sends it, because Solana's own fee payer has to be an ordinary key. That key can
+refuse to send a transaction. It can't change one, or move a wallet's funds.
 
 ## Devnet programs
 
@@ -16,45 +26,37 @@ which is itself unaudited. We run our own devnet copy, changed only in its addre
 | Falcon-512 verifier | `Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE` |
 | Talon Guard, the vault | `G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR` |
 
-Their upgrade authority is a Falcon-512 account (`scripts/guardian.ts`), so no ordinary
-key can replace them. Its key comes from the `DEVNET_PAYER` secret: whoever has that
-secret can still upgrade. See [SECURITY.md](SECURITY.md).
+Vector and its verifier are Blueshift's [Vector](https://github.com/blueshift-gg/vector) (MIT, in audit),
+changed only in their addresses. Talon Guard is ours. All three can be upgraded only with a
+Falcon-512 signature (`scripts/guardian.ts`), and that key comes from the `DEVNET_PAYER` secret.
+See [SECURITY.md](SECURITY.md).
 
-## Status
+## Checks
 
-- [x] Falcon account: create, fund, withdraw on a local validator
-- [x] The same on devnet
-- [x] Web wallet: keys, encrypted backup, send and receive SOL
-- [x] Relayer that pays the fees
-- [x] SPL tokens, contacts, QR scanning, fingerprint signing
-- [x] Vault: daily limit, waiting period and recovery key, enforced on chain (`programs/guard`)
-- [x] Upgrades need a Falcon-512 signature
-- [ ] Independent audit
-- [ ] Programs locked for good
-
-## What runs where
-
-| File | Purpose |
+| Where | What it proves |
 |---|---|
-| `tests/falcon-vault.ts` | Spends from a Falcon account, and checks that four attacks fail |
-| `tests/attacks.ts` | 14 attacks straight on the programs, all of which must fail |
-| `.github/workflows/falcon-test.yml` | Runs it on GitHub Actions |
-| `.github/workflows/devnet.yml` | Builds, deploys and tests the programs on devnet (started by hand) |
+| `.github/workflows/app.yml` | The whole app in a browser on live devnet, then a load test. On every push |
+| `.github/workflows/programs.yml` | Attacks on the programs, and every vault rule, on a local validator |
+| `.github/workflows/verify.yml` | That devnet runs exactly this source, and who can upgrade it. Weekly |
+| `.github/workflows/devnet.yml` | Builds, deploys and tests the programs. Started by hand |
 
-The network fee is still paid by an ordinary Ed25519 key. That key can refuse to
-send a transaction, but it can't change one or move the Falcon account's funds.
+What to do when something breaks is in [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
-## Run the app
+## Run it
 
 Deploy to Vercel as it is, with one environment variable: `RELAYER_KEY`, the private
 key of a fresh devnet wallet holding a little devnet SOL. Don't reuse `DEVNET_PAYER`,
 which can replace the programs. Or locally, with Node 24: `npm ci && npm run dev`.
 
-`tests/app.mjs` uses the whole app in a browser against live devnet on every push.
+| Folder | Holds |
+|---|---|
+| `app/`, `components/` | The screens |
+| `lib/` | Keys, transactions, and reading Solana |
+| `programs/guard/` | The vault program |
+| `brand/` | The logo, solid and in dots |
 
-## Lock the programs
+## Next
 
-**Not yet.** Vector is still in audit, and a locked program can't take its fixes.
-
-Actions → **Lock programs forever** rebuilds Vector and its verifier from source, checks that devnet
-runs exactly those builds, and removes their upgrade key. It can't be undone.
+- [ ] Independent audit
+- [ ] Lock the programs, once Vector's audit is finished. **Lock programs forever** rebuilds them, checks that devnet runs exactly those builds, and removes their upgrade key. It can't be undone
+- [ ] Mainnet

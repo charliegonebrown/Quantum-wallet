@@ -11,9 +11,26 @@ export function parseUnits(text: string, decimals: number): bigint | null {
   return units < 2n ** 64n ? units : null;
 }
 
+/** Whole and decimals, without trailing zeros. */
+function parts(units: bigint, decimals: number): [string, string] {
+  const digits = units.toString().padStart(decimals + 1, "0"), at = digits.length - decimals;
+  return [digits.slice(0, at), digits.slice(at).replace(/0+$/, "")];
+}
+const group = (whole: string) => whole.replace(/\B(?=(\d{3})+$)/g, ",");
+
+/** Every decimal there is. */
 export function formatUnits(units: bigint, decimals: number): string {
-  const digits = units.toString().padStart(decimals + 1, "0");
-  const whole = digits.slice(0, digits.length - decimals).replace(/\B(?=(\d{3})+$)/g, " ");
-  const part = digits.slice(digits.length - decimals).replace(/0+$/, "");
-  return decimals && part ? `${whole}.${part}` : whole;
+  const [whole, part] = parts(units, decimals);
+  return part ? `${group(whole)}.${part}` : group(whole);
+}
+/** For a field someone can edit: the same, without separators, so it reads back as typed. */
+export function plainUnits(units: bigint, decimals: number): string {
+  const [whole, part] = parts(units, decimals);
+  return part ? `${whole}.${part}` : whole;
+}
+/** For lists: at most `most` decimals, cut and never rounded up, so it can't show more than there is. */
+export function brief(units: bigint, decimals: number, most = 4): string {
+  const [whole, part] = parts(units, decimals), cut = part.slice(0, most).replace(/0+$/, "");
+  if (units > 0n && whole === "0" && !cut) return `<0.${"0".repeat(most - 1)}1`;
+  return cut ? `${group(whole)}.${cut}` : group(whole);
 }

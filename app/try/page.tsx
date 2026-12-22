@@ -5,7 +5,7 @@
  */
 import { Connection, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { useEffect, useRef, useState } from "react";
-import { Btn, Field, Header } from "@/components/ui";
+import { Btn, Fault, Field, Icon, Screen } from "@/components/ui";
 import { isAddress } from "@/lib/account";
 import { parseUnits } from "@/lib/units";
 import { explorer, short } from "@/lib/wallet";
@@ -38,31 +38,22 @@ export default function Try() {
   });
   const lamports = parseUnits(amt, 9);
   return (
-    <main>
-      <Header title="Demo app" back />
-      <div className="space-y-4 px-5">
-        <p className="text-sm text-mute">A pretend app, to try connecting Talon. On a real site, the same window opens and asks you the same way.</p>
-        {!address ? (
-          <Btn disabled={!found || !!busy} onClick={connect}>{busy || (found ? "Connect Talon" : "Finding Talon…")}</Btn>
-        ) : (<>
-          <p className="rounded-2xl bg-panel p-4 text-sm">Connected as <span className="font-mono">{short(address)}</span></p>
-          <section className="space-y-3 rounded-[28px] border border-line p-5">
-            <h2 className="font-display text-lg font-semibold">Sign a note</h2>
-            <p className="text-sm text-mute">Writes a note on Solana, signed by your wallet. Moves nothing.</p>
-            <Field label="Note" value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} />
-            <Btn disabled={!note.trim() || !!busy} onClick={() => send([new TransactionInstruction({ programId: MEMO, keys: [{ pubkey: new PublicKey(address), isSigner: true, isWritable: false }], data: Buffer.from(note) })])}>{busy || "Write note"}</Btn>
-          </section>
-          <section className="space-y-3 rounded-[28px] border border-line p-5">
-            <h2 className="font-display text-lg font-semibold">Pay someone</h2>
-            <Field label="To" value={to} onChange={(e) => setTo(e.target.value.trim())} placeholder="A Solana address" spellCheck={false} autoCapitalize="none" />
+    <Screen title="Demo app" back="/explore">
+      <p className="mb-5 text-silver">A pretend app, to try connecting Talon. A real site opens the same window, and asks you the same way.</p>
+      {!address ? <Btn disabled={!found || !!busy} onClick={connect}>{busy || (found ? "Connect Talon" : "Finding Talon…")}</Btn> : (<div className="space-y-3">
+        <p className="flex items-center gap-2.5 rounded-2xl bg-panel p-4"><Icon n="check" s={18} />Connected as <span className="font-mono text-[15px]">{short(address)}</span></p>
+        <section className="rounded-[24px] bg-panel p-5"><h2 className="font-display text-lg font-semibold">Sign a note</h2>
+          <p className="mb-4 mt-1 text-silver">Writes a note on Solana, signed by your wallet. Moves nothing.</p>
+          <Field label="Note" value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} />
+          <div className="mt-3"><Btn disabled={!note.trim() || !!busy} onClick={() => send([new TransactionInstruction({ programId: MEMO, keys: [{ pubkey: new PublicKey(address), isSigner: true, isWritable: false }], data: Buffer.from(note) })])}>{busy || "Write note"}</Btn></div></section>
+        <section className="rounded-[24px] bg-panel p-5"><h2 className="mb-4 font-display text-lg font-semibold">Pay someone</h2>
+          <div className="space-y-4"><Field label="To" value={to} onChange={(e) => setTo(e.target.value.trim())} placeholder="A Solana address" spellCheck={false} autoCapitalize="none" />
             <Field label="Amount in SOL" value={amt} inputMode="decimal" onChange={(e) => setAmt(e.target.value)} />
-            <Btn disabled={!isAddress(to) || !lamports || !!busy} onClick={() => send([SystemProgram.transfer({ fromPubkey: new PublicKey(address), toPubkey: new PublicKey(to), lamports: lamports! })])}>{busy || "Pay"}</Btn>
-          </section>
-          <Btn kind="ghost" onClick={() => { void talon.current!.features["standard:disconnect"].disconnect(); setAddress(""); }}>Disconnect</Btn>
-        </>)}
-        {fail && <p role="alert" className="text-sm text-warn">{fail}</p>}
-        {sig && <p role="status" className="text-sm">Done. <a className="text-silver underline" href={explorer("tx", sig)} target="_blank" rel="noreferrer">See it on Solana Explorer</a></p>}
-      </div>
-    </main>
+            <Btn disabled={!isAddress(to) || !lamports || !!busy} onClick={() => send([SystemProgram.transfer({ fromPubkey: new PublicKey(address), toPubkey: new PublicKey(to), lamports: lamports! })])}>{busy || "Pay"}</Btn></div></section>
+        <Btn kind="ghost" onClick={() => { void talon.current!.features["standard:disconnect"].disconnect(); setAddress(""); }}>Disconnect</Btn>
+      </div>)}
+      <Fault>{fail}</Fault>
+      {sig && <p role="status" className="mt-3 text-silver">Done. <a className="underline underline-offset-4" href={explorer("tx", sig)} target="_blank" rel="noreferrer">See it on Solana Explorer</a></p>}
+    </Screen>
   );
 }

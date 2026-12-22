@@ -3,7 +3,8 @@ import type { TransactionInstruction } from "@solana/web3.js";
 import { useEffect, useRef, useState } from "react";
 import { Gate } from "@/components/gate";
 import { Sign } from "@/components/sign";
-import { Btn, Fingerprint, Icon, Mark, Notice } from "@/components/ui";
+import { Mark } from "@/components/mark";
+import { Avatar, Btn, Fault, Icon, Notice } from "@/components/ui";
 import { addSite, checkApp, importTransaction, isConnected, signApp } from "@/lib/app-client";
 import type { AppChanges } from "@/lib/app-tx";
 import { KNOWN } from "@/lib/token";
@@ -29,8 +30,8 @@ export default function Page() {
     window.opener.postMessage({ talon: "ready" }, "*");
     return () => removeEventListener("message", heard);
   }, []);
-  if (alone) return <main className="px-5 pt-16 text-center"><Mark size={84} /><p className="mt-6 text-mute">Apps open this page to ask Talon something. There&apos;s nothing to do here on its own.</p><div className="mt-6"><Btn href="/">Go to wallet</Btn></div></main>;
-  if (!request) return <main className="px-5 pt-16 text-center text-mute" aria-busy="true">Waiting for the app…</main>;
+  if (alone) return <main className="flex flex-1 flex-col items-center justify-center px-5 text-center"><Mark size={84} /><p className="mb-6 mt-6 text-silver">Apps open this page to ask Talon something. There&apos;s nothing to do here on its own.</p><Btn href="/">Go to wallet</Btn></main>;
+  if (!request) return <main className="grid flex-1 place-items-center text-mute" aria-busy="true">Waiting for the app…</main>;
   return <Gate>{(wallet) => <Answer wallet={wallet} request={request} />}</Gate>;
 }
 
@@ -48,15 +49,15 @@ function Answer({ wallet, request }: { wallet: Stored; request: Request }) {
   }, [request]);
   const host = request.origin.replace(/^https?:\/\//, "");
   const site = (
-    <div className="rounded-[28px] card p-5">
-      <p className="text-sm font-medium">{request.type === "connect" ? "This site wants to connect" : "This site asks you to approve"}</p>
+    <div className="card rounded-[28px] p-5">
+      <p className="text-sm text-silver">{request.type === "connect" ? "This site wants to connect" : "This site asks you to approve"}</p>
       <p className="mt-1 break-all font-display text-2xl font-semibold">{host}</p>
       {!request.origin.startsWith("https://") && <p className="mt-2 text-sm text-warn">Not a secure (https) site.</p>}
     </div>
   );
   return (
-    <main className="px-5 pt-6 pb-10">
-      <div className="mb-5 flex items-center gap-2"><Mark size={28} /><span className="font-display text-lg font-semibold">Talon</span></div>
+    <main className="safe-top flex-1 px-5 pb-8">
+      <div className="mb-5 mt-1 flex items-center gap-2.5"><Mark size={28} /><span className="font-display text-lg font-semibold">Talon</span></div>
       {site}
       {request.type === "connect" ? <Connect wallet={wallet} answer={answer} origin={request.origin} /> : <Send wallet={wallet} request={request} answer={answer} />}
     </main>
@@ -66,12 +67,12 @@ function Answer({ wallet, request }: { wallet: Stored; request: Request }) {
 function Connect({ wallet, origin, answer }: { wallet: Stored; origin: string; answer: (b: object) => void }) {
   return (
     <>
-      <div className="mt-4 flex items-center gap-3 rounded-[28px] bg-panel p-5"><Fingerprint address={wallet.address} size={44} /><div><p className="font-medium">{wallet.name ?? "Your wallet"}</p><p className="font-mono text-sm text-mute">{short(wallet.address)}</p></div></div>
-      <ul className="mt-5 space-y-3 px-1 text-[15px] text-silver">
+      <div className="mt-3 flex items-center gap-3 rounded-[24px] bg-panel p-5"><Avatar address={wallet.address} /><div><p className="font-medium">{wallet.name ?? "Your wallet"}</p><p className="font-mono text-sm text-mute">{short(wallet.address)}</p></div></div>
+      <ul className="mt-5 space-y-3 px-1 text-silver">
         <li className="flex gap-3"><span className="mt-0.5 shrink-0"><Icon n="check" s={18} /></span>It sees this wallet&apos;s address and balances.</li>
         <li className="flex gap-3"><span className="mt-0.5 shrink-0"><Icon n="check" s={18} /></span>It can ask you to approve transactions. Nothing moves unless you approve it here, in Talon.</li>
       </ul>
-      <p className="mt-5 px-1 text-sm text-mute">Only connect to sites you trust. You can disconnect under Security.</p>
+      <p className="mt-5 px-1 text-sm text-mute">Only connect to sites you trust. You can disconnect any time in Settings, under Connected apps.</p>
       <div className="mt-6 space-y-2"><Btn onClick={() => { addSite(origin, wallet.address); answer({ address: wallet.address }); }}>Connect</Btn><Btn kind="ghost" onClick={() => answer({ error: "You declined in Talon." })}>Cancel</Btn></div>
     </>
   );
@@ -103,7 +104,7 @@ function Send({ wallet, request, answer }: { wallet: Stored; request: Request; a
   if (sent) return <p role="status" className="mt-6 flex items-center gap-2 font-display text-2xl font-semibold"><Icon n="check" />Sent</p>;
   if (!checked) return (
     <div className="mt-4 space-y-4">
-      <p className="px-1 text-[15px] text-silver">Sign, and Talon asks Solana what this would do to your wallet. Nothing moves until you approve what it says.</p>
+      <p className="px-1 text-silver">Sign, and Talon asks Solana what this would do to your wallet. Nothing moves until you approve what it says.</p>
       <Sign wallet={wallet} label="Sign and check" act={async (open) => { const signed = await signApp(wallet, ixs, open); setBusy("Checking…"); try { setChecked({ signed, changes: await checkApp(signed) }); } finally { setBusy(""); } }} back={() => answer({ error: "You declined in Talon." })} />
     </div>
   );
@@ -111,13 +112,13 @@ function Send({ wallet, request, answer }: { wallet: Stored; request: Request; a
   const rows = [...(sol !== 0n ? [sign(sol, 9, "SOL")] : []), ...changes.tokens.map((t) => sign(BigInt(t.change), t.decimals, symbol(t.mint)))];
   return (
     <div className="mt-4 space-y-4">
-      <section aria-label="What Solana says will happen" className="rounded-[28px] border border-line p-5">
-        <p className="flex items-center gap-2 text-sm font-medium"><Icon n="check" s={16} />Solana checked it. Nothing has moved yet.</p>
-        <dl className="mt-3 flex justify-between gap-4 text-[15px]"><dt className="text-mute">Your wallet</dt><dd className="text-right">{rows.length ? rows.map((r) => <span key={r} className="block">{r}</span>) : "No change"}</dd></dl>
+      <section aria-label="What Solana says will happen" className="rounded-[24px] border border-raised p-5">
+        <p className="flex items-center gap-2 font-medium"><Icon n="check" s={18} />Solana checked it. Nothing has moved yet.</p>
+        <dl className="mt-3 flex justify-between gap-4"><dt className="text-mute">Your wallet</dt><dd className="text-right">{rows.length ? rows.map((r) => <span key={r} className="block">{r}</span>) : "No change"}</dd></dl>
         <p className="mt-3 text-sm text-mute">Includes the {formatUnits(NETWORK_FEE, 9)} SOL network fee.</p>
       </section>
       {changes.warnings.map((w) => <Notice key={w}>{w}</Notice>)}
-      {fail && <p role="alert" className="text-sm text-warn">{fail}</p>}
+      <Fault>{fail}</Fault>
       <Btn disabled={!!busy} onClick={approve}>{busy || "Approve"}</Btn>
       <Btn kind="ghost" disabled={!!busy} onClick={() => answer({ error: "You declined in Talon." })}>Reject</Btn>
     </div>

@@ -14,7 +14,7 @@ import { PublicKey } from "@solana/web3.js";
 export type { FoundVault } from "./chain";
 export function useVaults(address: string) {
   const load = useCallback(() => findVaults(address), [address]);
-  return useLive<FoundVault[]>(load, 20);
+  return useLive<FoundVault[]>(load, 20, `vaults/${address}`);
 }
 
 /** A key that signs: what it is, and how to open it. */

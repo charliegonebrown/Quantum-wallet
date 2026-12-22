@@ -3,25 +3,16 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { NETWORK_FEE, isAddress, prepareTransfer, type Transfer } from "./account";
-import { expirySlot, history, minimumTo, tokenAccountCost, tokens, waitFor, walletState, type Token, type WalletState } from "./chain";
+import { recall, remember } from "./cache";
+import { expirySlot, minimumTo, tokenAccountCost, tokens, waitFor, walletState, type Token, type WalletState } from "./chain";
 import { fromBase64, toBase64 } from "./encoding";
+import { history, type Tx } from "./history";
+import { formatUnits } from "./units";
 import { readStored, readWallets, subscribe, type Stored } from "./vault";
 
 export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
-export const sol = (lamports: number) => (lamports / 1e9).toLocaleString("en-US", { maximumFractionDigits: 9 });
-export type Tx = {
-  id: string;
-  kind: "sent" | "received";
-  peer: string;
-  amount: number;
-  token: string;
-  /** The token's mint, if it isn't SOL. */
-  mint?: string;
-  /** The change in SOL, for the balance chart: a token transfer can have one too. */
-  sol: number;
-  time: number | null;
-  status: "confirmed" | "pending";
-};
+export const sol = (lamports: number) => formatUnits(BigInt(lamports), 9);
+export type { Tx };
 export const explorer = (kind: "tx" | "address", id: string) =>
   `https://explorer.solana.com/${kind}/${id}?cluster=devnet`;
 
@@ -31,33 +22,43 @@ const none: Stored[] = [];
 export const useStored = (): Stored | null | undefined =>
   useSyncExternalStore<Stored | null | undefined>(subscribe, readStored, () => undefined);
 
-/** Read `load` now, every `seconds`, and when the app comes back to the front. */
-export function useLive<T>(load: (() => Promise<T>) | null, seconds: number) {
-  const [value, setValue] = useState<T>();
+/**
+ * Read `load` now, every `seconds`, and when the app comes back to the front.
+ * With a `key`, starts from what was last seen under it, and keeps what it reads.
+ */
+export function useLive<T>(load: (() => Promise<T>) | null, seconds: number, key?: string) {
+  const [value, setValue] = useState<T | undefined>(() => (key ? recall<T>(key)?.value : undefined));
   const [error, setError] = useState("");
-  const run = useRef(0);
+  const run = useRef(0), shown = useRef(key);
   const refresh = useCallback(async () => {
     if (!load) return;
     const id = ++run.current;
     try {
       const next = await load();
-      if (id === run.current) (setValue(next), setError(""));
+      if (id !== run.current) return;
+      setValue(next);
+      setError("");
+      if (key) remember(key, next);
     } catch (e) {
       if (id === run.current) setError((e as Error).message);
     }
-  }, [load]);
+  }, [load, key]);
   useEffect(() => {
-    setValue(undefined);
+    // Another wallet: nothing of the last one may stay on screen.
+    if (!key || shown.current !== key) setValue(key ? recall<T>(key)?.value : undefined);
+    shown.current = key;
     void refresh();
     return () => void run.current++;
-  }, [refresh]);
+  }, [refresh, key]);
   useEffect(() => {
     const visible = () => document.visibilityState === "visible" && void refresh();
     const timer = setInterval(visible, seconds * 1000);
     document.addEventListener("visibilitychange", visible);
+    window.addEventListener("online", visible);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", visible);
+      window.removeEventListener("online", visible);
     };
   }, [refresh, seconds]);
   return { value, error, refresh };
@@ -65,19 +66,22 @@ export function useLive<T>(load: (() => Promise<T>) | null, seconds: number) {
 
 export function useWalletState(address: string | undefined) {
   const load = useCallback(() => walletState(address!), [address]);
-  return useLive<WalletState>(address ? load : null, 20);
+  return useLive<WalletState>(address ? load : null, 20, address && `state/${address}`);
 }
 export function useTokens(address: string | undefined) {
   const load = useCallback(() => tokens(address!), [address]);
-  return useLive<Token[]>(address ? load : null, 30);
+  return useLive<Token[]>(address ? load : null, 30, address && `tokens/${address}`);
 }
-export function useHistory(address: string | undefined, limit: number) {
-  const load = useCallback(() => history(address!, limit), [address, limit]);
-  const [soon, setSoon] = useState(false);
-  const live = useLive<Tx[]>(address ? load : null, soon ? 8 : 45);
+/** The wallet's last transactions, and `more()` for older ones. */
+export function useHistory(address: string, page: number) {
+  const limit = useRef(page);
+  const load = useCallback(() => history(address, limit.current), [address]);
+  const [soon, setSoon] = useState(false), [busy, setBusy] = useState(false);
+  const { value, error, refresh } = useLive(load, soon ? 8 : 45, `history/${address}`);
   // Something still confirming: look again sooner, until it is final.
-  useEffect(() => { if (live.value) setSoon(live.value.some((t) => t.status === "pending")); }, [live.value]);
-  return live;
+  useEffect(() => { if (value) setSoon(value.list.some((t) => t.status === "pending")); }, [value]);
+  const more = useCallback(async () => { limit.current += page; setBusy(true); await refresh(); setBusy(false); }, [page, refresh]);
+  return { value: value?.list, older: value?.more ?? false, busy, more, error, refresh };
 }
 
 /** The relayer said no: nothing was sent. Any other failure leaves that open. */

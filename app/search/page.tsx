@@ -2,7 +2,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Gate } from "@/components/gate";
-import { Fingerprint, Header, Icon } from "@/components/ui";
+import { Row } from "@/components/settings";
+import { TokenRow } from "@/components/token-row";
+import { Avatar, Icon, Screen } from "@/components/ui";
 import { isAddress } from "@/lib/account";
 import { readMint } from "@/lib/chain";
 import { useContacts } from "@/lib/contacts";
@@ -13,22 +15,25 @@ import { setWatched, useWatched } from "@/lib/watched";
 import { explorer, short, useTokens } from "@/lib/wallet";
 
 /** Places in the app, found by the words people use for them. */
-const PLACES: [string, string, string][] = [
-  ["Back up your wallet", "/settings/backup", "backup file restore recovery password"],
-  ["App lock and fingerprint", "/settings/security", "lock fingerprint passkey timer security"],
-  ["How quantum-safe is this?", "/settings/quantum", "quantum falcon safe security"],
-  ["Network", "/settings/network", "devnet mainnet network status"],
-  ["Contacts", "/contacts", "contacts address book people"],
-  ["Tokens", "/tokens", "tokens hide import close spam"],
-  ["Connected apps", "/apps", "apps sites connect dapp"],
-  ["Signed messages", "/message", "sign message verify proof"],
-  ["Staking", "/stake", "stake earn validator yield"],
-  ["Vault", "/vault", "vault limit recovery stolen"],
-  ["Collectibles", "/nfts", "nft collectibles"],
-  ["Install Talon", "/settings/install", "install home screen app"],
-  ["Get test SOL", "/explore", "faucet airdrop test sol free"],
-  ["Contact support", supportLink(), "help support email contact"],
+const PLACES: [string, string, string, string][] = [
+  ["Back up your wallet", "/settings/backup", "download", "backup file restore recovery password"],
+  ["App lock and fingerprint", "/settings/security", "lock", "lock fingerprint passkey timer security"],
+  ["Change your password", "/settings/password", "key", "password change reset"],
+  ["How quantum-safe is this?", "/settings/quantum", "shield", "quantum falcon safe security"],
+  ["Network", "/settings/network", "globe", "devnet mainnet network status"],
+  ["Contacts", "/contacts", "person", "contacts address book people"],
+  ["Tokens", "/tokens", "coins", "tokens hide import close spam"],
+  ["Connected apps", "/apps", "link", "apps sites connect dapp"],
+  ["Signed messages", "/message", "pen", "sign message verify proof"],
+  ["Staking", "/stake", "stake", "stake earn validator yield"],
+  ["Vault", "/vault", "vault", "vault limit recovery stolen"],
+  ["Collectibles", "/nfts", "image", "nft collectibles"],
+  ["Install Talon", "/settings/install", "phone", "install home screen app"],
+  ["Get test SOL", "/explore", "drop", "faucet airdrop test sol free"],
+  ["Contact support", supportLink(), "mail", "help support email contact"],
 ];
+/** What most people look for, before they type. */
+const USUAL = ["Get test SOL", "Contacts", "Back up your wallet", "Staking"];
 
 export default function Page() { return <Gate>{(wallet) => <Search wallet={wallet} />}</Gate>; }
 function Search({ wallet }: { wallet: Stored }) {
@@ -43,30 +48,26 @@ function Search({ wallet }: { wallet: Stored }) {
   }, [text, low]);
   const tokens = low ? (held.value ?? []).filter((t) => [t.symbol, t.name, t.mint].some((s) => s.toLowerCase().includes(low))) : [];
   const people = low ? contacts.filter((c) => c.name.toLowerCase().includes(low) || c.address.toLowerCase().includes(low)) : [];
-  const places = low ? PLACES.filter(([title, , words]) => `${title} ${words}`.toLowerCase().includes(low)).slice(0, 5) : [];
-  const row = "flex items-center gap-3 px-4 py-3.5 active:bg-raised";
-  const group = (title: string, items: React.ReactNode[]) => items.length ? <section className="mt-6"><h2 className="mb-2 px-1 text-sm font-medium text-mute">{title}</h2><ul className="divide-y divide-line overflow-hidden rounded-[24px] bg-panel">{items}</ul></section> : null;
+  const places = low ? PLACES.filter(([title, , , words]) => `${title} ${words}`.toLowerCase().includes(low)).slice(0, 5) : PLACES.filter(([title]) => USUAL.includes(title));
   const target = isAddress(text) ? text : named?.address;
   const nothing = low && !target && !named && !tokens.length && !people.length && !places.length;
+  const heading = (title: string) => <h2 className="mb-1 mt-7 px-1 text-sm text-mute">{title}</h2>;
+  const list = "divide-y divide-line/60 overflow-hidden rounded-[24px] bg-panel";
   return (
-    <main>
-      <Header title="Search" back />
-      <div className="px-5 pb-6">
-        <label className="flex items-center gap-3 rounded-full bg-panel px-4"><span className="text-mute"><Icon n="search" s={18} /></span>
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" placeholder="Tokens, contacts, settings, an address or name.sol" spellCheck={false} autoCapitalize="none" className="min-w-0 flex-1 bg-transparent py-3.5 text-[15px] text-bone outline-none placeholder:text-mute" /></label>
-        {target && group(named ? named.name : "Address", [
-          <li key="who" className="flex items-center gap-3 px-4 py-3.5"><Fingerprint address={target} size={36} /><span className="font-mono text-sm">{short(target)}</span></li>,
-          ...(mint ? [] : [<li key="send"><Link href={`/send?to=${target}`} className={row}><Icon n="send" s={18} /><span className="flex-1">Send to this address</span></Link></li>]),
-          ...(mint ? [<li key="watch"><button onClick={() => setWatched(mint.mint, !watched.includes(mint.mint))} className={`${row} w-full text-left`}><Icon n="coins" s={18} /><span className="flex-1">{watched.includes(mint.mint) ? `Watching ${mint.symbol}. Stop watching` : `Import ${mint.symbol} as a token`}</span></button></li>] : []),
-          <li key="exp"><a href={explorer("address", target)} target="_blank" rel="noreferrer" className={row}><Icon n="globe" s={18} /><span className="flex-1">See it on Solana Explorer</span></a></li>,
-        ])}
-        {named?.error && <p role="alert" className="mt-4 px-1 text-sm text-warn">{named.error}</p>}
-        {group("Tokens", tokens.map((t) => <li key={t.mint}><Link href={`/send?asset=${t.mint}`} className={row}><span className="grid h-9 w-9 place-items-center rounded-full bg-raised text-[10px] font-semibold">{t.known ? t.symbol : "?"}</span><span className="flex-1">{t.known ? t.name : t.symbol}</span></Link></li>))}
-        {group("Contacts", people.map((c) => <li key={c.address}><Link href={`/send?to=${c.address}`} className={row}><Fingerprint address={c.address} size={30} /><span className="flex-1">{c.name}</span><span className="font-mono text-xs text-mute">{short(c.address)}</span></Link></li>))}
-        {group("In Talon", places.map(([title, href]) => <li key={title}>{href.startsWith("mailto:") ? <a href={href} className={row}><span className="flex-1">{title}</span></a> : <Link href={href} className={row}><span className="flex-1">{title}</span><span className="text-mute"><Icon n="chevron" s={16} /></span></Link>}</li>))}
-        {nothing && <p className="mt-6 px-1 text-mute">Nothing matches &ldquo;{text}&rdquo;.</p>}
-        {!low && <p className="mt-6 px-1 text-sm text-mute">Find a token, a contact or a setting, or paste an address or name.sol to send to it.</p>}
-      </div>
-    </main>
+    <Screen title="Search" back="/">
+      <label className="flex h-14 items-center gap-3 rounded-full bg-panel px-5"><span className="text-mute"><Icon n="search" /></span>
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" placeholder="Search, or paste an address" spellCheck={false} autoCapitalize="none" autoComplete="off" className="min-w-0 flex-1 bg-transparent text-base text-bone outline-none" /></label>
+      {target && <section>{heading(named ? named.name : "Address")}
+        <div className="flex items-center gap-3 px-1 py-3"><Avatar address={target} /><span className="font-mono text-[15px]">{short(target)}</span></div>
+        <ul className={list}>
+          {mint ? <Row icon={watched.includes(mint.mint) ? "eyeOff" : "plus"} label={watched.includes(mint.mint) ? `Watching ${mint.symbol}. Stop watching` : `Import ${mint.symbol} as a token`} onClick={() => setWatched(mint.mint, !watched.includes(mint.mint))} /> : <Row icon="send" label="Send to this address" href={`/send?to=${target}`} />}
+          <Row icon="globe" label="See it on Solana Explorer" href={explorer("address", target)} />
+        </ul></section>}
+      {named?.error && <p role="alert" className="mt-4 px-1 text-sm text-warn">{named.error}</p>}
+      {tokens.length > 0 && <section>{heading("Tokens")}{tokens.map((t) => <TokenRow key={t.mint} mint={t.mint} symbol={t.known ? t.symbol : undefined} name={t.known ? t.name : t.symbol} amount={t.amount} decimals={t.decimals} />)}</section>}
+      {people.length > 0 && <section>{heading("Contacts")}{people.map((c) => <Link key={c.address} href={`/send?to=${c.address}`} className="flex items-center gap-3 px-1 py-3"><Avatar address={c.address} /><span className="min-w-0 flex-1 truncate font-medium">{c.name}</span><span className="font-mono text-sm text-mute">{short(c.address)}</span></Link>)}</section>}
+      {places.length > 0 && <section>{heading(low ? "In Talon" : "Often looked for")}<ul className={list}>{places.map(([title, href, icon]) => <Row key={title} icon={icon} label={title} href={href} />)}</ul></section>}
+      {nothing && <p className="mt-7 px-1 text-mute">Nothing matches &ldquo;{text}&rdquo;.</p>}
+    </Screen>
   );
 }

@@ -7,6 +7,7 @@
  */
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { falconAccount, isAddress } from "./account";
+import { forget } from "./cache";
 import { fromBase64, toBase64 } from "./encoding";
 
 const MIN_PASSWORD = 12;
@@ -52,37 +53,57 @@ export function weakness(password: string): string {
   return "";
 }
 
+/** A Falcon key encrypted under a password, and proved to open again before anyone relies on it. */
+async function seal(secretKey: Uint8Array, publicKeyBytes: Uint8Array, password: string): Promise<Vault> {
+  const address = falconAccount(publicKeyBytes).address.toBase58();
+  const publicKey = toBase64(publicKeyBytes);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  // A copy WebCrypto can take, cleared as soon as it has.
+  const plain = Uint8Array.from(secretKey);
+  let data: ArrayBuffer;
+  try {
+    data = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: bound(address, publicKey) }, await passwordKey(password, salt), plain);
+  } finally {
+    plain.fill(0);
+  }
+  const vault: Vault = {
+    app: "quantum-wallet",
+    version: 1,
+    network: "devnet",
+    address,
+    publicKey,
+    salt: toBase64(salt),
+    iv: toBase64(iv),
+    data: toBase64(new Uint8Array(data)),
+  };
+  // Never hand over a wallet that can't be opened again.
+  (await unlock(vault, password)).fill(0);
+  return vault;
+}
+
 export async function createVault(password: string): Promise<Vault> {
   if (weakness(password)) throw new Error(weakness(password));
   const keys = falcon.keygen(crypto.getRandomValues(new Uint8Array(48)));
   try {
-    const address = falconAccount(keys.publicKey).address.toBase58();
-    const publicKey = toBase64(keys.publicKey);
-    const salt = crypto.getRandomValues(new Uint8Array(16));
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    // A copy WebCrypto can take, cleared as soon as it has.
-    const plain = Uint8Array.from(keys.secretKey);
-    let data: ArrayBuffer;
-    try {
-      data = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: bound(address, publicKey) }, await passwordKey(password, salt), plain);
-    } finally {
-      plain.fill(0);
-    }
-    const vault: Vault = {
-      app: "quantum-wallet",
-      version: 1,
-      network: "devnet",
-      address,
-      publicKey,
-      salt: toBase64(salt),
-      iv: toBase64(iv),
-      data: toBase64(new Uint8Array(data)),
-    };
-    // Never hand over a wallet that can't be opened again.
-    (await unlock(vault, password)).fill(0);
-    return vault;
+    return await seal(keys.secretKey, keys.publicKey, password);
   } finally {
     keys.secretKey.fill(0);
+  }
+}
+
+/**
+ * The same key and address under a new password. A backup file saved before
+ * still opens, with the old password, so a new one has to be saved.
+ */
+export async function changePassword(wallet: Stored, old: string, next: string) {
+  if (weakness(next)) throw new Error(weakness(next));
+  if (next === old) throw new Error("That's the password you have now.");
+  const secret = await unlock(wallet, old);
+  try {
+    store({ ...wallet, ...(await seal(secret, fromBase64(wallet.publicKey, PUBLIC_LEN), next)), backedUp: false });
+  } finally {
+    secret.fill(0);
   }
 }
 
@@ -246,9 +267,10 @@ export function renameWallet(address: string, name: string) {
   save(all[0] ?? null, all.slice(1));
 }
 
-/** Removes a wallet's key from this device, and its fingerprint copy. */
+/** Removes a wallet's key from this device, its fingerprint copy, and what was last seen of it. */
 export function removeWallet(address: string) {
   const all = readWallets().filter((w) => w.address !== address);
+  forget(address);
   localStorage.removeItem(`quantum-wallet/passkey/${address}`); // lib/passkey.ts
   if (JSON.parse(localStorage.getItem("quantum-wallet/passkey") ?? "null")?.address === address) localStorage.removeItem("quantum-wallet/passkey");
   save(all[0] ?? null, all.slice(1));
@@ -259,7 +281,7 @@ export function removeWallet(address: string) {
 // Keeps the app's screens from whoever picks up an unlocked phone. It guards
 // nothing on chain: every signature needs the key, opened as before.
 
-const LOCK = "quantum-wallet/lock", SEEN = "quantum-wallet/seen";
+const LOCK = "quantum-wallet/lock", SEEN = "quantum-wallet/seen", SHUT = "shut";
 /** Seconds without use before the app locks. 0: never. */
 export const lockAfter = () => {
   const value = Number(localStorage.getItem(LOCK) ?? 300);
@@ -268,9 +290,11 @@ export const lockAfter = () => {
 export const setLockAfter = (seconds: number) => { localStorage.setItem(LOCK, String(seconds)); notify(); };
 /** In this tab only: a new tab, or the app opened again, starts locked. */
 export const markUnlocked = () => sessionStorage.setItem(SEEN, String(Date.now()));
+/** Locks at once, even for someone who turned the timer off. */
+export const lockNow = () => { sessionStorage.setItem(SEEN, SHUT); notify(); };
 export function isLocked() {
-  const seconds = lockAfter(), seen = Number(sessionStorage.getItem(SEEN) ?? 0);
-  return seconds > 0 && Date.now() - seen > seconds * 1000;
+  const seconds = lockAfter(), seen = sessionStorage.getItem(SEEN);
+  return seen === SHUT || (seconds > 0 && Date.now() - Number(seen ?? 0) > seconds * 1000);
 }
 
 export function subscribe(listener: () => void) {
