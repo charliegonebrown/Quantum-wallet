@@ -128,7 +128,7 @@ export async function quote(wallet: Stored, to: string, amount: bigint, token?: 
   if (token) {
     if (amount > (held.find((t) => t.mint === token.mint)?.amount ?? 0n)) throw new Error("That's more than your balance.");
     if (state.sendable === 0) throw new Error(`You need ${sol(Number(NETWORK_FEE))} SOL in your wallet for the network fee.`);
-    if (rent > state.sendable) throw new Error(`They have no ${token.symbol} account yet. Opening one needs ${sol(rent)} SOL in your wallet, and the network fee.`);
+    if (rent > state.sendable) throw new Error(`That address has no ${token.symbol} account yet. Opening one needs ${sol(rent)} SOL in your wallet, and the network fee.`);
     return { ...common, symbol: token.symbol, decimals: token.decimals, token: { mint: token.mint, decimals: token.decimals, rent: BigInt(rent) } };
   }
   if (amount > BigInt(state.sendable)) throw new Error(`That's more than your balance, with the ${sol(Number(NETWORK_FEE))} SOL network fee.`);

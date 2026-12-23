@@ -170,10 +170,10 @@ export function guard(program: PublicKey) {
       return build(9, [[owner, true, false], [vault, false, false], [this.pocket(vault, mint), false, true], ...transfer(vault, mint, to)], u64(amount));
     },
     requestToken(owner: PublicKey, vault: PublicKey, mint: PublicKey, to: PublicKey, amount: bigint) {
-      return build(10, [[owner, true, false], [vault, false, false], [this.pocket(vault, mint), false, true]], u64(amount), to.toBytes());
+      return build(10, [[owner, true, false], [vault, false, false], [this.pocket(vault, mint), false, true], [mint, false, false]], u64(amount), to.toBytes());
     },
     limitToken(owner: PublicKey, vault: PublicKey, mint: PublicKey, limit: bigint) {
-      return build(11, [[owner, true, false], [vault, false, false], [this.pocket(vault, mint), false, true]], u64(limit));
+      return build(11, [[owner, true, false], [vault, false, false], [this.pocket(vault, mint), false, true], [mint, false, false]], u64(limit));
     },
     /** What waited: a transfer `to` a wallet, or without one a new limit. */
     executeToken(vault: PublicKey, mint: PublicKey, id: bigint, to?: PublicKey) {

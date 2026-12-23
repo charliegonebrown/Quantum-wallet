@@ -64,7 +64,7 @@ const refused = refusals(everything);
 const open = { maker: me.toBase58(), rent: `${pocketRent}` };
 const on = (mint: PublicKey, of = vault) => ({ vault: of.toBase58(), mint: mint.toBase58() });
 
-await send([fund(me, 15_000_000), fund(bad, 5_000_000), fund(next.account.address, 5_000_000)]);
+await send([fund(me, vaultRent + 3 * pocketRent + 4 * accountRent + 500_000), fund(bad, vaultRent + pocketRent + 500_000), fund(next.account.address, accountRent + 500_000)]);
 await run({ type: "create", recovery: safe.toBase58(), limit: "1000000", delay: DELAY, rent: `${vaultRent}`, deposit: "0" }, owner);
 await run({ type: "create", recovery: safe.toBase58(), limit: "1000000", delay: DELAY, rent: `${vaultRent}`, deposit: "0" }, thief);
 
@@ -77,6 +77,7 @@ await send([...mintTo(coin, vault, 400n), ...mintTo(gem, vault, 500n)]);
 await send([...mintTo(art, vault, 1n), ...mintTo(gem, bad, 50n)]);
 check((await held(vault, coin)) === 1000n, "and tokens that others send to its address are in it too");
 
+const swap = (ix: TransactionInstruction, at: number, pubkey: PublicKey) => { ix.keys[at].pubkey = pubkey; return ix; };
 // Without a pocket nothing leaves, and a pocket can only be opened as what it is.
 await refused("sending a token that has no pocket", () => act([owner], [talon.spendToken(me, vault, coin, shop, 1n)]));
 await refused("asking for one that has no pocket", () => act([owner], [talon.requestToken(me, vault, coin, shop, 1n)]));
@@ -100,7 +101,7 @@ if (local) {
   first = { owner: old, vault: talon.address(old.account.address) };
   const { maker, epoch, limit, delay } = readVault((await bytesAt(first.vault))!);
   check(maker === null && epoch === 0 && limit === 2_000_000n && delay === DELAY, "a vault from before tokens reads the same");
-  await send([fund(old.account.address, 5_000_000), ...mintTo(coin, first.vault, 7n)]);
+  await send([fund(old.account.address, pocketRent + 500_000), ...mintTo(coin, first.vault, 7n)]);
   await run({ type: "spend", vault: first.vault.toBase58(), to: shop.toBase58(), amount: "1500000" }, old);
   check((await balance(shop)) === 1_500_000, "and still sends SOL within its limit");
   await run({ type: "requestToken", ...on(coin, first.vault), to: shop.toBase58(), amount: "5", rent: "0", open: { maker: old.account.address.toBase58(), rent: `${pocketRent}` } }, old);
@@ -117,6 +118,7 @@ await refused("doing it before its time", () => send([talon.executeToken(vault, 
 await refused("the new limit before its time", () => send([talon.executeToken(vault, gem, g.waiting!.id)]), 6);
 await refused("a second request for the same token", () => act([owner], [talon.requestToken(me, vault, coin, bad, 1n)]), 4);
 await refused("a limit for it while that waits", () => act([owner], [talon.limitToken(me, vault, coin, 5n)]), 4);
+await refused("asking under another token's name", () => act([owner], [swap(talon.requestToken(me, vault, gem, bad, 1n), 3, coin)]), 10);
 for (const [who, w] of [["another wallet", thief], ["the recovery key", recovery]] as const) {
   const key = w.account.address;
   await refused(`${who} asking to send`, () => act([w], [talon.requestToken(key, vault, art, bad, 1n)]), 1);
@@ -128,7 +130,6 @@ unsigned.keys[0].isSigner = false;
 await refused("asking without the owner's signature", () => send([unsigned]));
 
 await sleep(Math.max(0, asked + (DELAY + 25) * 1000 - Date.now()));
-const swap = (ix: TransactionInstruction, at: number, pubkey: PublicKey) => { ix.keys[at].pubkey = pubkey; return ix; };
 await send([createTokenAccount(payer.publicKey, bad, coin)]);
 const aside = await spare(coin, shop);
 await refused("sending it to someone else", () => send([talon.executeToken(vault, coin, a.waiting!.id, bad)]), 7);

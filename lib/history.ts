@@ -9,6 +9,7 @@ import { recall } from "./cache";
 import { label, rpc, tokens } from "./chain";
 import { fromBase58 } from "./encoding";
 import { GUARD, guard } from "./guard";
+import { KNOWN } from "./token";
 import { formatUnits } from "./units";
 
 export type Tx = {
@@ -67,22 +68,42 @@ export function readTx(address: string, id: string, time: number | null, tx: any
   const words = paidFee ? called(MEMO)[0] : undefined;
   const note = words && new TextDecoder().decode(fromBase58(words.data)).slice(0, 200);
 
-  const vault = called(VAULTS)[0];
+  // Opening a pocket or tidying one is only part of something else.
+  const vault = called(VAULTS).map((c) => ({ ...c, bytes: fromBase58(c.data) })).find(({ bytes }) => bytes[0] !== 8 && bytes[0] !== 14);
   if (vault) {
-    const bytes = fromBase58(vault.data);
+    const { bytes, accounts } = vault;
+    /** Something that will wait: `mint` if it isn't SOL. An amount in a token Talon doesn't know has no decimals here. */
+    const asked = (amount: bigint, mint?: string) => {
+      const token = mint ? KNOWN[mint] : { symbol: "SOL", decimals: 9 };
+      return `${token ? `${formatUnits(amount, token.decimals)} ${token.symbol}` : label(mint!).symbol}, once it has waited`;
+    };
+    // Someone else's vault can send to this wallet too. Tidying names the vault's owner, where nobody signs.
+    const ours = (from: string) => accounts[0] === address || from === vaultOf(address) || called(VAULTS).some((c) => fromBase58(c.data)[0] === 14 && c.accounts[3] === address);
+    const got = (from: string): Pick<Tx, "kind" | "label" | "peer"> => ({ kind: "received", label: ours(from) ? "From your vault" : "Received", peer: from });
+    /** A token leaving the vault: `at` is where its mint, from and to are. */
+    const out = (at: number): Tx | null => {
+      const [mint, from, to] = accounts.slice(at), list = [...(meta.postTokenBalances ?? []), ...(meta.preTokenBalances ?? [])];
+      const held = (balances: any[] = []) => BigInt(balances.find((b) => keys[b.accountIndex] === from)?.uiTokenAmount.amount ?? 0);
+      const units = held(meta.preTokenBalances) - held(meta.postTokenBalances), peer = list.find((b) => keys[b.accountIndex] === to)?.owner;
+      const token = { ...base, decimals: list.find((b) => b.mint === mint)?.uiTokenAmount.decimals ?? 0, token: label(mint).symbol, mint };
+      if (units <= 0n) return null;
+      if (peer === address) return { ...token, ...got(accounts[at - 2]), units };
+      return ours(accounts[at - 2]) ? { ...token, kind: "sent", label: "Sent from vault", units: -units, ...(peer && { peer }) } : null;
+    };
     switch (bytes[0]) {
       case 0: return { ...base, kind: "other", label: "Opened a vault", units: BigInt(moved) };
       case 1: {
-        const to = vault.accounts[2], units = amountIn(bytes);
-        return to === address
-          ? { ...base, kind: "received", label: "From your vault", units, peer: vault.accounts[1] }
-          : { ...base, kind: "sent", label: "Sent from vault", units: -units, peer: to };
+        const units = amountIn(bytes);
+        return accounts[2] === address ? { ...base, ...got(accounts[1]), units } : { ...base, kind: "sent", label: "Sent from vault", units: -units, peer: accounts[2] };
       }
-      case 2: return { ...base, kind: "other", label: "Asked to send from vault", note: `${formatUnits(amountIn(bytes), 9)} SOL, once it has waited` };
-      case 3: return { ...base, kind: "other", label: "Changed vault rules" };
-      case 4: return moved > 0 ? { ...base, kind: "received", label: "From your vault", units: BigInt(moved), peer: vault.accounts[0] } : null;
-      case 5: return { ...base, kind: "other", label: "Cancelled a vault request" };
+      case 2: return { ...base, kind: "other", label: "Asked to send from vault", note: asked(amountIn(bytes)) };
+      case 3: case 11: return { ...base, kind: "other", label: "Changed vault rules" };
+      case 4: return moved > 0 ? { ...base, ...got(accounts[0]), units: BigInt(moved) } : null;
+      case 5: case 13: return { ...base, kind: "other", label: "Cancelled a vault request" };
       case 7: return { ...base, kind: "other", label: "Moved a vault here" };
+      case 9: return out(3);
+      case 10: return { ...base, kind: "other", label: "Asked to send from vault", note: asked(amountIn(bytes), accounts[3]) };
+      case 12: return accounts.length > 2 ? out(2) : null;
       default: return null;
     }
   }
@@ -109,7 +130,7 @@ export function readTx(address: string, id: string, time: number | null, tx: any
     const { decimals } = b.uiTokenAmount, one = decimals === 0 && (units === 1n || units === -1n);
     return {
       ...base, units, decimals, mint: b.mint, token: one ? "collectible" : label(b.mint).symbol, rent: Math.max(0, -moved), note,
-      ...(app ? { kind: "other", label: "App transaction" } : { kind: units > 0n ? "received" : "sent", label: units > 0n ? "Received" : "Sent", ...(peer && { peer }) }),
+      ...(app ? { kind: "other", label: "App transaction" } : units < 0n && peer === vaultOf(address) ? { kind: "other", label: "Moved to vault", peer } : { kind: units > 0n ? "received" : "sent", label: units > 0n ? "Received" : "Sent", ...(peer && { peer }) }),
     };
   }
 

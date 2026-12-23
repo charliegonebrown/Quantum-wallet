@@ -10,8 +10,8 @@ export const TOKEN_ACCOUNT_SIZE = 165;
  * Tokens we name. A token's own name is whatever its maker typed, so any other
  * is shown by its address: a fake "USDC" never looks like the real one.
  */
-export const KNOWN: Record<string, { symbol: string; name: string }> = {
-  "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU": { symbol: "USDC", name: "USDC" },
+export const KNOWN: Record<string, { symbol: string; name: string; decimals: number }> = {
+  "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU": { symbol: "USDC", name: "USDC", decimals: 6 },
 };
 
 /** Where `owner` keeps its `mint` tokens. */

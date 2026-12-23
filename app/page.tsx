@@ -23,6 +23,7 @@ function Home({ wallet }: { wallet: Stored }) {
   const state = useWalletState(wallet.address), held = useTokens(wallet.address), activity = useHistory(wallet.address, 15), vaults = useVaults(wallet.address), hide = usePrivate();
   const { tokens, collectibles, watching } = useShownTokens(held.value);
   const inVaults = (vaults.value ?? []).reduce((sum, v) => sum + BigInt(v.balance), 0n);
+  const vaultTokens = new Set((vaults.value ?? []).flatMap((v) => v.tokens.filter((t) => t.amount > 0n && t.known).map((t) => t.mint))).size;
   return (
     <main className="flex-1 px-5 pb-4">
       <header className="safe-top flex items-center gap-2">
@@ -46,7 +47,7 @@ function Home({ wallet }: { wallet: Stored }) {
         {watching.map((t) => <TokenRow key={t.mint} mint={t.mint} symbol={t.known ? t.symbol : undefined} name={t.known ? t.name : t.symbol} note="Watching. You hold none yet." amount={0n} />)}
       </section>
       <Section>
-        {!!vaults.value?.length && <Row icon="vault" label="Vault" note={vaults.value.some((v) => v.frozen) ? "Frozen" : vaults.value.some((v) => v.waiting) ? "Something is waiting" : "Daily limit on"} value={`${hide ? DOTS : brief(inVaults, 9)} SOL`} href="/vault" />}
+        {!!vaults.value?.length && <Row icon="vault" label="Vault" note={vaults.value.some((v) => v.frozen) ? "Frozen" : vaults.value.some((v) => v.waiting || v.tokens.some((t) => t.pocket?.waiting)) ? "Something is waiting" : vaultTokens ? `And ${vaultTokens === 1 ? "1 token" : `${vaultTokens} tokens`}` : "Daily limit on"} value={`${hide ? DOTS : brief(inVaults, 9)} SOL`} href="/vault" />}
         <Row icon="image" label="Collectibles" value={collectibles.length || undefined} href="/nfts" />
       </Section>
 

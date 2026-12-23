@@ -72,8 +72,10 @@ export async function walletState(address: string): Promise<WalletState> {
 }
 
 export type Token = { mint: string; account: string; amount: bigint; decimals: number; symbol: string; name: string; known: boolean };
-export const label = (mint: string) =>
-  KNOWN[mint] ?? { symbol: `${mint.slice(0, 4)}…${mint.slice(-4)}`, name: "Unverified token" };
+export const label = (mint: string) => {
+  const { symbol, name } = KNOWN[mint] ?? { symbol: `${mint.slice(0, 4)}…${mint.slice(-4)}`, name: "Unverified token" };
+  return { symbol, name };
+};
 
 /** A token's name and decimals, if the address is a token's mint on devnet. Null if it isn't one. */
 export async function readMint(mint: string): Promise<{ mint: string; decimals: number; symbol: string; name: string; known: boolean } | null> {

@@ -37,6 +37,13 @@ fn store_pocket(pocket: &mut AccountView, state: &Pocket) -> ProgramResult {
     Ok(state.write(unsafe { pocket.borrow_unchecked_mut() })?)
 }
 
+fn of_mint(pocket: &Pocket, mint: &AccountView) -> ProgramResult {
+    if mint.address().as_array() != &pocket.mint {
+        return Err(Error::WrongToken.into());
+    }
+    Ok(())
+}
+
 /// What a token account holds. The Token program checks everything else about it.
 fn held(account: &AccountView) -> Result<u64, ProgramError> {
     if !account.owned_by(&TOKEN) {
@@ -75,9 +82,7 @@ fn send(
     [mint, from, to]: [&AccountView; 3],
     amount: u64,
 ) -> ProgramResult {
-    if mint.address().as_array() != &pocket.mint {
-        return Err(Error::WrongToken.into());
-    }
+    of_mint(pocket, mint)?;
     // SAFETY: the only borrow of any account's data, and it ends here.
     let decimals = *unsafe { mint.borrow_unchecked() }.get(44).ok_or(ProgramError::InvalidAccountData)?;
     let mut data = [12, 0, 0, 0, 0, 0, 0, 0, 0, decimals];
@@ -146,27 +151,30 @@ pub fn spend(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> Pr
     send(vault, &state, &token, [mint, from, to], amount)
 }
 
-/// Ask to send: amount, the receiver's wallet. [owner (signer), vault, pocket]
+/// Ask to send: amount, the receiver's wallet. [owner (signer), vault, pocket, mint].
+/// The mint is there so that what the owner signs names the token.
 pub fn request(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
-    let [owner, vault, pocket] = accounts else {
+    let [owner, vault, pocket, mint] = accounts else {
         return Err(ProgramError::NotEnoughAccountKeys);
     };
     exactly(data, 40)?;
     let amount = u64::from_le_bytes(number(data, 0)?);
     let state = load(program, vault)?;
     let mut token = load_pocket(program, pocket, vault)?;
+    of_mint(&token, mint)?;
     token.request(&state, &signer(owner)?, amount, key(data, 8)?, now()?)?;
     store_pocket(pocket, &token)
 }
 
-/// Change the token's daily limit: limit. [owner (signer), vault, pocket]
+/// Change the token's daily limit: limit. [owner (signer), vault, pocket, mint]
 pub fn set_limit(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
-    let [owner, vault, pocket] = accounts else {
+    let [owner, vault, pocket, mint] = accounts else {
         return Err(ProgramError::NotEnoughAccountKeys);
     };
     exactly(data, 8)?;
     let state = load(program, vault)?;
     let mut token = load_pocket(program, pocket, vault)?;
+    of_mint(&token, mint)?;
     token.set_limit(&state, &signer(owner)?, u64::from_le_bytes(number(data, 0)?), now()?)?;
     store_pocket(pocket, &token)
 }
