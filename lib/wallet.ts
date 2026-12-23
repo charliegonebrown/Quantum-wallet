@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { NETWORK_FEE, isAddress, prepareTransfer, type Transfer } from "./account";
 import { recall, remember } from "./cache";
-import { expirySlot, minimumTo, tokenAccountCost, tokens, waitFor, walletState, type Token, type WalletState } from "./chain";
+import { expirySlot, minimumTo, tokenAccountCost, tokens, vaultAt, waitFor, walletState, type Token, type WalletState } from "./chain";
 import { fromBase64, toBase64 } from "./encoding";
 import { history, type Tx } from "./history";
 import { formatUnits } from "./units";
@@ -115,20 +115,22 @@ export type Quote = Omit<Transfer, "publicKey"> & { symbol: string; decimals: nu
 export async function quote(wallet: Stored, to: string, amount: bigint, token?: Token): Promise<Quote> {
   if (!isAddress(to)) throw new Error("Enter a valid Solana address.");
   if (to === wallet.address) throw new Error("That's your own address.");
-  const [state, minimum, rent, held, validUntil, { payer }] = await Promise.all([
+  const [state, minimum, rent, held, validUntil, { payer }, vault] = await Promise.all([
     walletState(wallet.address),
     minimumTo(to),
     token ? tokenAccountCost(to, token.mint) : 0,
     token ? tokens(wallet.address) : [],
     expirySlot(),
     relay<{ payer: string }>(),
+    token ? vaultAt(to) : null,
   ]);
   if (!state.nonce) throw new Error("Activate this wallet before sending.");
   const common = { to, lamports: amount, nonce: state.nonce, validUntil, feePayer: payer };
   if (token) {
+    if (vault && !vault.takesTokens) throw new Error("That address is a vault that can't hold tokens. They would be stuck there.");
     if (amount > (held.find((t) => t.mint === token.mint)?.amount ?? 0n)) throw new Error("That's more than your balance.");
     if (state.sendable === 0) throw new Error(`You need ${sol(Number(NETWORK_FEE))} SOL in your wallet for the network fee.`);
-    if (rent > state.sendable) throw new Error(`They have no ${token.symbol} account yet. Opening one needs ${sol(rent)} SOL in your wallet, and the network fee.`);
+    if (rent > state.sendable) throw new Error(`That address has no ${token.symbol} account yet. Opening one needs ${sol(rent)} SOL in your wallet, and the network fee.`);
     return { ...common, symbol: token.symbol, decimals: token.decimals, token: { mint: token.mint, decimals: token.decimals, rent: BigInt(rent) } };
   }
   if (amount > BigInt(state.sendable)) throw new Error(`That's more than your balance, with the ${sol(Number(NETWORK_FEE))} SOL network fee.`);

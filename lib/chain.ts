@@ -2,18 +2,18 @@
 import { NETWORK_FEE, ACCOUNT_SIZE, FALCON512, PROGRAM_ID, VALID_SLOTS } from "./account";
 import { deserializeVectorAccount } from "./vector/index";
 import { PublicKey } from "@solana/web3.js";
-import { sha256 } from "@noble/hashes/sha256";
-import { concatBytes } from "@noble/hashes/utils";
-import { GUARD, VAULT_SIZE, readVault, type GuardVault } from "./guard";
+import { FIRST_VAULT_SIZE, GUARD, POCKET_SIZE, VAULT_SIZE, guard, readPocket, readVault, type GuardVault, type Pocket } from "./guard";
+import { derive } from "./pda";
+import { LIVE_HEADER, LOADER, PROGRAM_NAMES, UPLOAD_HEADER, controllerOf, programData, recognise, type ProgramName } from "./programs";
+import { RPC_URL } from "./rpc";
 import { KNOWN, TOKEN_ACCOUNT_SIZE, TOKEN_PROGRAM, tokenAccount } from "./token";
 
-const RPC = "https://api.devnet.solana.com";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     if (navigator.onLine === false) throw new Error("You're offline.");
-    const response = await fetch(RPC, {
+    const response = await fetch(RPC_URL, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
@@ -73,8 +73,10 @@ export async function walletState(address: string): Promise<WalletState> {
 }
 
 export type Token = { mint: string; account: string; amount: bigint; decimals: number; symbol: string; name: string; known: boolean };
-export const label = (mint: string) =>
-  KNOWN[mint] ?? { symbol: `${mint.slice(0, 4)}…${mint.slice(-4)}`, name: "Unverified token" };
+export const label = (mint: string) => {
+  const { symbol, name } = KNOWN[mint] ?? { symbol: `${mint.slice(0, 4)}…${mint.slice(-4)}`, name: "Unverified token" };
+  return { symbol, name };
+};
 
 /** A token's name and decimals, if the address is a token's mint on devnet. Null if it isn't one. */
 export async function readMint(mint: string): Promise<{ mint: string; decimals: number; symbol: string; name: string; known: boolean } | null> {
@@ -149,14 +151,7 @@ export async function stakes(owner: string): Promise<StakeAccount[]> {
 
 export type Nft = { mint: string; name: string; image: string | null; frozen: boolean };
 const METADATA = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
-function metadataAddress(mint: string) {
-  const seeds = [new TextEncoder().encode("metadata"), METADATA.toBytes(), new PublicKey(mint).toBytes()];
-  for (let bump = 255; bump >= 0; bump--) {
-    const hash = sha256(concatBytes(...seeds, Uint8Array.of(bump), METADATA.toBytes(), new TextEncoder().encode("ProgramDerivedAddress")));
-    if (!PublicKey.isOnCurve(hash)) return new PublicKey(hash).toBase58();
-  }
-  throw new Error("No metadata address");
-}
+const metadataAddress = (mint: string) => derive(METADATA, new TextEncoder().encode("metadata"), METADATA.toBytes(), new PublicKey(mint).toBytes()).toBase58();
 /** Name and link from a Metaplex metadata account: key, update authority, mint, then three strings. */
 function readMetadata(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); let at = 65;
@@ -187,22 +182,62 @@ export async function nfts(owner: string): Promise<Nft[]> {
 export const tokenAccountCost = async (owner: string, mint: string) =>
   (await accountInfo(tokenAccount(new PublicKey(owner), new PublicKey(mint)).toBase58())) ? 0 : await rentFor(TOKEN_ACCOUNT_SIZE);
 
-export type FoundVault = GuardVault & { address: string; balance: number };
-const found = async (address: string, info: NonNullable<Info>): Promise<FoundVault> => ({
-  ...readVault(bytesOf(info)),
-  address,
-  balance: Math.max(0, info.lamports - (await rentFor(VAULT_SIZE))),
-});
+/** A token in a vault, with its own rules. No pocket yet: all of it waits. */
+export type VaultToken = Token & { pocket: Pocket | null };
+export type FoundVault = GuardVault & {
+  address: string;
+  balance: number;
+  /** Whether tokens can go in, and out again. */
+  takesTokens: boolean;
+  tokens: VaultToken[];
+};
+type Owned = { pubkey: string; account: NonNullable<Info> }[];
+const guardAccounts = (filters: object[]) => rpc<Owned>("getProgramAccounts", [GUARD.toBase58(), { ...confirmed, encoding: "base64", filters }]);
+
+/**
+ * Whether the vault program on Solana knows about tokens. The one before it was
+ * 15,112 bytes, so anything this far into it means a newer one. In the older
+ * one a token would be stuck, so Talon offers none until the update is live.
+ */
+let updated = false;
+async function knowsTokens() {
+  if (updated) return true;
+  const { value } = await rpc<{ value: Info }>("getAccountInfo", [programData("guard").toBase58(), { ...confirmed, encoding: "base64", dataSlice: { offset: LIVE_HEADER + 20_000, length: 64 } }]);
+  return (updated = !!value && bytesOf(value).some((b) => b !== 0));
+}
+/** The size of a vault as the program on Solana makes it now. Its deposit must be exact: too little is refused, and so are leftovers. */
+export const vaultSize = async () => ((await knowsTokens()) ? VAULT_SIZE : FIRST_VAULT_SIZE);
+
+async function found(address: string, info: NonNullable<Info>): Promise<FoundVault> {
+  const bytes = bytesOf(info), vault = readVault(bytes), known = await knowsTokens();
+  const [rent, held, accounts] = await Promise.all([
+    rentFor(bytes.length),
+    known ? tokens(address) : [],
+    known ? guardAccounts([{ dataSize: POCKET_SIZE }, { memcmp: { offset: 8, bytes: address } }]) : [],
+  ]);
+  const pockets = accounts.map(({ account }) => readPocket(bytesOf(account), vault.epoch));
+  // Something can still wait for a token that has all gone since.
+  const gone = pockets.filter((p) => p.waiting && !held.some((t) => t.mint === p.mint));
+  const rest = await Promise.all(gone.map(async ({ mint }) => ({ account: "", amount: 0n, decimals: 0, ...label(mint), known: mint in KNOWN, ...(await readMint(mint)), mint })));
+  // The vault's address comes from its first owner's, which it must show to send a token.
+  const maker = vault.maker ?? pockets[0]?.maker ?? (guard(GUARD).address(new PublicKey(vault.owner)).toBase58() === address ? vault.owner : null);
+  return {
+    ...vault,
+    maker,
+    address,
+    balance: Math.max(0, info.lamports - rent),
+    takesTokens: known && !!maker,
+    tokens: [...held, ...rest].map((t) => ({ ...t, pocket: pockets.find((p) => p.mint === t.mint) ?? null })),
+  };
+}
 export async function vaultAt(address: string): Promise<FoundVault | null> {
   const info = await accountInfo(address);
   return info?.owner === GUARD.toBase58() ? found(address, info) : null;
 }
 /** The vaults `owner` owns now, one it recovered from an older wallet included. */
 export async function findVaults(owner: string): Promise<FoundVault[]> {
-  const list = await rpc<{ pubkey: string; account: NonNullable<Info> }[]>("getProgramAccounts", [
-    GUARD.toBase58(),
-    { ...confirmed, encoding: "base64", filters: [{ dataSize: VAULT_SIZE }, { memcmp: { offset: 8, bytes: owner } }] },
-  ]);
+  // A vault starts with a 1, "2" in base58, and has its owner after 8 bytes.
+  const list = await guardAccounts([{ memcmp: { offset: 0, bytes: "2" } }, { memcmp: { offset: 8, bytes: owner } }]);
   return Promise.all(list.map(({ pubkey, account }) => found(pubkey, account)));
 }
 
@@ -212,7 +247,7 @@ export async function findVaults(owner: string): Promise<FoundVault[]> {
  */
 export async function askFaucet(address: string): Promise<boolean> {
   try {
-    const response = await fetch(RPC, {
+    const response = await fetch(RPC_URL, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "requestAirdrop", params: [address, 1_000_000_000, confirmed] }),
@@ -259,19 +294,41 @@ export async function waitFor(signature: string): Promise<"confirmed" | "failed"
  */
 export type Control = "locked" | "falcon" | "ordinary";
 export async function programControl(): Promise<Control> {
-  const { encodeAddress } = await import("./program-data");
+  const controllers = [...new Set(Object.values(await controllersOfPrograms()))];
   const controls = await Promise.all(
-    [PROGRAM_ID, FALCON512, GUARD].map(async (program): Promise<Control> => {
-      const info = await accountInfo(program.toBase58());
-      const data = info && (await accountInfo(encodeAddress(bytesOf(info).slice(4, 36))));
-      if (!data) throw new Error("Program not found");
-      // ProgramData: kind (u32), deployed slot (u64), then 1 and the authority, or 0.
-      const bytes = bytesOf(data);
-      if (bytes[12] === 0) return "locked";
-      const authority = await accountInfo(encodeAddress(bytes.slice(13, 45)));
-      if (authority?.owner !== PROGRAM_ID.toBase58()) return "ordinary";
-      return deserializeVectorAccount(bytesOf(authority)).verifier.equals(FALCON512) ? "falcon" : "ordinary";
+    controllers.map(async (address): Promise<Control> => {
+      if (!address) return "locked";
+      const account = await accountInfo(address);
+      if (account?.owner !== PROGRAM_ID.toBase58()) return "ordinary";
+      return deserializeVectorAccount(bytesOf(account)).verifier.equals(FALCON512) ? "falcon" : "ordinary";
     })
   );
   return (["ordinary", "falcon", "locked"] as const).find((control) => controls.includes(control))!;
+}
+/** Which address may change each of Talon's programs. Null if nobody can. */
+export async function controllersOfPrograms(): Promise<Record<ProgramName, string | null>> {
+  const addresses = PROGRAM_NAMES.map((name) => programData(name).toBase58());
+  const { value } = await rpc<{ value: Info[] }>("getMultipleAccounts", [addresses, { ...confirmed, encoding: "base64", dataSlice: { offset: 0, length: LIVE_HEADER } }]);
+  if (value.length !== addresses.length || value.some((info) => info?.owner !== LOADER.toBase58())) throw new Error("Program not found");
+  return Object.fromEntries(PROGRAM_NAMES.map((name, i) => [name, controllerOf(bytesOf(value[i]!))])) as Record<ProgramName, string | null>;
+}
+/** The programs that are live as this version of Talon expects them. */
+export async function livePrograms(): Promise<ProgramName[]> {
+  const live = await Promise.all(PROGRAM_NAMES.map(async (name) => {
+    const info = await accountInfo(programData(name).toBase58());
+    return !!info && recognise(bytesOf(info).subarray(LIVE_HEADER)) === name;
+  }));
+  return PROGRAM_NAMES.filter((_, i) => live[i]);
+}
+/** An upload waiting for a wallet to put it live. `program` is null if it isn't one that Talon expects. */
+export type Upload = { address: string; program: ProgramName | null; size: number };
+export async function uploadsFor(controller: string): Promise<Upload[]> {
+  // An upload names who may use it after five bytes. Anyone can name anyone, so there may be some that aren't Talon's.
+  const list = await rpc<Owned>("getProgramAccounts", [LOADER.toBase58(), { ...confirmed, encoding: "base64", dataSlice: { offset: 0, length: 0 }, filters: [{ memcmp: { offset: 5, bytes: controller } }] }]);
+  const uploads = await Promise.all(list.slice(0, 10).map(async ({ pubkey }): Promise<Upload | null> => {
+    const info = await accountInfo(pubkey), bytes = info && bytesOf(info);
+    if (!bytes || info.owner !== LOADER.toBase58() || bytes[0] !== 1 || controllerOf(bytes) !== controller) return null;
+    return { address: pubkey, program: recognise(bytes.subarray(UPLOAD_HEADER)), size: bytes.length - UPLOAD_HEADER };
+  }));
+  return uploads.filter((u) => u !== null);
 }

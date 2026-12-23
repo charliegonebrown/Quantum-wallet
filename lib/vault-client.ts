@@ -3,18 +3,19 @@
 import { useCallback } from "react";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { ACCOUNT_SIZE } from "./account";
-import { findVaults, expirySlot, rentFor, waitFor, walletState, type FoundVault } from "./chain";
+import { findVaults, expirySlot, rentFor, tokenAccountCost, vaultSize, waitFor, walletState, type FoundVault, type VaultToken } from "./chain";
 import { fromBase64, toBase64 } from "./encoding";
-import { VAULT_SIZE } from "./guard";
+import { POCKET_SIZE } from "./guard";
 import { backupText, createVault, parseBackup, unlock, type Stored, type Vault } from "./vault";
-import { prepareVault, program, type VaultOp } from "./vault-ops";
+import { prepareVault, program, type Open, type VaultOp } from "./vault-ops";
 import { deliver, relay, sol, useLive } from "./wallet";
 import { PublicKey } from "@solana/web3.js";
 
-export type { FoundVault } from "./chain";
+export type { FoundVault, VaultToken } from "./chain";
 export function useVaults(address: string) {
   const load = useCallback(() => findVaults(address), [address]);
-  return useLive<FoundVault[]>(load, 20, `vaults/${address}`);
+  // The number changes with what a vault looks like here, so an older copy is never read as a newer one.
+  return useLive<FoundVault[]>(load, 20, `vaults/2/${address}`);
 }
 
 /** A key that signs: what it is, and how to open it. */
@@ -59,13 +60,41 @@ export async function actOnVault(op: VaultOp, holders: KeyHolder[]) {
 async function settled(id: string | null) {
   const result = id ? await waitFor(id) : "confirmed";
   if (result === "failed") throw new Error("Solana refused this. Nothing changed.");
-  if (result === "unknown") throw new Error("Devnet is slow to confirm. Check the vault again in a minute.");
+  if (result === "unknown") throw new Error("Devnet is slow to confirm. Check again in a minute.");
 }
 
 /** Does what has waited. It needs no signature: the owner signed when they asked. */
-export async function finishWaiting(vault: string, to: string, id: bigint) {
-  const { signature } = await relay<{ signature: string }>({ action: "vault-execute", vault, to, id: id.toString() });
+export async function finishWaiting(vault: FoundVault, token?: VaultToken) {
+  const waiting = token ? token.pocket?.waiting : vault.waiting;
+  if (!waiting) throw new Error("Nothing is waiting any more.");
+  const to = waiting.kind === "transfer" ? waiting.to : vault.address;
+  const { signature } = await relay<{ signature: string }>({
+    action: "vault-execute", vault: vault.address, to, id: waiting.id.toString(),
+    ...(token && { token: { mint: token.mint, owner: vault.owner, moves: waiting.kind === "transfer" } }),
+  });
   await settled(signature);
+}
+
+// ── Tokens ───────────────────────────────────────────────────────────
+
+/** What must be opened first, from the owner's SOL: the token's pocket, and the receiver's account for it. */
+async function toOpen(vault: FoundVault, token: VaultToken, to?: string): Promise<{ open: Open; rent: string }> {
+  const [pocket, rent] = await Promise.all([token.pocket ? 0 : rentFor(POCKET_SIZE), to ? tokenAccountCost(to, token.mint) : 0]);
+  const { maker } = vault;
+  if (!maker) throw new Error("This vault is from before it could hold tokens. Open a new one for them.");
+  const { sendable } = await walletState(vault.owner), total = pocket + rent;
+  if (total > sendable) throw new Error(`This needs ${sol(total)} SOL in your wallet. Solana keeps it as a deposit.`);
+  return { open: pocket ? { maker, rent: `${pocket}` } : null, rent: `${rent}` };
+}
+
+/** Sends a token out of the vault: now, or `later` as something that waits. */
+export async function sendToken(vault: FoundVault, token: VaultToken, to: string, amount: bigint, later: boolean, holder: KeyHolder) {
+  const { open, rent } = await toOpen(vault, token, to), common = { vault: vault.address, mint: token.mint, to, amount: amount.toString(), rent };
+  await actOnVault(later ? { type: "requestToken", ...common, open } : { type: "spendToken", ...common }, [holder]);
+}
+export async function limitToken(vault: FoundVault, token: VaultToken, limit: bigint, holder: KeyHolder) {
+  const { open } = await toOpen(vault, token);
+  await actOnVault({ type: "limitToken", vault: vault.address, mint: token.mint, limit: limit.toString(), open }, [holder]);
 }
 
 // ── The recovery key ─────────────────────────────────────────────────
@@ -94,7 +123,7 @@ export async function openRecovery(text: string, password: string): Promise<Reco
 
 /** What a new vault costs: its own rent, and the recovery key's account. */
 export const vaultCost = async () => {
-  const [rent, deposit] = await Promise.all([rentFor(VAULT_SIZE), rentFor(ACCOUNT_SIZE)]);
+  const [rent, deposit] = await Promise.all([vaultSize().then(rentFor), rentFor(ACCOUNT_SIZE)]);
   return { rent, deposit, total: rent + deposit };
 };
 

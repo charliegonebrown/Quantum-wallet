@@ -1,18 +1,22 @@
 /**
- * The whole app in a phone-sized browser, against live devnet: create, back up,
- * test the backup, receive, send, restore. Then attacks on the relayer.
+ * The whole app in a phone-sized browser: create, back up, test the backup,
+ * receive, send, stake, the vault, restore. And attacks on the relayer.
  *
- * Needs the app on APP_URL, and TEST_PAYER: a devnet key that funds the wallet.
+ * Needs the app on APP_URL, and PAYER_FILE: a key that funds the wallet. Runs
+ * against live devnet, or a private copy of Solana that RPC_URL names
+ * (scripts/private-solana.sh), where the app was built to look too.
  */
 import { chromium } from "playwright";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Connection, Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 
-const APP = process.env.APP_URL ?? "http://localhost:3000";
+const APP = process.env.APP_URL ?? "http://localhost:3000", GUARD = "G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR";
 const PASSWORD = "correct-horse-devnet-9";
 const relayer = new PublicKey((await (await fetch(`${APP}/api/relay`)).json()).payer);
 console.log(`      ${APP}, relayer ${relayer.toBase58()}`);
-const connection = new Connection("https://api.devnet.solana.com", "confirmed");
+const RPC = process.env.RPC_URL || "https://api.devnet.solana.com", local = RPC.includes("localhost");
+const connection = new Connection(RPC, "confirmed");
 const payer = await Keypair.fromSeed(Uint8Array.from(JSON.parse(readFileSync(process.env.PAYER_FILE, "utf8"))).slice(0, 32));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const check = (ok, what) => { if (!ok) throw new Error(`FAILED: ${what}`); console.log(`ok    ${what}`); };
@@ -190,11 +194,11 @@ try {
   await page.getByRole("link", { name: /Add test SOL/ }).waitFor();
   await shot("3b-home-empty");
   // The faucet button. Its answer is played here: the real faucet gives out little, and rarely.
-  await page.route("https://api.devnet.solana.com/**", (route) => (route.request().postData()?.includes("requestAirdrop") ? route.fulfill({ status: 429, json: { error: { message: "busy" } } }) : route.fallback()));
+  await page.route(`${RPC}/**`, (route) => (route.request().postData()?.includes("requestAirdrop") ? route.fulfill({ status: 429, json: { error: { message: "busy" } } }) : route.fallback()));
   await page.goto(`${APP}/explore`);
   await page.getByRole("button", { name: "Get 1 test SOL" }).click();
   await page.getByRole("link", { name: /open faucet/ }).waitFor();
-  await page.unroute("https://api.devnet.solana.com/**");
+  await page.unroute(`${RPC}/**`);
   check(true, "when the one-tap faucet is busy, it offers Solana's website");
   const publicKey = (await stored()).publicKey;
   const early = await fetch(`${APP}/api/relay`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "activate", publicKey }) });
@@ -245,7 +249,7 @@ try {
   const cost = relayerBefore - Number(await connection.getBalance(relayer));
   check(cost > 0 && cost <= 20_000, `activation costs the relayer its network fee alone  (${cost} lamports, deposit ${deposit})`);
   check(Number((await on()).lamports) === deposit + 20_000_000, "and the owner keeps every lamport");
-  await page.getByText(/\+0\.0232/).waitFor({ timeout: 90_000 });
+  await page.getByText(`+${Math.floor((20_000_000 + deposit) / 1e5) / 1e4}`).waitFor({ timeout: 90_000 });
   check((await page.getByRole("link", { name: /Add test SOL/ }).count()) === 0, "adding SOL is ticked off the setup list");
   await shot("5-home");
 
@@ -492,7 +496,7 @@ try {
   check(!!theirNft && new DataView(Uint8Array.from(theirNft.data).buffer).getBigUint64(64, true) === 1n, "the NFT is sent and arrives");
 
   // Staking needs 1 SOL lent for a minute; skipped when the test key is short.
-  if (Number(await connection.getBalance(payer.publicKey)) < 1_100_000_000) console.log("skip  staking: the test key has under 1.1 SOL. Top up DEVNET_PAYER.");
+  if (Number(await connection.getBalance(payer.publicKey)) < 1_100_000_000) console.log("skip  staking: the test key has under 1.1 SOL.");
   else {
     // Staking: a little, to the busiest validator, then out again in the same epoch.
     // Devnet's least stake is 1 SOL: lend it, and take it back after.
@@ -650,6 +654,9 @@ try {
     ["the relayer's own SOL", [raw("11111111111111111111111111111111", [{ pubkey: relayer.toBase58(), isSigner: true, isWritable: true }, { pubkey: friend.toBase58(), isSigner: false, isWritable: true }], btoa("\x02\0\0\0\0\xe1\xf5\x05\0\0\0\0"))], /fee payer/],
     ["a change of the wallet's key", [raw("4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn", [{ pubkey: address, isSigner: true, isWritable: true }])], /key/],
     ["someone else's signature", [raw("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr", [{ pubkey: friend.toBase58(), isSigner: true, isWritable: false }], btoa("hi"))], /another key/],
+    // A site's own program could call these as the wallet, if it were given them.
+    ["a program that is handed the vault's", [raw("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr", [{ pubkey: address, isSigner: true, isWritable: false }, { pubkey: "G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR", isSigner: false, isWritable: false }], btoa("hi"))], /change your vault/],
+    ["a program that is handed the one that updates programs", [raw("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr", [{ pubkey: address, isSigner: true, isWritable: false }, { pubkey: "BPFLoaderUpgradeab1e11111111111111111111111", isSigner: false, isWritable: false }], btoa("hi"))], /change a program/],
   ]) {
     const [status, error] = await ask(ixs);
     check(status === 400 && why.test(error), `the relayer refuses an app transaction using ${what}  (${error})`);
@@ -720,7 +727,7 @@ try {
     await tx.sign([payer]); await connection.sendTransaction(tx); await sleep(6000);
   };
   const paid = async (wanted, what) => { for (let i = 0; i < 30 && Number(await connection.getBalance(friend)) !== wanted; i++) await sleep(2000); check(Number(await connection.getBalance(friend)) === wanted, what); };
-  await fund(address, 40_000_000);
+  await fund(address, local ? 60_000_000 : 40_000_000); // A private Solana asks for larger deposits.
   await page.goto(`${APP}/vault`);
   await page.getByRole("button", { name: "Set up a vault" }).waitFor({ timeout: 90_000 });
   await shot("13-vault-intro");
@@ -741,7 +748,7 @@ try {
   check(true, "a vault opens with a tested recovery file");
 
   await shot("13b-vault");
-  const sign = async (button) => { await page.getByLabel("Wallet password").fill(PASSWORD); await page.getByRole("button", { name: button }).click(); };
+  const sign = async (button) => { await page.getByLabel("Wallet password").fill(PASSWORD); await page.getByRole("button", { name: button, exact: true }).click(); };
   await page.getByRole("button", { name: "Deposit" }).click();
   await page.getByLabel(/Amount in SOL/).fill("0.02");
   await sign("Deposit");
@@ -756,15 +763,120 @@ try {
   check(Number(await connection.getBalance(relayer)) === relayerBeforeVault, "a vault spend repays its fee too: the relayer ends where it began");
   await page.getByText("0.002 of 0.005 SOL").waitFor({ timeout: 90_000 });
   await out("0.01", "Ask to send");
-  await page.getByText("Waiting", { exact: true }).waitFor({ timeout: 120_000 });
-  await shot("14-vault-waiting");
+  /** The card of one thing that waits. */
+  const card = (what) => page.getByRole("region", { name: "Waiting" }).filter({ hasText: what });
+  await card("0.01 SOL").waitFor({ timeout: 120_000 });
   check(Number(await connection.getBalance(friend)) === had + 3_000_000, "more than the limit waits");
-  await page.getByText("Ready", { exact: true }).waitFor({ timeout: 120_000 });
-  await page.getByRole("button", { name: "Finish" }).click();
-  await paid(had + 13_000_000, "and goes out once it has waited");
+
+  // Tokens in the vault. On a private Solana these are USDC, which the test can make there; on devnet, its own token.
+  const saved = local ? new PublicKey("4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU") : mint.publicKey, symbol = local ? "USDC" : `${saved.toBase58().slice(0, 4)}…${saved.toBase58().slice(-4)}`;
+  const vaultAddress = (await PublicKey.findProgramAddress([new TextEncoder().encode("vault"), me.toBytes()], new PublicKey(GUARD)))[0];
+  const holds = async (owner) => { const a = await connection.getAccountInfo(await ata(owner, saved)); return a ? Number(new DataView(Uint8Array.from(a.data).buffer).getBigUint64(64, true)) / 1e6 : 0; };
+  const until = async (owner, wanted, what) => { for (let i = 0; i < 30 && (await holds(owner)) !== wanted; i++) await sleep(2000); check((await holds(owner)) === wanted, what); };
+  const more = new VersionedTransaction(new TransactionMessage({ payerKey: payer.publicKey, recentBlockhash: (await connection.getLatestBlockhash()).blockhash, instructions: [
+    ix(ATA, [[payer.publicKey, true, true], [await ata(me, saved), false, true], [me, false, false], [saved, false, false], [SystemProgram.programId, false, false], [TOKEN, false, false]], [1]),
+    ix(TOKEN, [[saved, false, true], [await ata(me, saved), false, true], [payer.publicKey, true, false]], [7, ...new Uint8Array(new BigUint64Array([20_000_000n]).buffer)]),
+  ] }).compileToV0Message());
+  await more.sign([payer]); await connection.sendTransaction(more); await sleep(6000);
+  const [mineBefore, adaBefore] = [await holds(me), await holds(friend)];
+
+  // On a private Solana, the test can do what a deploy does: hand a program to a wallet, and new versions of it.
+  const run = (command, ...args) => execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
+  const controls = () => /^Authority: (\S+)/m.exec(run("solana", "program", "show", GUARD))?.[1];
+  const isLive = () => { run("solana", "program", "dump", GUARD, "live.so"); const live = readFileSync("live.so"), built = readFileSync("programs-out/guard.so"); return live.subarray(0, built.length).equals(built); };
+  const handIn = (name) => { run("solana-keygen", "new", "--no-bip39-passphrase", "--silent", "--force", "-o", "upload-keypair.json"); run("scripts/hand-in.sh", name, `programs-out/${name}.so`, address, "upload-keypair.json"); };
+  if (local) {
+    const older = !isLive();
+    console.log(`      starting from ${older ? "the vault program that is live on devnet" : "the vault program of this commit"}`);
+    if (older) {
+      // From before tokens: one would be stuck in there, so none is offered.
+      await page.goto(`${APP}/vault`);
+      await page.getByRole("button", { name: "Deposit" }).click({ timeout: 90_000 });
+      await page.getByLabel(/Amount in SOL \(you have/).waitFor({ timeout: 90_000 }); await sleep(5000);
+      check((await page.getByRole("button", { name: /What to deposit/ }).count()) === 0, "until the vault program knows about tokens, only SOL can go in");
+      await page.goto(`${APP}/send?asset=${saved.toBase58()}&to=${vaultAddress.toBase58()}&amount=1`);
+      await page.getByRole("button", { name: "Review" }).click();
+      await page.getByText("a vault that can't hold tokens").waitFor({ timeout: 90_000 });
+      check(true, "nor by sending one to the vault's address");
+    }
+    await page.goto(`${APP}/settings`);
+    await page.getByRole("link", { name: /Contact support/ }).waitFor(); await sleep(4000);
+    check((await page.getByRole("link", { name: /Program updates/ }).count()) === 0, "an ordinary wallet sees nothing about program updates");
+    run("solana", "program", "set-upgrade-authority", GUARD, "--new-upgrade-authority", address, "--skip-new-upgrade-authority-signer-check");
+    handIn("guard");
+    await page.reload();
+    await page.getByRole("link", { name: /Program updates 1 waiting/ }).click({ timeout: 90_000 });
+    const upload = page.getByRole("region", { name: "New version: Vault" });
+    await upload.getByText("byte for byte").waitFor({ timeout: 90_000 });
+    await page.getByText(older ? "Update waiting" : "Up to date").first().waitFor({ timeout: 90_000 });
+    await shot("29-update");
+    await page.goto(APP);
+    await page.getByRole("link", { name: "A new version of the vault program waits for your approval." }).waitFor({ timeout: 90_000 });
+    await shot("29a-update-home");
+    await page.getByRole("link", { name: "A new version of the vault program waits for your approval." }).click();
+    check(isLive() === !older, "it isn't live before its owner says so");
+    await upload.getByRole("button", { name: "Approve" }).click({ timeout: 90_000 });
+    await shot("29b-approve");
+    await sign("Approve and put it live");
+    await page.getByText("The new vault program is live.").waitFor({ timeout: 120_000 });
+    await upload.waitFor({ state: "detached", timeout: 60_000 });
+    await page.getByText("Up to date").nth(2).waitFor({ timeout: 90_000 });
+    check(isLive() && controls() === address, "the wallet that controls the vault program approves its new version, and it goes live");
+  }
+  await page.evaluate(() => localStorage.removeItem("quantum-wallet/hidden"));
+  await page.goto(`${APP}/vault`);
+  const choose = async (field) => { await page.getByRole("button", { name: field }).click(); await page.getByRole("dialog").getByRole("button", { name: new RegExp(symbol) }).click(); await page.getByRole("dialog").waitFor({ state: "detached" }); };
+  await page.getByRole("button", { name: "Deposit" }).click({ timeout: 90_000 });
+  await choose(/What to deposit/);
+  await page.getByLabel(/Amount in/).fill("20");
+  await shot("14b-vault-deposit-token");
+  await sign("Deposit");
+  await until(vaultAddress, 20, "a token goes into the vault");
+  check((await holds(me)) === mineBefore - 20, "out of the wallet");
+  const row = page.getByRole("region", { name: "Tokens in your vault" }).getByRole("button", { name: new RegExp(symbol) });
+  await row.click({ timeout: 90_000 });
+  await page.getByText("All of it waits 1 min before it leaves").waitFor();
+  await shot("14c-vault-token");
+  await page.getByRole("dialog").getByRole("button", { name: "Send out" }).click();
+  const sendToken = async (amount, button) => { await page.getByLabel(/Amount in/).fill(amount); await page.getByRole("button", { name: "Ada" }).click(); await sign(button); };
+  await sendToken("12", "Ask to send");
+  await card(`12 ${symbol}`).waitFor({ timeout: 120_000 });
+  await shot("14-vault-waiting");
+  check((await holds(vaultAddress)) === 20, "none of it leaves at once, and it waits beside the SOL");
+  await card("0.01 SOL").getByText("Ready", { exact: true }).waitFor({ timeout: 120_000 });
+  await card("0.01 SOL").getByRole("button", { name: "Finish" }).click();
+  await paid(had + 13_000_000, "the SOL goes out once it has waited");
+  await card(`12 ${symbol}`).getByText("Ready", { exact: true }).waitFor({ timeout: 120_000 });
+  await card(`12 ${symbol}`).getByRole("button", { name: "Finish" }).click();
+  await until(friend, adaBefore + 12, "and so does the token, to its receiver");
+  await card(`12 ${symbol}`).waitFor({ state: "detached", timeout: 90_000 });
+  // A daily limit of its own: asked for, waited for, then used at once.
+  await row.click();
+  await page.getByRole("dialog").getByRole("button", { name: "Daily limit" }).click();
+  await page.getByLabel(/Daily limit in/).fill("5");
+  await sign("Change rules");
+  await card(`New daily limit: 5 ${symbol}`).getByText("Ready", { exact: true }).waitFor({ timeout: 200_000 });
+  await card("New daily limit").getByRole("button", { name: "Finish" }).click();
+  await page.getByText(local ? "5 left to spend today" : "Unverified. Could be a scam.").waitFor({ timeout: 90_000 });
+  await page.getByRole("button", { name: "Send out" }).click();
+  await choose(/What to send/);
+  const relayerBeforeToken = Number(await connection.getBalance(relayer));
+  await sendToken("3", "Send now");
+  await until(friend, adaBefore + 15, "within a token's own daily limit, it goes out at once");
+  for (let i = 0; i < 10 && Number(await connection.getBalance(relayer)) !== relayerBeforeToken; i++) await sleep(1500);
+  check(Number(await connection.getBalance(relayer)) === relayerBeforeToken, "and repays its fee: the relayer ends where it began");
+  // Someone with this phone's key asks for the rest. The recovery file stops it below.
+  await page.getByRole("button", { name: "Send out" }).click({ timeout: 90_000 });
+  await choose(/What to send/);
+  await sendToken("5", "Ask to send");
+  await card(`5 ${symbol} to`).waitFor({ timeout: 120_000 });
+  const [early2, tooEarly] = await post({ action: "vault-execute", vault: vaultAddress.toBase58(), to: friend.toBase58(), id: "3", token: { mint: saved.toBase58(), owner: address, moves: true } });
+  check(early2 === 400 && /waited long enough/.test(tooEarly), `nobody can finish it early  (${tooEarly})`);
 
   await page.goto(`${APP}/activity`);
-  for (const what of ["Opened a vault", "Moved to vault", "Sent from vault", "Asked to send from vault"]) await page.getByText(what, { exact: true }).first().waitFor({ timeout: 90_000 });
+  for (const what of ["Opened a vault", "Moved to vault", "Sent from vault", "Asked to send from vault", "Changed vault rules"]) await page.getByText(what, { exact: true }).first().waitFor({ timeout: 90_000 });
+  await page.getByRole("button", { name: new RegExp(`^Moved to vault .*−20 ${symbol}`) }).waitFor();
+  await page.getByRole("button", { name: new RegExp(`^Sent from vault To Ada −3 ${symbol}`) }).waitFor();
   await shot("8c-activity-vault");
   check((await page.getByText(/Sent.*−0\.0000/).count()) === 0, "activity names what the vault did, and no fee is shown as a payment");
 
@@ -795,9 +907,11 @@ try {
   await page.locator('input[type="file"]').setInputFiles("shots/recovery.json");
   await page.getByLabel("Recovery password").fill(RECOVERY);
   await page.getByRole("button", { name: "Open recovery file" }).click();
-  await page.getByRole("button", { name: "Freeze the vault now" }).click({ timeout: 120_000 });
+  await page.getByText(`Waiting: 5 ${symbol} to`).waitFor({ timeout: 120_000 });
+  await page.getByText(`and 5 ${symbol}`).waitFor();
+  await page.getByRole("button", { name: "Freeze the vault now" }).click();
   await page.getByText("Frozen. Nothing can leave the vault.").waitFor({ timeout: 120_000 });
-  check(true, "the recovery file freezes the vault");
+  check((await page.getByText("Waiting:").count()) === 0, "the recovery file freezes the vault, and what the thief asked for is gone");
   await page.getByRole("button", { name: "Move it to this wallet" }).click();
   await shot("15-vault-recover");
   await sign("Move the vault here");
@@ -805,8 +919,52 @@ try {
   await page.getByRole("button", { name: "Done" }).click();
   await page.getByText("In your vault").waitFor({ timeout: 90_000 });
   await page.getByText("0.007SOL").waitFor({ timeout: 90_000 });
-  check(true, "and moves it, with everything in it, to the new wallet");
+  await page.getByRole("region", { name: "Tokens in your vault" }).getByRole("button", { name: new RegExp(`${symbol}.*5`) }).waitFor({ timeout: 90_000 });
+  check((await holds(vaultAddress)) === 5 && (await holds(friend)) === adaBefore + 15, "and moves it, with the SOL and the tokens in it, to the new wallet");
   await shot("16-vault-moved");
+
+  // Back to the first wallet, which still controls the vault program: something uploaded for it that isn't a version of that.
+  if (local) {
+    const use = async (name) => { await page.goto(`${APP}/wallets`); await page.getByRole("button", { name }).click(); await page.waitForURL(`${APP}/`); };
+    await page.goto(`${APP}/settings`);
+    await page.getByRole("link", { name: /Contact support/ }).waitFor(); await sleep(4000);
+    check((await page.getByRole("link", { name: /Program updates/ }).count()) === 0, "the second wallet has no updates to approve");
+    await use(/Wallet 1 /);
+    handIn("vector");
+    await page.goto(`${APP}/settings/programs`);
+    const unknown = page.getByRole("region", { name: "Unknown upload" });
+    await unknown.getByRole("button", { name: "Decline" }).waitFor({ timeout: 90_000 });
+    check((await page.getByRole("button", { name: "Approve" }).count()) === 0, "an upload that Talon doesn't expect can't be approved");
+    await shot("29c-unknown-upload");
+    await unknown.getByRole("button", { name: "Decline" }).click();
+    await sign("Decline and delete it");
+    await page.getByText("Declined. Nothing changed.").waitFor({ timeout: 120_000 });
+    await unknown.waitFor({ state: "detached", timeout: 60_000 });
+    check(true, "only declined, which deletes it");
+    // Control moves only to a wallet that can't get lost with its phone.
+    const move = page.getByRole("dialog");
+    await page.getByRole("button", { name: "Move control to another wallet" }).click();
+    await move.getByRole("radio").first().click();
+    await move.getByText(/^Test .* backup first/).waitFor();
+    check((await move.getByRole("button", { name: "Move control" }).count()) === 0, "control can't move to a wallet whose backup wasn't tested");
+    await use(/Wallet 2 /);
+    await page.goto(`${APP}/settings/backup`);
+    const [copy] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download backup file" }).click()]);
+    await copy.saveAs("shots/backup-2.json");
+    await page.locator('input[type="file"]').setInputFiles("shots/backup-2.json");
+    await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+    await page.getByRole("button", { name: "Test my backup" }).click();
+    await page.getByRole("heading", { name: "Your backup works" }).waitFor({ timeout: 60_000 });
+    await use(/Wallet 1 /);
+    await page.goto(`${APP}/settings/programs`);
+    await page.getByRole("button", { name: "Move control to another wallet" }).click({ timeout: 90_000 });
+    await move.getByRole("radio").first().click();
+    await move.getByLabel(/^Password of/).fill(PASSWORD);
+    await shot("29d-move-control");
+    await sign("Move control");
+    await page.getByText("controls them now").waitFor({ timeout: 120_000 });
+    check(controls() === second, "both wallets sign, and control moves from one to the other");
+  }
   // A .sol name, looked up on mainnet, where names live.
   let known = null;
   for (const n of ["bonfida", "toly", "solana", "sns", "mert", "jupiter"]) {
@@ -838,7 +996,7 @@ try {
     problems.length = 0; // Offline, the page reports what it couldn't load.
   }
   check(problems.length === 0, `no errors in the page${problems.length ? `: ${problems.join(" | ")}` : ""}`);
-  console.log("\nThe app works on devnet.");
+  console.log(`\nThe app works on ${local ? "a private copy of Solana" : "devnet"}.`);
 } catch (error) {
   await shot("failed").catch(() => {});
   console.log(problems.join("\n"));

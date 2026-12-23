@@ -1,0 +1,19 @@
+{
+  "guard": {
+    "size": 32672,
+    "sha256": "8139e11641b7d0964afe67fc9d810a9fb6b9e5bae7a0ee75c11c2b939e34cceb",
+    "news": "The vault can hold tokens, each with a daily limit of its own.",
+    "before": {
+      "size": 15112,
+      "sha256": "94cf722c469261773fc4be68717d6678a97384afe61d91a25989b35661040e9b"
+    }
+  },
+  "vector": {
+    "size": 39608,
+    "sha256": "c0dbf193c77f86a05958315229c2132ba391a2a9eab225fb86b191bd62566520"
+  },
+  "falcon": {
+    "size": 103848,
+    "sha256": "a237fddd15fb7b7eaf2cbb336b4230da868dd3f65e2f687aed6b7e3919235992"
+  }
+}

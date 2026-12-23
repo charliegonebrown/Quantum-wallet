@@ -1,10 +1,10 @@
 [package]
 name = "talon-guard"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "A SOL vault with a daily limit, a waiting period and a recovery key"
+description = "A vault for SOL and tokens with a daily limit, a waiting period and a recovery key"
 
 [lib]
 crate-type = ["cdylib", "lib"]
@@ -12,7 +12,7 @@ crate-type = ["cdylib", "lib"]
 [dependencies]
 pinocchio = { version = "=0.12.0", default-features = false, features = ["account-resize", "cpi"] }
 pinocchio-system = { version = "=0.7.1", features = ["account-resize"] }
-solana-address = { version = "=2.9.1", features = ["copy", "curve25519"] }
+solana-address = { version = "=2.9.1", features = ["copy", "curve25519", "decode"] }
 
 [profile.release]
 overflow-checks = true

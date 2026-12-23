@@ -1,6 +1,7 @@
-//! Talon Guard: a SOL vault with a daily limit, a waiting period and a
-//! recovery key. See [`rules`] for what it allows. This file reads accounts,
-//! asks the rules, and moves the lamports.
+//! Talon Guard: a vault for SOL and tokens with a daily limit, a waiting
+//! period and a recovery key. See [`rules`] for what it allows. This file reads
+//! accounts, asks the rules, and moves the lamports; [`tokens`] does the same
+//! for tokens.
 //!
 //! The owner and the recovery key are any accounts that can sign. In Talon both
 //! are Falcon-512 accounts, which sign through Vector.
@@ -15,6 +16,7 @@ use pinocchio::{
 use pinocchio_system::instructions::CreateAccountAllowPrefund;
 
 pub mod rules;
+pub mod tokens;
 use rules::{Key, Vault, LEN};
 
 pinocchio::program_entrypoint_with_r2!(process_instruction);
@@ -82,7 +84,7 @@ fn store(vault: &mut AccountView, state: &Vault) -> ProgramResult {
 
 /// What the vault holds above its rent.
 fn free(vault: &AccountView) -> Result<u64, ProgramError> {
-    let rent = Rent::get()?.try_minimum_balance(LEN)?;
+    let rent = Rent::get()?.try_minimum_balance(vault.data_len())?;
     Ok(vault.lamports().saturating_sub(rent))
 }
 fn pay(vault: &mut AccountView, to: &mut AccountView, lamports: u64) -> ProgramResult {
@@ -220,6 +222,13 @@ pub fn process_instruction(
             state.recover(&signer(recovery)?, signer(owner)?)?;
             store(vault, &state)
         }
+        8 => tokens::open(program, accounts, data),
+        9 => tokens::spend(program, accounts, data),
+        10 => tokens::request(program, accounts, data),
+        11 => tokens::set_limit(program, accounts, data),
+        12 => tokens::execute(program, accounts, data),
+        13 => tokens::cancel(program, accounts, data),
+        14 => tokens::tidy(program, accounts, data),
         _ => Err(ProgramError::InvalidInstructionData),
     }
 }

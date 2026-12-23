@@ -1,7 +1,6 @@
 /** The Token program, for an owner that is a Falcon account. */
 import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
-import { sha256 } from "@noble/hashes/sha256";
-import { concatBytes } from "@noble/hashes/utils";
+import { derive } from "./pda";
 
 export const TOKEN_PROGRAM = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const ATA_PROGRAM = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
@@ -11,21 +10,12 @@ export const TOKEN_ACCOUNT_SIZE = 165;
  * Tokens we name. A token's own name is whatever its maker typed, so any other
  * is shown by its address: a fake "USDC" never looks like the real one.
  */
-export const KNOWN: Record<string, { symbol: string; name: string }> = {
-  "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU": { symbol: "USDC", name: "USDC" },
+export const KNOWN: Record<string, { symbol: string; name: string; decimals: number }> = {
+  "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU": { symbol: "USDC", name: "USDC", decimals: 6 },
 };
 
 /** Where `owner` keeps its `mint` tokens. */
-export function tokenAccount(owner: PublicKey, mint: PublicKey): PublicKey {
-  const seeds = [owner.toBytes(), TOKEN_PROGRAM.toBytes(), mint.toBytes()];
-  for (let bump = 255; bump >= 0; bump--) {
-    const hash = sha256(
-      concatBytes(...seeds, Uint8Array.of(bump), ATA_PROGRAM.toBytes(), new TextEncoder().encode("ProgramDerivedAddress"))
-    );
-    if (!PublicKey.isOnCurve(hash)) return new PublicKey(hash);
-  }
-  throw new Error("No token account address");
-}
+export const tokenAccount = (owner: PublicKey, mint: PublicKey) => derive(ATA_PROGRAM, owner.toBytes(), TOKEN_PROGRAM.toBytes(), mint.toBytes());
 
 /** Makes `owner`'s token account, if it isn't there. `payer` is a system account that signs. */
 export function createTokenAccount(payer: PublicKey, owner: PublicKey, mint: PublicKey) {

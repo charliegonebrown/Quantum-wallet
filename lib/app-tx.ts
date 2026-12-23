@@ -6,7 +6,8 @@
  * - Only this wallet may sign them, as its address or its system address.
  *   The relayer's key may not appear at all, so it pays the fee and nothing else.
  * - Nothing that could take the wallet away: no Vector, Falcon verifier or vault
- *   program calls, no program upgrades, no handing over of accounts.
+ *   program calls, no program upgrades, no handing over of accounts. Nor may any
+ *   of those programs be passed to another, which could then call it as this wallet.
  * - Limits on size, so the relayer can't be made to send something huge.
  *
  * What it would do to the wallet is shown from Solana's own simulation before
@@ -47,6 +48,8 @@ export function refusal(ix: TransactionInstruction, mine: Set<string>, relayer: 
   // One Vector instruction is fine: paying SOL out of this wallet, which is how an app's SOL transfer is done.
   const withdrawal = program === PROGRAM_ID.toBase58() && ix.data.length === 9 && ix.data[0] === 3 && ix.keys.length === 2 && ix.keys[0].pubkey.toBase58() === address && ix.keys[0].isSigner && !ix.keys[1].isSigner;
   if (FORBIDDEN[program] && !withdrawal) return FORBIDDEN[program];
+  const passed = ix.keys.find((k) => FORBIDDEN[k.pubkey.toBase58()]);
+  if (passed) return FORBIDDEN[passed.pubkey.toBase58()];
   if (program === relayer || ix.keys.some((k) => k.pubkey.toBase58() === relayer)) return "It uses Talon's fee payer.";
   const other = ix.keys.find((k) => k.isSigner && !mine.has(k.pubkey.toBase58()));
   if (other) return "It needs a signature from another key as well. Talon can't do that yet.";

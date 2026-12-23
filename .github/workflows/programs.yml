@@ -13,8 +13,14 @@ on:
       - "lib/vector/**"
       - "lib/account.ts"
       - "lib/guard.ts"
-      - "scripts/build-programs.sh"
-      - "scripts/install-solana.sh"
+      - "lib/token.ts"
+      - "lib/pda.ts"
+      - "lib/vault-ops.ts"
+      - "lib/programs.*"
+      - "lib/chain.ts"
+      - "scripts/*.ts"
+      - "scripts/*.sh"
+      - "scripts/check-builds.mjs"
       - "programs/locks/**"
 
 permissions:
@@ -54,28 +60,32 @@ jobs:
         run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
       - name: Build from source
         run: scripts/build-programs.sh "$VECTOR_ID" "$FALCON_ID"
+      - run: node scripts/check-builds.mjs
 
-      - name: Start a local validator with these builds
-        run: |
-          solana-test-validator --reset \
-            --clone-feature-set --url "$DEVNET_RPC" \
-            --upgradeable-program "$VECTOR_ID" programs-out/vector.so EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
-            --upgradeable-program "$FALCON_ID" programs-out/falcon.so EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
-            --upgradeable-program "$GUARD_ID" programs-out/guard.so EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
-            --account SysvarRent111111111111111111111111111111111 vendor/vector/fixtures/rent.json \
-            --mint EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
-            > validator.log 2>&1 &
-          for _ in $(seq 1 90); do
-            solana -u localhost cluster-version > /dev/null 2>&1 && break
-            sleep 2
-          done
-          solana -u localhost cluster-version
-      - name: Attack and vault tests
+      - name: Install the libraries
         run: |
           (cd vendor/vector && bun install --frozen-lockfile)
           ln -s vendor/vector/node_modules node_modules
+      # With a vault in it from before tokens, to see that those still work.
+      - name: Start a local validator with these builds
+        run: |
+          bun tests/first-vault.ts > first-vault.json
+          scripts/private-solana.sh --account - first-vault.json
+      - name: Attack and vault tests
+        run: |
           bun tests/falcon-vault.ts
           bun tests/attacks.ts
           bun tests/guard.ts
+          bun tests/tokens.ts
+          bun scripts/guardian.ts test
+      # Again, from the vault program that is live on devnet now: a wallet takes control and approves this one.
+      - name: Rehearse the update, approved by a Talon wallet
+        run: |
+          solana program dump -u https://api.devnet.solana.com "$GUARD_ID" programs-out/live-guard.so
+          pkill -f solana-test-validator && sleep 4
+          GUARD_SO=programs-out/live-guard.so scripts/private-solana.sh
+          bun tests/upgrade.ts
+        env:
+          NEXT_PUBLIC_RPC_URL: http://localhost:8899
       - if: failure()
         run: tail -n 100 validator.log || true

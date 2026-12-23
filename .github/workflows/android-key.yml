@@ -1,0 +1,35 @@
+name: Give the Android app its own key
+
+# Once, by hand, after the ANDROID_KEY secret is made. The app's first key came
+# from DEVNET_PAYER, so whoever got that one secret could also sign the app.
+# Here the first key vouches for the new one. What this prints is public: it
+# belongs in android/lineage and android/certificate.pem, and from then on
+# android.yml signs with the new key alone.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: android-key
+
+jobs:
+  change:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Change the key
+        run: |
+          set -euo pipefail
+          [ ! -f android/lineage ] || { echo "::error::The app has a key of its own already."; exit 1; }
+          keys="$RUNNER_TEMP/keys"; mkdir -m 700 "$keys" "$keys/old" "$keys/new"; trap 'rm -rf "$keys"' EXIT
+          node scripts/devnet-keys.mjs "$keys/old" android > /dev/null
+          node scripts/android-key.mjs "$keys/new"
+          scripts/sign-android.sh change "$keys/old/android.pk8" "$keys/new/android.pk8"
+          echo "LINEAGE $(base64 -w 0 android/lineage)"
+          sed 's/^/CERT /' android/certificate.pem
+          echo "Fingerprint: $(openssl x509 -in android/certificate.pem -noout -fingerprint -sha256 | cut -d= -f2)"
+        env:
+          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+          DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}

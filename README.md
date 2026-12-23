@@ -9,7 +9,7 @@ Public beta on Solana devnet, with test SOL only. It hasn't been audited yet, so
 ## What it does
 
 - **Send and receive** SOL, tokens and NFTs, to an address, a contact or a `.sol` name. Solana previews every transfer first, and Talon stops if the answer isn't what you approved.
-- **A vault** with a daily limit, a waiting period and a recovery key, enforced on chain (`programs/guard`).
+- **A vault** with a daily limit, a waiting period and a recovery key, enforced on chain (`programs/guard`). It holds SOL, and tokens from version 0.2 of its program on, each with a daily limit of its own.
 - **Staking**, signed messages, and **Talon Connect** (`public/connect.js`) for other sites.
 - **An encrypted backup file** that is tested before it counts, fingerprint or Face ID signing, and an app lock.
 - Installs on a phone's home screen, or as an Android app, and opens without a connection.
@@ -28,17 +28,26 @@ refuse to send a transaction. It can't change one, or move a wallet's funds.
 
 Vector and its verifier are Blueshift's [Vector](https://github.com/blueshift-gg/vector) (MIT, in audit),
 changed only in their addresses. Talon Guard is ours. All three can be upgraded only with a
-Falcon-512 signature (`scripts/guardian.ts`), and that key comes from the `DEVNET_PAYER` secret.
-See [SECURITY.md](SECURITY.md).
+Falcon-512 signature. `lib/programs.json` says what each should be, byte for byte.
+
+A program is controlled by its owner's Talon wallet once **Hand over the programs** has given it
+to that wallet. **Devnet deploy** then only uploads a new version. It goes live when the owner
+approves it in Talon, under Settings, Program updates. Until the handover, the guardian signs
+instead (`scripts/guardian.ts`), with a key that comes from the `DEVNET_PAYER` secret. See
+[SECURITY.md](SECURITY.md).
 
 ## Android app
 
 `android/` is a small shell around the site: it opens Talon full screen in the phone's own
 browser and asks for no permissions. It holds no copy of the app, so it needs a new version
 only when the shell itself changes: raise `versionCode` and `versionName` in
-`android/build.gradle`, and `main` releases it. Its signing key comes from `DEVNET_PAYER`.
-Without that secret Android refuses updates. To check a download, compare
+`android/build.gradle`, and `main` releases it. To check a download, compare
 `apksigner verify --print-certs talon.apk` with `public/.well-known/assetlinks.json`.
+
+Android takes an update only from the key that signed the app it replaces. The first key came
+from `DEVNET_PAYER`. **Give the Android app its own key** replaces it with one from the
+`ANDROID_KEY` secret, which the first key vouches for, so phones still take the update
+(`scripts/sign-android.sh`). Keep a copy of `ANDROID_KEY` somewhere else.
 
 Wallets are stored per web address. Moving the site to another one means everyone restores
 from their backup file, and a new version of this app.
@@ -47,19 +56,19 @@ from their backup file, and a new version of this app.
 
 | Where | What it proves |
 |---|---|
-| `.github/workflows/app.yml` | The whole app in a browser on live devnet, the first steps again on an iPhone's browser engine, then a load test. On every push |
-| `.github/workflows/android.yml` | The Android app is built, signed, and used on an emulated phone. A new version on `main` is then released |
-| `.github/workflows/programs.yml` | Attacks on the programs, and every vault rule, on a local validator |
+| `.github/workflows/app.yml` | The whole app in a browser, the first steps again on an iPhone's browser engine, then a load test. On every push, on a private copy of Solana, so it needs no secret and no test SOL. By hand, on live devnet |
+| `.github/workflows/android.yml` | The Android app is built, signed, put over the released one on an emulated phone, and used there. A new version on `main` is then released |
+| `.github/workflows/programs.yml` | Attacks on the programs, every vault rule, and an update approved by a wallet, on a local validator |
 | `.github/workflows/verify.yml` | That devnet runs exactly this source, and who can upgrade it. Weekly |
-| `.github/workflows/devnet.yml` | Builds, deploys and tests the programs. Started by hand |
+| `.github/workflows/devnet.yml` | Builds and tests the programs, then deploys them, or uploads them for their owner to approve. Started by hand |
 
 What to do when something breaks is in [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
 ## Run it
 
 Deploy to Vercel as it is, with one environment variable: `RELAYER_KEY`, the private
-key of a fresh devnet wallet holding a little devnet SOL. Don't reuse `DEVNET_PAYER`,
-which can replace the programs. Or locally, with Node 24: `npm ci && npm run dev`.
+key of a fresh devnet wallet holding a little devnet SOL. Don't reuse `DEVNET_PAYER`.
+Or locally, with Node 24: `npm ci && npm run dev`.
 
 | Folder | Holds |
 |---|---|

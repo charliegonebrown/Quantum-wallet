@@ -19,21 +19,27 @@ themselves (report those to Blueshift), denial of service by sheer volume, and s
 
 `.github/workflows/verify.yml` builds Vector, the Falcon verifier and the vault program from source,
 with no secrets, and checks the bytes against what devnet holds at Talon's addresses. It runs every
-Monday; its summary shows each program's hash and whether it matches.
+Monday; its summary shows each program's hash, whether it matches, and who can change it.
+
+`lib/programs.json` names the version of each program that this source builds. Talon offers its
+owner to approve only that one, after comparing the whole upload with it, byte for byte.
 
 ## What an attacker must not be able to do
 
 1. Move SOL out of a wallet without a signature of its Falcon-512 key.
 2. Change the receiver, amount or expiry of a signed transfer, or land it twice.
 3. Get the key from the encrypted backup without the password.
-4. Replace the on-chain programs without a Falcon-512 signature.
+4. Replace the on-chain programs without a Falcon-512 signature: the owner's Talon wallet's, for
+   each program that was handed to it, and the guardian's for the others.
 5. Take more from the relayer than network fees. Every transaction a wallet signs repays its own fee to the relayer, inside the same signed transaction; only activating a wallet, finishing a vault's waiting transfer and the recovery key's emergency steps are free, within a budget per hour.
 6. With a wallet's key alone, take more from its vault than the daily limit, or loosen
    the vault's rules without the waiting period. Two windows can meet, so up to two
-   limits can go within 24 hours.
+   limits can go within 24 hours. The same holds for each token in it, by that token's own
+   limit, which starts at nothing: until its owner sets one, all of it waits.
 
 A vault's recovery key is stronger than its owner's: whoever has the recovery file and
-its password can take the vault over, though not its SOL beyond the daily limit at once.
+its password can take the vault over, though not what is in it beyond the daily limits at once.
+Freezing or taking over a vault also voids everything that was waiting, for SOL and for tokens.
 
 ## What is trusted
 
@@ -43,7 +49,12 @@ its password can take the vault over, though not its SOL beyond the daily limit 
   independent has. It has no protection against side-channel attacks.
 - **Whoever serves the website** (the GitHub and Vercel accounts). A changed page could
   take a password when it is typed. No web wallet can rule this out.
-- **The `DEVNET_PAYER` secret**, from which the upgrade guardian's key is derived.
+- **The owner's Talon wallet**, for the programs it controls: a new version goes live on its
+  signature alone. Without that wallet's backup, nobody can change those programs again.
+- **The `DEVNET_PAYER` secret**, which pays for deploys. The guardian's key is derived from it, so it
+  can change the programs that weren't handed over yet. It has no power over those that were.
+- **The `ANDROID_KEY` secret**, once the Android app has it: whoever holds it can sign an update of the
+  app. The app only opens the site, and holds no key.
 - **The person's device and browser.** With fingerprint signing on, also its passkey provider:
   whoever can pass the phone's screen lock can sign (`lib/passkey.ts`).
 
@@ -57,8 +68,9 @@ approved in Talon, after Solana's simulation of it shows what the wallet would l
 These are the only instructions Talon signs that it didn't write, so they are checked
 the same way in the browser and in the relayer (`lib/app-tx.ts`): only this wallet may
 sign them; the relayer's key may not appear at all; no Vector, Falcon verifier, vault or
-loader calls, except a plain withdrawal from this wallet; no handing accounts or token
-authority away. The simulation also flags new token delegates and close authorities.
+loader calls, except a plain withdrawal from this wallet, and none of those programs handed to
+another one, which could call it; no handing accounts or token authority away. The simulation
+also flags new token delegates and close authorities.
 
 What it can't stop: a site that asks for a transfer the owner then approves. That is
 what the simulation is shown for. Sites can't sign in with a signed message the way
@@ -74,20 +86,22 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 
 | Files | What to check |
 |---|---|
-| `programs/guard/src/rules.rs`, then `lib.rs` | The vault's rules, and how it reads accounts and moves SOL |
+| `programs/guard/src/rules.rs`, then `lib.rs` and `tokens.rs` | The vault's rules, and how it reads accounts and moves SOL and tokens |
+| `lib/programs.ts`, `lib/programs.json`, `app/settings/programs/` | What the owner of the programs is shown, and signs, for an update |
 | `lib/vault-ops.ts`, `lib/vault-client.ts` | What vault requests sign, and the recovery file |
 | `lib/vault.ts` | Key creation, PBKDF2 and AES-GCM use, backup parsing |
 | `lib/passkey.ts` | The second, passkey-encrypted copy of the key |
 | `lib/wallet.ts`, `lib/account.ts`, `lib/token.ts` | What is reviewed is what is signed; lost answers |
 | `app/api/relay/route.ts` | What the fee key can be made to sign or spend |
 | `lib/app-tx.ts`, `lib/app-client.ts`, `app/connect/`, `public/connect.js` | What other sites can get signed, and who the answer goes to |
-| `scripts/guardian.ts`, `scripts/devnet-keys.mjs` | Upgrade authority and key derivation |
+| `scripts/guardian.ts`, `scripts/hand-in.sh`, `scripts/devnet-keys.mjs` | Upgrade authority, handing it over, and key derivation |
 | `scripts/build-programs.sh`, `.github/workflows/` | Build integrity, where secrets go |
 | `proxy.ts`, `next.config.mjs` | Script injection and headers |
 | `lib/vector/` | Unchanged from upstream but for addresses and imports |
 
-About 3,000 lines besides `lib/vector`. Tests: `tests/falcon-vault.ts`, `tests/attacks.ts`, `tests/guard.ts`
-(attacks on the programs) and `tests/app.mjs` (the app in a browser), all on live devnet.
+Tests: `tests/falcon-vault.ts`, `tests/attacks.ts`, `tests/guard.ts` and `tests/tokens.ts` (the programs, and
+attacks on them), `tests/upgrade.ts` (updates approved by a wallet) and `tests/app.mjs` (the app in a browser).
+They run on a private copy of Solana, and all but `upgrade.ts` on live devnet after a deploy.
 
 ## Found and fixed
 
@@ -95,7 +109,10 @@ About 3,000 lines besides `lib/vector`. Tests: `tests/falcon-vault.ts`, `tests/a
 - A lost connection after signing looked like a failure, inviting a second payment.
 - Opening and closing wallets could farm their deposits from the relayer. Owners' SOL pays them now.
 - Spam could spend the relayer's SOL on fees. Each signed transaction now repays its fee, and the free ones share an hourly budget.
-- An ordinary key could replace the programs. Only the Falcon guardian can now.
+- An ordinary key could replace the programs. Only a Falcon key can now, and a deploy no longer lends
+  one its power for the minutes that an upload takes.
+- Another site could hand the vault program to a program of its own, which could then call it as the wallet,
+  within the vault's daily limit. The browser and the relayer refuse that now.
 - The lock workflow didn't compare the live programs with their source.
 - Smaller: weak passwords, ambiguous amounts, sends to non-wallet accounts, two tabs
   creating a wallet at once, unpinned GitHub Actions, inline scripts allowed by the CSP.

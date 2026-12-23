@@ -3,7 +3,7 @@ name: Android app
 # Builds the app in android/, signs it, and opens it on an emulated phone.
 on:
   push:
-    paths: ["android/**", "public/.well-known/assetlinks.json", ".github/workflows/android.yml"]
+    paths: ["android/**", "public/.well-known/assetlinks.json", ".github/workflows/android.yml", "scripts/sign-android.sh", "scripts/android-key.mjs"]
   workflow_dispatch:
 
 permissions:
@@ -42,20 +42,12 @@ jobs:
       - name: Sign
         run: |
           keys="$RUNNER_TEMP/keys"; mkdir -m 700 "$keys"; trap 'rm -rf "$keys"' EXIT
-          node scripts/devnet-keys.mjs "$keys" android > /dev/null
-          if [ ! -f android/certificate.pem ]; then
-            openssl pkey -inform DER -in "$keys/android.pk8" -out "$keys/android.pem"
-            openssl req -new -x509 -key "$keys/android.pem" -sha256 -days 18263 -subj "/CN=Talon Wallet" -out android/certificate.pem
-            echo "No certificate yet. This one, which is public, belongs in android/certificate.pem:"; sed 's/^/CERT /' android/certificate.pem
-          fi
-          if ! cmp -s <(openssl pkey -inform DER -in "$keys/android.pk8" -pubout) <(openssl x509 -in android/certificate.pem -noout -pubkey); then
-            echo "::error::DEVNET_PAYER changed, so this isn't the key that signed the app people have. Android would refuse the update."; exit 1
-          fi
-          tools="$ANDROID_HOME/build-tools/36.1.0"
-          "$tools/zipalign" -c -P 16 4 unsigned/*.apk
-          "$tools/apksigner" sign --key "$keys/android.pk8" --cert android/certificate.pem --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --min-sdk-version 26 --out talon.apk unsigned/*.apk
+          # The first key came from DEVNET_PAYER. Since the change that android/lineage records, the app has a key of its own.
+          if [ -f android/lineage ]; then node scripts/android-key.mjs "$keys"; else node scripts/devnet-keys.mjs "$keys" android > /dev/null; fi
+          scripts/sign-android.sh sign "$keys/android.pk8" unsigned/*.apk talon.apk
         env:
-          DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}
+          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+          DEVNET_PAYER: ${{ hashFiles('android/lineage') == '' && secrets.DEVNET_PAYER || '' }}
       - name: Check
         run: |
           tools="$ANDROID_HOME/build-tools/36.1.0"
@@ -79,10 +71,13 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: gh run download "$GITHUB_RUN_ID" -n talon
+      - run: |
+          gh run download "$GITHUB_RUN_ID" -n talon
+          curl -sfL --retry 5 -o released.apk "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/talon.apk"
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: android/try.sh talon.apk
+      # Over the one that people have now.
+      - run: android/try.sh talon.apk released.apk
 
   # On main, a new versionName in android/build.gradle becomes a release: what /apk on the site downloads.
   release:

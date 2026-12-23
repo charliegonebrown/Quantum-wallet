@@ -64,14 +64,12 @@ const keys = {
   // Pays for tests. Tests run other people's code, so they never get `payer`,
   // which can replace the programs.
   test: derive("test"),
-  // Where an upload waits until it is whole: the same each time, so a deploy that stops can go on.
-  "vector-buffer": derive("vector-buffer"),
-  "falcon-buffer": derive("falcon-buffer"),
-  "guard-buffer": derive("guard-buffer"),
 };
 if (!keys.payer.equals(secret)) throw new Error("DEVNET_PAYER is damaged: its two halves do not match.");
 
 const [folder, ...names] = process.argv.slice(2);
+// Where a version is uploaded, named after its hash: the same each time, so a deploy that stops can go on.
+for (const name of names) if (/^upload-[0-9a-f]{16}$/.test(name)) keys[name] = derive(name);
 const guardian = names.includes("guardian"), android = names.includes("android");
 const wanted = names.filter((name) => name !== "guardian" && name !== "android");
 const unknown = wanted.find((name) => !(name in keys));

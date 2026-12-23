@@ -11,12 +11,13 @@ import { falconAccount } from "./account";
 import { COMPUTE_BUDGET, SYSTEM, encodeIx, prepareApp, readAppIxs, type AppChanges } from "./app-tx";
 import { expirySlot, walletState } from "./chain";
 import { fromBase64, toBase64 } from "./encoding";
+import { RPC_URL } from "./rpc";
 import { TOKEN_ACCOUNT_SIZE } from "./token";
 import { createWithdrawInstruction } from "./vector/index";
 import type { Stored } from "./vault";
 import { relay, type Signed } from "./wallet";
 
-const connection = new Connection("https://api.devnet.solana.com", "confirmed");
+const connection = new Connection(RPC_URL, "confirmed");
 const ATA = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
 
 /** The instructions of an app's transaction, rewritten for this wallet, and checked. */

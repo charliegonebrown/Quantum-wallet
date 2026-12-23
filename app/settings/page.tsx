@@ -9,12 +9,13 @@ import { isInstalled } from "@/lib/device";
 import { hasPasskey } from "@/lib/passkey";
 import { setPrivate, usePrivate } from "@/lib/private";
 import { supportLink } from "@/lib/support";
+import { ready, useUpdates } from "@/lib/updates";
 import { lockAfter, lockNow, type Stored } from "@/lib/vault";
 import { short, useWallets } from "@/lib/wallet";
 
 export default function Page() { return <Gate>{(wallet) => <Settings wallet={wallet} />}</Gate>; }
 function Settings({ wallet }: { wallet: Stored }) {
-  const wallets = useWallets(), hide = usePrivate();
+  const wallets = useWallets(), hide = usePrivate(), updates = useUpdates(wallet.address).value;
   const [local, setLocal] = useState<{ lock: number; finger: boolean; apps: number; installed: boolean } | null>(null);
   useEffect(() => setLocal({ lock: lockAfter(), finger: hasPasskey(wallet.address), apps: readSites().filter((s) => s.address === wallet.address).length, installed: isInstalled() }), [wallet.address]);
   return (
@@ -40,6 +41,7 @@ function Settings({ wallet }: { wallet: Stored }) {
       </Section>
       <Section title="Talon">
         <Row icon="globe" label="Network" value="Solana Devnet" href="/settings/network" />
+        {!!updates?.mine.length && <Row icon="cube" label="Program updates" value={ready(updates).length ? `${ready(updates).length} waiting` : "None waiting"} href="/settings/programs" />}
         <Row icon="phone" label="Install Talon" value={local ? (local.installed ? "Installed" : "Not installed") : ""} href="/settings/install" />
         <Row icon="mail" label="Contact support" href={supportLink()} />
         <Row icon="info" label="About Talon" href="/about" />

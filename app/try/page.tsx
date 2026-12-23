@@ -7,12 +7,13 @@ import { Connection, PublicKey, SystemProgram, TransactionInstruction, Transacti
 import { useEffect, useRef, useState } from "react";
 import { Btn, Fault, Field, Icon, Screen } from "@/components/ui";
 import { isAddress } from "@/lib/account";
+import { RPC_URL } from "@/lib/rpc";
 import { parseUnits } from "@/lib/units";
 import { explorer, short } from "@/lib/wallet";
 
 type Wallet = { name: string; accounts: { address: string }[]; features: Record<string, any> };
 const MEMO = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
-const connection = new Connection("https://api.devnet.solana.com", "confirmed");
+const connection = new Connection(RPC_URL, "confirmed");
 
 export default function Try() {
   const talon = useRef<Wallet | null>(null); const [found, setFound] = useState(false);
