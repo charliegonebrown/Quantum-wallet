@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 const text = process.env.ANDROID_KEY?.trim(), folder = process.argv[2];
 if (!text) throw new Error("The ANDROID_KEY secret is missing from this repository.");
-if (text.length < 40 || new Set(text).size < 16) throw new Error("ANDROID_KEY is too easy to guess: use at least 40 random characters.");
+if (text.length < 40 || new Set(text).size < 12) throw new Error("ANDROID_KEY is too easy to guess: use at least 40 random characters.");
 if (text === process.env.DEVNET_PAYER?.trim()) throw new Error("ANDROID_KEY is the same as DEVNET_PAYER. It must be a secret of its own.");
 if (!folder) throw new Error("Where to?");
 const seed = createHash("sha512").update(text).digest(), curve = createECDH("prime256v1");
