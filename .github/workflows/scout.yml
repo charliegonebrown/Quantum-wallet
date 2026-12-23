@@ -16,3 +16,4 @@ jobs:
           bun-version: 1.2.23
       - run: npm ci --ignore-scripts
       - run: bun look.ts 8WDw6t9t7QmRJcMNG9jRAZ9nDSjP5Nwh5jZ2b8pGdJyp
+      - run: bun sim.ts 8WDw6t9t7QmRJcMNG9jRAZ9nDSjP5Nwh5jZ2b8pGdJyp 3Y5tDdzpYTLbgNXhAdT3n4WyR3vReQJkPgJK23iCYi1R
