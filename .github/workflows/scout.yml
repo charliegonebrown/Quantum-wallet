@@ -1,0 +1,31 @@
+name: Scout
+# Temporary: a short walk through the live site, on devnet.
+on:
+  push:
+    branches: [live-scout]
+permissions:
+  contents: read
+concurrency: devnet-wallet
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # First, before any package is installed, and only the test key.
+      - name: Take the test key
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/keys"
+          node scripts/devnet-keys.mjs "$RUNNER_TEMP/keys" test > /dev/null
+        env:
+          DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: scripts/install-browsers.sh
+      - run: node tests/live.mjs
+        env:
+          PAYER_FILE: ${{ runner.temp }}/keys/test.json
+      - if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
