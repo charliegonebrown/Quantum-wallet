@@ -44,7 +44,9 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: talon
-          path: talon.apk
+          path: |
+            talon.apk
+            old.apk
           if-no-files-found: error
   try:
     needs: sign
@@ -58,4 +60,4 @@ jobs:
           sha256sum *.apk
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: android/try.sh talon.apk before.apk
+      - run: android/try.sh talon.apk before.apk old.apk
