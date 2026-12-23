@@ -1,0 +1,25 @@
+name: Scout
+# Temporary and read-only: no secrets.
+on:
+  push:
+    branches: [gpa-scout]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          cat > /tmp/look.mjs <<'JS'
+          const RPC = "https://api.devnet.solana.com", LOADER = "BPFLoaderUpgradeab1e11111111111111111111111";
+          const rpc = async (method, params) => { for (let i = 0; i < 6; i++) { const t = Date.now(), r = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json", origin: "https://quantum-wallet-green.vercel.app" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }).catch((e) => ({ ok: false, status: e.message })); if (r.ok) { const j = await r.json(); return { ms: Date.now() - t, ...j }; } console.log("busy", r.status); await new Promise((x) => setTimeout(x, 2000 * (i + 1))); } return { error: "none" }; };
+          // Buffers whose authority is this key: kind 1, then 1 and the authority.
+          for (const who of ["7YK6p2FDr4TBueKxxa6HaknNv9FH8GGkzasJtYXaHZ7i", "2PX7YGuacXm8TMPVq1svQt23Tj8dMuFW6suvMs4F18gU"]) {
+            const r = await rpc("getProgramAccounts", [LOADER, { encoding: "base64", dataSlice: { offset: 0, length: 37 }, filters: [{ memcmp: { offset: 5, bytes: who } }] }]);
+            console.log("GPA", who, r.ms, JSON.stringify(r.error ?? r.result).slice(0, 400));
+          }
+          const { result } = await rpc("getMultipleAccounts", [["FTLSHu67Kxtuo5jVxAJ7LKVqC9hjgV8WJm5LUooEusB6", "E8f6nDyGPbx59HLiSbQZncdPcevSwN1YHQSYPPJU38uX", "HhNSqQDm4VC5nfeDZjRxoGRi2yK4QoAs7x7MY7kaojj7"], { encoding: "base64", dataSlice: { offset: 0, length: 45 } }]);
+          console.log("MULTI", JSON.stringify(result.value.map((v) => v.data[0])));
+          JS
+          node /tmp/look.mjs
