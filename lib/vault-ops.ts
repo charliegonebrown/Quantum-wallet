@@ -1,11 +1,13 @@
 /**
- * What can be asked of a vault, as plain values. The browser and the relayer
- * both turn them into instructions here, so the relayer never runs
- * instructions that someone else wrote.
+ * What a wallet can ask for besides a payment, as plain values: of its vault,
+ * its stake, its token accounts, and Talon's own programs if it controls them.
+ * The browser and the relayer both turn them into instructions here, so the
+ * relayer never runs instructions that someone else wrote.
  */
 import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { falconAccount, isAddress, prepareSigned } from "./account";
 import { GUARD, guard } from "./guard";
+import { PROGRAM_NAMES, approveUpdate, declineUpdate, moveControl, type ProgramName } from "./programs";
 import { createWithSeed, deactivate, delegate, initialize, stakeAddress, withdrawStake } from "./stake";
 import { closeTokenAccount, createTokenAccount } from "./token";
 import { createWithdrawInstruction } from "./vector/index";
@@ -32,7 +34,11 @@ export type VaultOp =
   | { type: "unstake"; stake: string }
   | { type: "withdrawStake"; stake: string; lamports: string }
   /** Signed by the recovery key, then by the new owner. */
-  | { type: "recover"; vault: string };
+  | { type: "recover"; vault: string }
+  /** Talon's own programs, for the wallet that controls them (lib/programs.ts). `moveControl` is signed by the next one too. */
+  | { type: "approveUpdate"; program: ProgramName; upload: string }
+  | { type: "declineUpdate"; upload: string }
+  | { type: "moveControl"; programs: ProgramName[] };
 /** The token's pocket, opened first if the vault has none for it: the vault's first owner, and the pocket's rent. */
 export type Open = { maker: string; rent: string } | null;
 
@@ -50,6 +56,11 @@ export function readOp(raw: unknown): VaultOp {
     return { maker: address(maker), rent: amount(rent) };
   };
   const token = () => ({ vault: address(value.vault), mint: address(value.mint) });
+  const programName = (v: unknown): ProgramName => {
+    const name = PROGRAM_NAMES.find((n) => n === v);
+    if (!name) throw new Error("Bad operation");
+    return name;
+  };
   switch (value?.type) {
     case "create":
       return { type: "create", recovery: address(value.recovery), limit: amount(value.limit), delay: seconds(value.delay), rent: amount(value.rent), deposit: amount(value.deposit) };
@@ -73,6 +84,13 @@ export function readOp(raw: unknown): VaultOp {
       return { type: "cancelToken", ...token(), id: amount(value.id) };
     case "recover":
       return { type: "recover", vault: address(value.vault) };
+    case "approveUpdate":
+      return { type: "approveUpdate", program: programName(value.program), upload: address(value.upload) };
+    case "declineUpdate":
+      return { type: "declineUpdate", upload: address(value.upload) };
+    case "moveControl":
+      if (!Array.isArray(value.programs) || value.programs.length < 1 || new Set(value.programs).size !== value.programs.length) break;
+      return { type: "moveControl", programs: value.programs.map(programName) };
     case "stake":
       if (typeof value.seed !== "string" || !/^[a-z0-9-]{1,32}$/.test(value.seed)) break;
       return { type: "stake", seed: value.seed, vote: address(value.vote), lamports: amount(value.lamports), rent: amount(value.rent) };
@@ -154,11 +172,17 @@ function instructionsOf(op: VaultOp, accounts: ReturnType<typeof falconAccount>[
       return op.accounts.map((account) => closeTokenAccount(key(account), me, me));
     case "recover":
       return [program.recover(me, accounts[1].address, key(op.vault))];
+    case "approveUpdate":
+      return [approveUpdate(me, op.program, key(op.upload))];
+    case "declineUpdate":
+      return [declineUpdate(me, key(op.upload))];
+    case "moveControl":
+      return op.programs.map((name) => moveControl(me, accounts[1].address, name));
   }
 }
 
 export function prepareVault(op: VaultOp, signers: Signer[], validUntil: bigint, feePayer: string) {
-  if (signers.length !== (op.type === "recover" ? 2 : 1)) throw new Error("Bad operation");
+  if (signers.length !== (op.type === "recover" || op.type === "moveControl" ? 2 : 1)) throw new Error("Bad operation");
   const accounts = signers.map(({ publicKey }) => falconAccount(publicKey));
   return prepareSigned({
     signers: accounts.map((account, i) => ({ account, nonce: signers[i].nonce })),

@@ -4,6 +4,7 @@ import { deserializeVectorAccount } from "./vector/index";
 import { PublicKey } from "@solana/web3.js";
 import { GUARD, POCKET_SIZE, readPocket, readVault, type GuardVault, type Pocket } from "./guard";
 import { derive } from "./pda";
+import { LIVE_HEADER, LOADER, PROGRAM_NAMES, UPLOAD_HEADER, controllerOf, programData, recognise, type ProgramName } from "./programs";
 import { RPC_URL } from "./rpc";
 import { KNOWN, TOKEN_ACCOUNT_SIZE, TOKEN_PROGRAM, tokenAccount } from "./token";
 
@@ -265,19 +266,41 @@ export async function waitFor(signature: string): Promise<"confirmed" | "failed"
  */
 export type Control = "locked" | "falcon" | "ordinary";
 export async function programControl(): Promise<Control> {
-  const { encodeAddress } = await import("./program-data");
+  const controllers = [...new Set(Object.values(await controllersOfPrograms()))];
   const controls = await Promise.all(
-    [PROGRAM_ID, FALCON512, GUARD].map(async (program): Promise<Control> => {
-      const info = await accountInfo(program.toBase58());
-      const data = info && (await accountInfo(encodeAddress(bytesOf(info).slice(4, 36))));
-      if (!data) throw new Error("Program not found");
-      // ProgramData: kind (u32), deployed slot (u64), then 1 and the authority, or 0.
-      const bytes = bytesOf(data);
-      if (bytes[12] === 0) return "locked";
-      const authority = await accountInfo(encodeAddress(bytes.slice(13, 45)));
-      if (authority?.owner !== PROGRAM_ID.toBase58()) return "ordinary";
-      return deserializeVectorAccount(bytesOf(authority)).verifier.equals(FALCON512) ? "falcon" : "ordinary";
+    controllers.map(async (address): Promise<Control> => {
+      if (!address) return "locked";
+      const account = await accountInfo(address);
+      if (account?.owner !== PROGRAM_ID.toBase58()) return "ordinary";
+      return deserializeVectorAccount(bytesOf(account)).verifier.equals(FALCON512) ? "falcon" : "ordinary";
     })
   );
   return (["ordinary", "falcon", "locked"] as const).find((control) => controls.includes(control))!;
+}
+/** Which address may change each of Talon's programs. Null if nobody can. */
+export async function controllersOfPrograms(): Promise<Record<ProgramName, string | null>> {
+  const addresses = PROGRAM_NAMES.map((name) => programData(name).toBase58());
+  const { value } = await rpc<{ value: Info[] }>("getMultipleAccounts", [addresses, { ...confirmed, encoding: "base64", dataSlice: { offset: 0, length: LIVE_HEADER } }]);
+  if (value.length !== addresses.length || value.some((info) => info?.owner !== LOADER.toBase58())) throw new Error("Program not found");
+  return Object.fromEntries(PROGRAM_NAMES.map((name, i) => [name, controllerOf(bytesOf(value[i]!))])) as Record<ProgramName, string | null>;
+}
+/** The programs that are live as this version of Talon expects them. */
+export async function livePrograms(): Promise<ProgramName[]> {
+  const live = await Promise.all(PROGRAM_NAMES.map(async (name) => {
+    const info = await accountInfo(programData(name).toBase58());
+    return !!info && recognise(bytesOf(info).subarray(LIVE_HEADER)) === name;
+  }));
+  return PROGRAM_NAMES.filter((_, i) => live[i]);
+}
+/** An upload waiting for a wallet to put it live. `program` is null if it isn't one that Talon expects. */
+export type Upload = { address: string; program: ProgramName | null; size: number };
+export async function uploadsFor(controller: string): Promise<Upload[]> {
+  // An upload names who may use it after five bytes. Anyone can name anyone, so there may be some that aren't Talon's.
+  const list = await rpc<Owned>("getProgramAccounts", [LOADER.toBase58(), { ...confirmed, encoding: "base64", dataSlice: { offset: 0, length: 0 }, filters: [{ memcmp: { offset: 5, bytes: controller } }] }]);
+  const uploads = await Promise.all(list.slice(0, 10).map(async ({ pubkey }): Promise<Upload | null> => {
+    const info = await accountInfo(pubkey), bytes = info && bytesOf(info);
+    if (!bytes || info.owner !== LOADER.toBase58() || bytes[0] !== 1 || controllerOf(bytes) !== controller) return null;
+    return { address: pubkey, program: recognise(bytes.subarray(UPLOAD_HEADER)), size: bytes.length - UPLOAD_HEADER };
+  }));
+  return uploads.filter((u) => u !== null);
 }

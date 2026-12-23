@@ -60,7 +60,7 @@ export async function actOnVault(op: VaultOp, holders: KeyHolder[]) {
 async function settled(id: string | null) {
   const result = id ? await waitFor(id) : "confirmed";
   if (result === "failed") throw new Error("Solana refused this. Nothing changed.");
-  if (result === "unknown") throw new Error("Devnet is slow to confirm. Check the vault again in a minute.");
+  if (result === "unknown") throw new Error("Devnet is slow to confirm. Check again in a minute.");
 }
 
 /** Does what has waited. It needs no signature: the owner signed when they asked. */

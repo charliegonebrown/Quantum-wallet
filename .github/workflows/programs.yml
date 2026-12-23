@@ -16,8 +16,11 @@ on:
       - "lib/token.ts"
       - "lib/pda.ts"
       - "lib/vault-ops.ts"
-      - "scripts/build-programs.sh"
-      - "scripts/install-solana.sh"
+      - "lib/programs.*"
+      - "lib/chain.ts"
+      - "scripts/*.ts"
+      - "scripts/*.sh"
+      - "scripts/check-builds.mjs"
       - "programs/locks/**"
 
 permissions:
@@ -57,6 +60,7 @@ jobs:
         run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
       - name: Build from source
         run: scripts/build-programs.sh "$VECTOR_ID" "$FALCON_ID"
+      - run: node scripts/check-builds.mjs
 
       - name: Install the libraries
         run: |
@@ -73,5 +77,15 @@ jobs:
           bun tests/attacks.ts
           bun tests/guard.ts
           bun tests/tokens.ts
+      # Again, from the vault program that is live on devnet now: a wallet takes control and approves this one.
+      - name: Rehearse the update, approved by a Talon wallet
+        run: |
+          solana program dump -u https://api.devnet.solana.com "$GUARD_ID" programs-out/live-guard.so
+          pkill -f solana-test-validator && sleep 4
+          GUARD_SO=programs-out/live-guard.so scripts/private-solana.sh
+          bun tests/upgrade.ts
+          bun scripts/guardian.ts test
+        env:
+          NEXT_PUBLIC_RPC_URL: http://localhost:8899
       - if: failure()
         run: tail -n 100 validator.log || true

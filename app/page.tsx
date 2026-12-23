@@ -7,6 +7,7 @@ import { HealthNotice } from "@/components/health";
 import { Row, Section } from "@/components/settings";
 import { Setup } from "@/components/setup";
 import { TokenRow, useShownTokens } from "@/components/token-row";
+import { UpdateNotice } from "@/components/updates";
 import { Avatar, Icon, IconBtn, Notice } from "@/components/ui";
 import { DOTS, usePrivate } from "@/lib/private";
 import { brief } from "@/lib/units";
@@ -32,6 +33,7 @@ function Home({ wallet }: { wallet: Stored }) {
         <IconBtn icon="scan" label="Scan a QR code" href="/send?scan" />
       </header>
       <HealthNotice address={wallet.address} />
+      <UpdateNotice address={wallet.address} />
       <BalanceCard address={wallet.address} spendable={state.value?.spendable} txs={activity.value} />
       {state.error && <div className="mt-3"><Notice quiet={!!state.value}>{state.value ? `${state.error} These are the last numbers Talon saw.` : state.error}</Notice></div>}
       {state.value?.funded && <div className="mt-3"><Activate wallet={wallet} state={state.value} done={state.refresh} /></div>}
