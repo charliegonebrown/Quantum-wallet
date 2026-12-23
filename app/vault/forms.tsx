@@ -42,8 +42,8 @@ export function Deposit({ wallet, vault, home, done, ...choice }: Part) {
         <Field label={`Amount in ${symbol}${have === undefined ? "" : ` (you have ${formatUnits(have, decimals)})`}`} inputMode="decimal" placeholder="0" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} side={have ? <Max onClick={() => setText(plainUnits(have, decimals))} /> : undefined} />
       </div>
       <Fault>{text && amount === null ? `Enter an amount in ${symbol}.` : over && "That's more than your balance."}</Fault>
-      {token && !token.known && <Unverified />}
-      <p className="mb-6 mt-4 text-sm text-mute">Goes from your wallet to your vault at once. {waits ? `Taking any of it out again waits ${span(vault.delay)}, unless you set a daily limit for it.` : "Taking it out again follows the vault's rules."}</p>
+      {token && !token.known && !isCollectible(token) && <Unverified />}
+      <p className="mb-6 mt-4 text-sm text-mute">Goes from your wallet to your vault at once. {token && isCollectible(token) ? `Taking it out again waits ${span(vault.delay)}.` : waits ? `Taking any of it out again waits ${span(vault.delay)}, unless you set a daily limit for it.` : "Taking it out again follows the vault's rules."}</p>
       <Sign wallet={wallet} label="Deposit" disabled={!amount || over} act={async (open) => { await signAndSend(wallet, await quote(wallet, vault.address, amount!, token), open); await done(`${formatUnits(amount!, decimals)} ${symbol} is on its way to your vault.`); }} />
     </Screen>
   );
@@ -58,7 +58,7 @@ export function Spend({ wallet, vault, home, done, ...choice }: Part) {
     <Screen title="Send out" back={home}>
       <div className="space-y-5">
         <Choose label="What to send" tokens={vault.tokens.filter((t) => t.amount > 0n)} sol={BigInt(vault.balance)} {...choice} setAsset={(mint) => { choice.setAsset(mint); setText(vault.tokens.some((t) => t.mint === mint && isCollectible(t)) ? "1" : ""); }} />
-        <Field label={`Amount in ${symbol}`} inputMode="decimal" placeholder="0" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} side={token && has ? <Max onClick={() => setText(plainUnits(has, decimals))} /> : undefined} />
+        <Field label={`Amount in ${symbol}`} inputMode="decimal" placeholder="0" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} side={has ? <Max onClick={() => setText(plainUnits(has, decimals))} /> : undefined} />
         <div><Field label="Recipient" value={to} onChange={(e) => setTo(e.target.value.trim())} placeholder="Paste a Solana address" spellCheck={false} autoCapitalize="none" autoComplete="off" />
           <div className="-mx-5 mt-3 flex gap-2 overflow-x-auto px-5">{[{ name: "My wallet", address: wallet.address }, ...contacts].map((c) => <button key={c.address} type="button" aria-pressed={to === c.address} onClick={() => setTo(c.address)} className={`flex shrink-0 items-center gap-2 rounded-full py-1.5 pl-1.5 pr-4 text-sm font-medium ${to === c.address ? "bg-bone text-ink" : "bg-panel"}`}><Avatar address={c.address} size={30} />{c.name}</button>)}</div></div>
       </div>
@@ -85,7 +85,7 @@ export function Rules({ wallet, vault, home, done, ...choice }: Part) {
   return (
     <Screen title="Change the rules" back={home}>
       <div className="space-y-6">
-        <Choose label="Rules for" tokens={vault.tokens} {...choice} setAsset={(mint) => { const t = vault.tokens.find((x) => x.mint === mint); choice.setAsset(mint); setText(plainUnits(t ? rulesOf(t).limit : vault.limit, t?.decimals ?? 9)); }} />
+        <Choose label="Rules for" tokens={vault.tokens.filter((t) => !isCollectible(t))} {...choice} setAsset={(mint) => { const t = vault.tokens.find((x) => x.mint === mint); choice.setAsset(mint); setText(plainUnits(t ? rulesOf(t).limit : vault.limit, t?.decimals ?? 9)); }} />
         <Field label={`Daily limit in ${symbol}`} inputMode="decimal" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} />
         {!token && <div><p className="mb-2 text-sm text-mute">Anything bigger waits{vault.tokens.length ? ", for tokens too" : ""}</p><Waits value={delay} onChange={setDelay} /></div>}
       </div>

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Big } from "@/components/balance-card";
 import { Gate } from "@/components/gate";
 import { Sign } from "@/components/sign";
+import { isCollectible } from "@/components/token-row";
 import { Btn, Coin, Fault, Icon, Loading, Notice, Screen, Sheet, span } from "@/components/ui";
 import { useSteps } from "@/lib/back";
 import { leftToday } from "@/lib/guard";
@@ -46,7 +47,7 @@ function Vaults({ wallet }: { wallet: Stored }) {
 type Open = (to: Form | "token", mint?: string) => void;
 function Manage({ wallet, vault, note, open, done }: { wallet: Stored; vault: FoundVault; note: string; open: Open; done: (note: string) => Promise<void> }) {
   const now = useNow(), left = leftToday(vault, now), lit = vault.limit ? Math.ceil(Number((left * 20n) / vault.limit)) : 0, hidden = useHidden(), hide = usePrivate();
-  const tokens = vault.tokens.filter((t) => t.pocket?.waiting || !hidden.includes(t.mint));
+  const tokens = vault.tokens.filter((t) => t.pocket?.waiting || !hidden.includes(t.mint)), waits = waitsIn(vault);
   return (<>
     <section className="card rounded-[28px] p-5">
       <p className="mb-2 text-sm text-silver">In your vault</p><Big units={BigInt(vault.balance)} />
@@ -56,11 +57,12 @@ function Manage({ wallet, vault, note, open, done }: { wallet: Stored; vault: Fo
     </section>
     {vault.frozen && <div className="mt-3"><Notice>This vault is frozen. Only its recovery file can unfreeze it.</Notice></div>}
     {note && <p role="status" className="mt-4 px-1 text-sm text-silver">{note}</p>}
-    {waitsIn(vault).map((wait) => <WaitingCard key={wait.id} wallet={wallet} vault={vault} wait={wait} now={now} done={done} />)}
+    {waits.map((wait) => <WaitingCard key={wait.id} wallet={wallet} vault={vault} wait={wait} now={now} done={done} />)}
+    {waits.length > 0 && <p className="mt-3 px-1 text-sm text-warn">Didn&apos;t ask for {waits.length > 1 ? "one of these" : "this"}? Cancel it, then use your recovery file.</p>}
     <nav aria-label="Vault actions" className="my-3 grid grid-cols-3 gap-2">{([["deposit", "receive", "Deposit"], ["spend", "send", "Send out"], ["rules", "clock", "Rules"]] as const).map(([to, icon, text]) => <button key={to} type="button" onClick={() => open(to)} disabled={vault.frozen && to !== "deposit"} className="flex flex-col items-center gap-2 rounded-[22px] bg-panel pb-3 pt-4 text-sm font-medium active:bg-raised disabled:opacity-35"><Icon n={icon} s={22} />{text}</button>)}</nav>
     {tokens.length > 0 && <section aria-label="Tokens in your vault" className="mb-2">{tokens.map((t) => {
       const rules = rulesOf(t);
-      return <button key={t.mint} type="button" onClick={() => open("token", t.mint)} className="flex w-full items-center gap-3 py-3 text-left"><Coin mint={t.mint} /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{nameOf(t)}</span><span className="block truncate text-sm text-mute">{!t.known ? "Unverified. Could be a scam." : rules.limit ? `${brief(leftToday(rules, now), t.decimals)} left to spend today` : `Waits ${span(vault.delay)}`}</span></span><span className="shrink-0 font-medium">{hide ? DOTS : brief(t.amount, t.decimals)}{t.known && <span className="font-normal text-mute"> {t.symbol}</span>}</span></button>;
+      return <button key={t.mint} type="button" onClick={() => open("token", t.mint)} className="flex w-full items-center gap-3 py-3 text-left"><Coin mint={t.mint} /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{nameOf(t)}</span><span className="block truncate text-sm text-mute">{!t.known && !isCollectible(t) ? "Unverified. Could be a scam." : rules.limit ? `${brief(leftToday(rules, now), t.decimals)} left to spend today` : `Waits ${span(vault.delay)}`}</span></span><span className="shrink-0 font-medium">{hide ? DOTS : brief(t.amount, t.decimals)}{t.known && <span className="font-normal text-mute"> {t.symbol}</span>}</span></button>;
     })}</section>}
     <Rows rows={[["Anything bigger waits", span(vault.delay)], ["Recovery key", <span key="r" className="font-mono text-sm">{short(vault.recovery)}</span>]]} />
   </>);
@@ -68,14 +70,14 @@ function Manage({ wallet, vault, note, open, done }: { wallet: Stored; vault: Fo
 
 /** One token in the vault: how much, what can go now, and what to do with it. */
 function TokenSheet({ vault, token, open, close }: { vault: FoundVault; token: VaultToken; open: (to: Form) => void; close: () => void }) {
-  const now = useNow(), hide = usePrivate(), rules = rulesOf(token), left = leftToday(rules, now);
+  const now = useNow(), hide = usePrivate(), rules = rulesOf(token), left = leftToday(rules, now), one = isCollectible(token);
   return (
     <Sheet title={nameOf(token)} close={close}>
       <div className="space-y-4 pb-2">
         <div className="flex items-center gap-3"><Coin mint={token.mint} size={48} /><p className="min-w-0 break-all font-display text-[32px] font-semibold leading-tight">{hide ? DOTS : formatUnits(token.amount, token.decimals)} <span className="text-lg text-silver">{token.symbol}</span></p></div>
-        {!token.known && <Notice>This token is unverified. Anyone can make one and call it anything.</Notice>}
-        <p className="text-silver">{vault.frozen ? "The vault is frozen, so none of it can leave." : rules.limit ? `${formatUnits(left, token.decimals)} of ${formatUnits(rules.limit, token.decimals)} left to spend today. Anything bigger waits ${span(vault.delay)}.` : `All of it waits ${span(vault.delay)} before it leaves. Set a daily limit to send small amounts at once.`}</p>
-        <div className="grid grid-cols-2 gap-2"><Btn kind="ghost" disabled={vault.frozen} onClick={() => open("rules")}>Daily limit</Btn><Btn disabled={vault.frozen || !token.amount} onClick={() => open("spend")}>Send out</Btn></div>
+        {!token.known && !one && <Notice>This token is unverified. Anyone can make one and call it anything.</Notice>}
+        <p className="text-silver">{vault.frozen ? "The vault is frozen, so none of it can leave." : rules.limit ? `${formatUnits(left, token.decimals)} of ${formatUnits(rules.limit, token.decimals)} left to spend today. Anything bigger waits ${span(vault.delay)}.` : one ? `It waits ${span(vault.delay)} before it leaves.` : `All of it waits ${span(vault.delay)} before it leaves. Set a daily limit to send small amounts at once.`}</p>
+        <div className={one ? "" : "grid grid-cols-2 gap-2"}>{!one && <Btn kind="ghost" disabled={vault.frozen} onClick={() => open("rules")}>Daily limit</Btn>}<Btn disabled={vault.frozen || !token.amount} onClick={() => open("spend")}>Send out</Btn></div>
       </div>
     </Sheet>
   );
@@ -90,7 +92,6 @@ function WaitingCard({ wallet, vault, wait, now, done }: { wallet: Stored; vault
     <section aria-label="Waiting" className="mt-3 rounded-[24px] border border-raised p-5">
       <p className="flex justify-between text-sm text-mute"><span>Waiting</span><span role="timer">{left > 0 ? `${span(left)} left` : "Ready"}</span></p>
       <p className="mt-1 text-lg font-medium">{wait.what}</p>
-      <p className="mt-2 text-sm text-warn">Didn&apos;t ask for this? Cancel it, then use your recovery file.</p>
       {wait.short && <p className="mt-2 text-sm text-warn">The vault holds less than this now.</p>}
       <Fault>{fail}</Fault>
       <div className="mt-4">{cancel ? <Sign wallet={wallet} label="Cancel this request" back={() => setCancel(false)} act={async (open) => { await actOnVault(wait.cancel, [{ vault: wallet, open }]); await done("Cancelled."); }} />

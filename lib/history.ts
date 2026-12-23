@@ -79,7 +79,7 @@ export function readTx(address: string, id: string, time: number | null, tx: any
     };
     // Someone else's vault can send to this wallet too. Tidying names the vault's owner, where nobody signs.
     const ours = (from: string) => accounts[0] === address || from === vaultOf(address) || called(VAULTS).some((c) => fromBase58(c.data)[0] === 14 && c.accounts[3] === address);
-    const got = (from: string): Pick<Tx, "kind" | "label" | "peer"> => ({ kind: "received", label: ours(from) ? "From your vault" : "Received", peer: from });
+    const got = (from: string): Pick<Tx, "kind" | "label" | "peer"> => (ours(from) ? { kind: "other", label: "Moved from vault", peer: from } : { kind: "received", label: "Received", peer: from });
     /** A token leaving the vault: `at` is where its mint, from and to are. */
     const out = (at: number): Tx | null => {
       const [mint, from, to] = accounts.slice(at), list = [...(meta.postTokenBalances ?? []), ...(meta.preTokenBalances ?? [])];
