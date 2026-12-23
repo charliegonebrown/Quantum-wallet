@@ -1,0 +1,30 @@
+name: Scout
+# Temporary: how small the vault program can be. No secrets, nothing deployed.
+on:
+  push:
+    branches: [size-scout]
+permissions:
+  contents: read
+jobs:
+  size:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SOLANA_VERSION: 4.3.0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: scripts/install-solana.sh
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - run: |
+          cd programs/guard
+          one() { cargo build-sbf --arch v3 -- --locked > /tmp/b.log 2>&1 || tail -20 /tmp/b.log; grep -c "maximum allowed frame" /tmp/b.log || true; echo "SIZE $1 $(stat -c %s target/deploy/talon_guard.so)"; }
+          one now
+          CARGO_PROFILE_RELEASE_OPT_LEVEL=s one s
+          CARGO_PROFILE_RELEASE_OPT_LEVEL=z one z
+          CARGO_PROFILE_RELEASE_OPT_LEVEL=2 one 2
+          # The larger functions kept as one copy each.
+          sed -i 's/^    pub fn read(/    #[inline(never)]\n    pub fn read(/; s/^    pub fn write(/    #[inline(never)]\n    pub fn write(/' src/rules.rs
+          one never
+          CARGO_PROFILE_RELEASE_OPT_LEVEL=s one never-s
+          solana program dump -u devnet G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR /tmp/live.so && ls -l /tmp/live.so
+          strings -n 8 target/deploy/talon_guard.so | head -40
