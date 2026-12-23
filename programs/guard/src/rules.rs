@@ -88,18 +88,19 @@ pub struct Vault {
     pub maker: Option<Key>,
 }
 
-/// `at` is always within the sizes above.
-fn word(data: &[u8], at: usize) -> [u8; 8] {
+// The bytes of an account are read and written as arrays, whose size the
+// compiler knows, so nothing here can reach past their end.
+fn word<const N: usize>(data: &[u8; N], at: usize) -> [u8; 8] {
     let mut bytes = [0; 8];
     bytes.copy_from_slice(&data[at..at + 8]);
     bytes
 }
-fn key(data: &[u8], at: usize) -> Key {
+fn key<const N: usize>(data: &[u8; N], at: usize) -> Key {
     let mut bytes = [0; 32];
     bytes.copy_from_slice(&data[at..at + 32]);
     bytes
 }
-fn epoch(data: &[u8]) -> u32 {
+fn epoch<const N: usize>(data: &[u8; N]) -> u32 {
     let mut bytes = [0; 4];
     bytes.copy_from_slice(&data[4..8]);
     u32::from_le_bytes(bytes)
@@ -117,7 +118,12 @@ fn within_day(limit: u64, window: i64, spent: u64, amount: u64, now: i64) -> Res
 
 impl Vault {
     pub fn read(data: &[u8]) -> Result<Self, Error> {
-        if !matches!(data.len(), LEN | FIRST_LEN) || data[0] != TAG {
+        let (data, rest) = data.split_first_chunk::<FIRST_LEN>().ok_or(Error::NotAVault)?;
+        let maker = match rest.len() {
+            0 => None,
+            _ => Some(rest.try_into().map_err(|_| Error::NotAVault)?),
+        };
+        if data[0] != TAG {
             return Err(Error::NotAVault);
         }
         let amount = u64::from_le_bytes(word(data, 128));
@@ -144,14 +150,17 @@ impl Vault {
             ready: i64::from_le_bytes(word(data, 120)),
             id: u64::from_le_bytes(word(data, 176)),
             epoch: epoch(data),
-            maker: (data.len() == LEN).then(|| key(data, FIRST_LEN)),
+            maker,
         })
     }
 
     pub fn write(&self, data: &mut [u8]) -> Result<(), Error> {
+        let (data, rest) = data.split_first_chunk_mut::<FIRST_LEN>().ok_or(Error::NotAVault)?;
         // A vault with a maker takes the longer form, and only that one.
-        if data.len() != if self.maker.is_some() { LEN } else { FIRST_LEN } {
-            return Err(Error::NotAVault);
+        match (&self.maker, rest.len()) {
+            (None, 0) => {}
+            (Some(maker), 32) => rest.copy_from_slice(maker),
+            _ => return Err(Error::NotAVault),
         }
         let (kind, amount, delay, named) = match self.waiting {
             Waiting::Nothing => (0, 0, 0, [0; 32]),
@@ -175,9 +184,6 @@ impl Vault {
         data[136..144].copy_from_slice(&delay.to_le_bytes());
         data[144..176].copy_from_slice(&named);
         data[176..184].copy_from_slice(&self.id.to_le_bytes());
-        if let Some(maker) = &self.maker {
-            data[FIRST_LEN..LEN].copy_from_slice(maker);
-        }
         Ok(())
     }
 
@@ -366,7 +372,8 @@ pub struct Pocket {
 impl Pocket {
     /// The pocket of `vault` stored in `data`.
     pub fn read(data: &[u8], vault: &Key) -> Result<Self, Error> {
-        if data.len() != POCKET_LEN || data[0] != POCKET_TAG || &key(data, 8) != vault {
+        let data: &[u8; POCKET_LEN] = data.try_into().map_err(|_| Error::WrongToken)?;
+        if data[0] != POCKET_TAG || &key(data, 8) != vault {
             return Err(Error::WrongToken);
         }
         let amount = u64::from_le_bytes(word(data, 144));
@@ -391,9 +398,7 @@ impl Pocket {
     }
 
     pub fn write(&self, data: &mut [u8]) -> Result<(), Error> {
-        if data.len() != POCKET_LEN {
-            return Err(Error::WrongToken);
-        }
+        let data: &mut [u8; POCKET_LEN] = data.try_into().map_err(|_| Error::WrongToken)?;
         let (kind, amount, to) = match self.waiting {
             Ask::Nothing => (0, 0, [0; 32]),
             Ask::Transfer { amount, to } => (1, amount, to),
