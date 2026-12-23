@@ -2,9 +2,8 @@
 import { NETWORK_FEE, ACCOUNT_SIZE, FALCON512, PROGRAM_ID, VALID_SLOTS } from "./account";
 import { deserializeVectorAccount } from "./vector/index";
 import { PublicKey } from "@solana/web3.js";
-import { sha256 } from "@noble/hashes/sha256";
-import { concatBytes } from "@noble/hashes/utils";
-import { GUARD, VAULT_SIZE, readVault, type GuardVault } from "./guard";
+import { GUARD, POCKET_SIZE, readPocket, readVault, type GuardVault, type Pocket } from "./guard";
+import { derive } from "./pda";
 import { KNOWN, TOKEN_ACCOUNT_SIZE, TOKEN_PROGRAM, tokenAccount } from "./token";
 
 const RPC = "https://api.devnet.solana.com";
@@ -149,14 +148,7 @@ export async function stakes(owner: string): Promise<StakeAccount[]> {
 
 export type Nft = { mint: string; name: string; image: string | null; frozen: boolean };
 const METADATA = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
-function metadataAddress(mint: string) {
-  const seeds = [new TextEncoder().encode("metadata"), METADATA.toBytes(), new PublicKey(mint).toBytes()];
-  for (let bump = 255; bump >= 0; bump--) {
-    const hash = sha256(concatBytes(...seeds, Uint8Array.of(bump), METADATA.toBytes(), new TextEncoder().encode("ProgramDerivedAddress")));
-    if (!PublicKey.isOnCurve(hash)) return new PublicKey(hash).toBase58();
-  }
-  throw new Error("No metadata address");
-}
+const metadataAddress = (mint: string) => derive(METADATA, new TextEncoder().encode("metadata"), METADATA.toBytes(), new PublicKey(mint).toBytes()).toBase58();
 /** Name and link from a Metaplex metadata account: key, update authority, mint, then three strings. */
 function readMetadata(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); let at = 65;
@@ -187,22 +179,34 @@ export async function nfts(owner: string): Promise<Nft[]> {
 export const tokenAccountCost = async (owner: string, mint: string) =>
   (await accountInfo(tokenAccount(new PublicKey(owner), new PublicKey(mint)).toBase58())) ? 0 : await rentFor(TOKEN_ACCOUNT_SIZE);
 
-export type FoundVault = GuardVault & { address: string; balance: number };
-const found = async (address: string, info: NonNullable<Info>): Promise<FoundVault> => ({
-  ...readVault(bytesOf(info)),
-  address,
-  balance: Math.max(0, info.lamports - (await rentFor(VAULT_SIZE))),
-});
+/** A token in a vault, with its own rules. No pocket yet: all of it waits. */
+export type VaultToken = Token & { pocket: Pocket | null };
+export type FoundVault = GuardVault & { address: string; balance: number; tokens: VaultToken[] };
+type Owned = { pubkey: string; account: NonNullable<Info> }[];
+const guardAccounts = (filters: object[]) => rpc<Owned>("getProgramAccounts", [GUARD.toBase58(), { ...confirmed, encoding: "base64", filters }]);
+
+async function found(address: string, info: NonNullable<Info>): Promise<FoundVault> {
+  const bytes = bytesOf(info), vault = readVault(bytes);
+  const [rent, held, accounts] = await Promise.all([rentFor(bytes.length), tokens(address), guardAccounts([{ dataSize: POCKET_SIZE }, { memcmp: { offset: 8, bytes: address } }])]);
+  const pockets = accounts.map(({ account }) => readPocket(bytesOf(account), vault.epoch));
+  // Something can still wait for a token that has all gone since.
+  const gone = pockets.filter((p) => p.waiting && !held.some((t) => t.mint === p.mint));
+  const rest = await Promise.all(gone.map(async ({ mint }) => ({ account: "", amount: 0n, decimals: 0, ...label(mint), known: mint in KNOWN, ...(await readMint(mint)), mint })));
+  return {
+    ...vault,
+    address,
+    balance: Math.max(0, info.lamports - rent),
+    tokens: [...held, ...rest].map((t) => ({ ...t, pocket: pockets.find((p) => p.mint === t.mint) ?? null })),
+  };
+}
 export async function vaultAt(address: string): Promise<FoundVault | null> {
   const info = await accountInfo(address);
   return info?.owner === GUARD.toBase58() ? found(address, info) : null;
 }
 /** The vaults `owner` owns now, one it recovered from an older wallet included. */
 export async function findVaults(owner: string): Promise<FoundVault[]> {
-  const list = await rpc<{ pubkey: string; account: NonNullable<Info> }[]>("getProgramAccounts", [
-    GUARD.toBase58(),
-    { ...confirmed, encoding: "base64", filters: [{ dataSize: VAULT_SIZE }, { memcmp: { offset: 8, bytes: owner } }] },
-  ]);
+  // A vault starts with a 1, "2" in base58, and has its owner after 8 bytes.
+  const list = await guardAccounts([{ memcmp: { offset: 0, bytes: "2" } }, { memcmp: { offset: 8, bytes: owner } }]);
   return Promise.all(list.map(({ pubkey, account }) => found(pubkey, account)));
 }
 

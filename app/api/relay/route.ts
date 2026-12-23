@@ -269,10 +269,17 @@ async function vaultOp(body: Body, request: Request) {
 
 /** What has waited needs no signature: its owner signed when they asked. */
 async function vaultExecute(body: Body, request: Request) {
-  const vault = address(body, "vault"), to = address(body, "to"), id = BigInt(text(body, "id", DIGITS));
+  const vault = new PublicKey(address(body, "vault")), to = new PublicKey(address(body, "to")), id = BigInt(text(body, "id", DIGITS));
+  let instructions = [program.execute(vault, to, id)];
+  if (body.token !== undefined) {
+    if (!isBody(body.token) || typeof body.token.moves !== "boolean") throw new Refused("Bad token.");
+    const mint = new PublicKey(address(body.token, "mint")), owner = new PublicKey(address(body.token, "owner"));
+    // The last of a token gives back the rent of what held it.
+    instructions = body.token.moves ? [program.executeToken(vault, mint, id, to), program.tidyToken(vault, mint, owner)] : [program.executeToken(vault, mint, id)];
+  }
   limit(request, "vault", 60);
   sponsor();
-  return { signature: await send([program.execute(new PublicKey(vault), new PublicKey(to), id)], await current()) };
+  return { signature: await send(instructions, await current()) };
 }
 
 async function transfer(body: Body, request: Request) {
@@ -320,10 +327,10 @@ const respond = async (work: () => Promise<object>) => {
     if (error instanceof Refused) return Response.json({ error: error.message }, { status: error.status });
     const message = String((error as Error)?.message ?? error);
     console.error("relay:", message.slice(0, 500));
-    // Our vault program says which rule it was.
+    // Our vault program says which rule it was. A program it called may have failed first, with numbers of its own.
     const logs = [message, ...((error as any)?.logs ?? (error as any)?.transactionLogs ?? []), JSON.stringify((error as any)?.cause ?? (error as any)?.context ?? {}, (_, v) => (typeof v === "bigint" ? `${v}` : v))].join(" ");
-    const rule = new RegExp(`Program ${GUARD.toBase58()} failed: custom program error: 0x([0-9a-f]+)`).exec(logs);
-    if (rule && GUARD_ERRORS[parseInt(rule[1], 16)]) return Response.json({ error: GUARD_ERRORS[parseInt(rule[1], 16)] }, { status: 400 });
+    const rule = /Program (\w+) failed: custom program error: 0x([0-9a-f]+)/.exec(logs);
+    if (rule?.[1] === GUARD.toBase58() && GUARD_ERRORS[parseInt(rule[2], 16)]) return Response.json({ error: GUARD_ERRORS[parseInt(rule[2], 16)] }, { status: 400 });
     if (/simulation|instruction|custom program/i.test(message)) {
       return Response.json({ error: "Solana refused this transaction. Review it again." }, { status: 400 });
     }

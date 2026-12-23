@@ -13,6 +13,9 @@ on:
       - "lib/vector/**"
       - "lib/account.ts"
       - "lib/guard.ts"
+      - "lib/token.ts"
+      - "lib/pda.ts"
+      - "lib/vault-ops.ts"
       - "scripts/build-programs.sh"
       - "scripts/install-solana.sh"
       - "programs/locks/**"
@@ -55,14 +58,21 @@ jobs:
       - name: Build from source
         run: scripts/build-programs.sh "$VECTOR_ID" "$FALCON_ID"
 
+      - name: Install the libraries
+        run: |
+          (cd vendor/vector && bun install --frozen-lockfile)
+          ln -s vendor/vector/node_modules node_modules
+      # With a vault in it from before tokens, to see that those still work.
       - name: Start a local validator with these builds
         run: |
+          bun tests/first-vault.ts > first-vault.json
           solana-test-validator --reset \
             --clone-feature-set --url "$DEVNET_RPC" \
             --upgradeable-program "$VECTOR_ID" programs-out/vector.so EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
             --upgradeable-program "$FALCON_ID" programs-out/falcon.so EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
             --upgradeable-program "$GUARD_ID" programs-out/guard.so EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
             --account SysvarRent111111111111111111111111111111111 vendor/vector/fixtures/rent.json \
+            --account - first-vault.json \
             --mint EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
             > validator.log 2>&1 &
           for _ in $(seq 1 90); do
@@ -72,10 +82,9 @@ jobs:
           solana -u localhost cluster-version
       - name: Attack and vault tests
         run: |
-          (cd vendor/vector && bun install --frozen-lockfile)
-          ln -s vendor/vector/node_modules node_modules
           bun tests/falcon-vault.ts
           bun tests/attacks.ts
           bun tests/guard.ts
+          bun tests/tokens.ts
       - if: failure()
         run: tail -n 100 validator.log || true
