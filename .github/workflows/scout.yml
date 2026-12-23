@@ -1,0 +1,61 @@
+name: Scout
+# Temporary: rehearses a change of the Android app's key, with a new key made up
+# for this run and thrown away. Publishes nothing.
+on:
+  push:
+    branches: [android-key-scout]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: gradle -p android --no-daemon --console=plain assembleRelease
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned
+          path: android/build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: gh run download "$GITHUB_RUN_ID" -n unsigned -D unsigned
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Change the key, and sign with the new one alone
+        run: |
+          keys="$RUNNER_TEMP/keys"; mkdir -m 700 "$keys" "$keys/old" "$keys/new"; trap 'rm -rf "$keys"' EXIT
+          node scripts/devnet-keys.mjs "$keys/old" android > /dev/null
+          ANDROID_KEY="$(openssl rand -hex 32)" node scripts/android-key.mjs "$keys/new"
+          scripts/sign-android.sh sign "$keys/old/android.pk8" unsigned/*.apk old.apk
+          scripts/sign-android.sh change "$keys/old/android.pk8" "$keys/new/android.pk8"
+          rm -rf "$keys/old"
+          scripts/sign-android.sh sign "$keys/new/android.pk8" unsigned/*.apk talon.apk
+          ls -l talon.apk old.apk android/lineage
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose --print-certs talon.apk | grep -v "^WARNING"
+        env:
+          DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: talon
+          path: talon.apk
+          if-no-files-found: error
+  try:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: |
+          gh run download "$GITHUB_RUN_ID" -n talon
+          curl -sfL -o before.apk "https://github.com/$GITHUB_REPOSITORY/releases/download/android-v1.0/talon.apk"
+          sha256sum *.apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: android/try.sh talon.apk before.apk

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Installs the app on an emulated phone, opens it, and prints small pictures of what is on the screen.
+# With a second file, installs that first: the new one must then go in as its update.
 set -euo pipefail
 trap 'echo "--- stopped at line $LINENO"; tail -n 15 emulator.log | cut -c1-200 2>/dev/null; df -h / | tail -1' ERR
-apk=$1 image="system-images;android-36;google_apis;x86_64"
+apk=$1 before=${2:-} image="system-images;android-36;google_apis;x86_64"
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
 sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
@@ -33,8 +34,20 @@ echo "Chrome: $(adb shell dumpsys package com.android.chrome | grep -m1 versionN
 # Chrome's own first-run screens would be in the way: they belong to a new phone, not to Talon.
 adb shell am set-debug-app --persistent com.android.chrome
 adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check ${CHROME_FLAGS:-}' > /data/local/tmp/chrome-command-line"
-adb install "$apk"
 app=io.github.charliegonebrown.talon
+version() { adb shell dumpsys package $app | grep -m1 versionName | tr -d '\r ' | cut -d= -f2; }
+if [ -n "$before" ]; then
+  adb install "$before"; echo "Before: $(version)"
+  adb shell am start -W -n $app/com.google.androidbrowserhelper.trusted.LauncherActivity | grep -m1 Status | tr -d '\r'; sleep 8
+fi
+adb install -r "$apk"
+echo "Installed: $(version)"
+if [ -n "$before" ]; then
+  echo "ok    Android: the new version goes in as an update of the one people have"
+  # And not back: what the earlier key signs is refused now, newer or not.
+  if adb install -r -d "$before" 2>&1 | tee back.txt | grep -q Success; then echo "FAILED: the earlier version went back in"; false; fi
+  tail -n 1 back.txt | cut -c1-160
+fi
 adb shell input keyevent KEYCODE_HOME; sleep 5; shot 0-home
 adb logcat -c
 adb shell am start -W -n $app/com.google.androidbrowserhelper.trusted.LauncherActivity | tr -d '\r'
