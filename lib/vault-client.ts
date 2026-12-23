@@ -3,9 +3,9 @@
 import { useCallback } from "react";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { ACCOUNT_SIZE } from "./account";
-import { findVaults, expirySlot, rentFor, tokenAccountCost, vaultSize, waitFor, walletState, type FoundVault, type VaultToken } from "./chain";
+import { findVaults, expirySlot, rentFor, tokenAccountCost, waitFor, walletState, type FoundVault, type VaultToken } from "./chain";
 import { fromBase64, toBase64 } from "./encoding";
-import { POCKET_SIZE } from "./guard";
+import { POCKET_SIZE, VAULT_SIZE } from "./guard";
 import { backupText, createVault, parseBackup, unlock, type Stored, type Vault } from "./vault";
 import { prepareVault, program, type Open, type VaultOp } from "./vault-ops";
 import { deliver, relay, sol, useLive } from "./wallet";
@@ -123,7 +123,7 @@ export async function openRecovery(text: string, password: string): Promise<Reco
 
 /** What a new vault costs: its own rent, and the recovery key's account. */
 export const vaultCost = async () => {
-  const [rent, deposit] = await Promise.all([vaultSize().then(rentFor), rentFor(ACCOUNT_SIZE)]);
+  const [rent, deposit] = await Promise.all([rentFor(VAULT_SIZE), rentFor(ACCOUNT_SIZE)]);
   return { rent, deposit, total: rent + deposit };
 };
 

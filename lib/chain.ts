@@ -2,7 +2,7 @@
 import { NETWORK_FEE, ACCOUNT_SIZE, FALCON512, PROGRAM_ID, VALID_SLOTS } from "./account";
 import { deserializeVectorAccount } from "./vector/index";
 import { PublicKey } from "@solana/web3.js";
-import { FIRST_VAULT_SIZE, GUARD, POCKET_SIZE, VAULT_SIZE, guard, readPocket, readVault, type GuardVault, type Pocket } from "./guard";
+import { GUARD, POCKET_SIZE, guard, readPocket, readVault, type GuardVault, type Pocket } from "./guard";
 import { derive } from "./pda";
 import { LIVE_HEADER, LOADER, PROGRAM_NAMES, UPLOAD_HEADER, controllerOf, programData, recognise, type ProgramName } from "./programs";
 import { RPC_URL } from "./rpc";
@@ -194,27 +194,9 @@ export type FoundVault = GuardVault & {
 type Owned = { pubkey: string; account: NonNullable<Info> }[];
 const guardAccounts = (filters: object[]) => rpc<Owned>("getProgramAccounts", [GUARD.toBase58(), { ...confirmed, encoding: "base64", filters }]);
 
-/**
- * Whether the vault program on Solana knows about tokens. The one before it was
- * 15,112 bytes, so anything this far into it means a newer one. In the older
- * one a token would be stuck, so Talon offers none until the update is live.
- */
-let updated = false;
-async function knowsTokens() {
-  if (updated) return true;
-  const { value } = await rpc<{ value: Info }>("getAccountInfo", [programData("guard").toBase58(), { ...confirmed, encoding: "base64", dataSlice: { offset: LIVE_HEADER + 20_000, length: 64 } }]);
-  return (updated = !!value && bytesOf(value).some((b) => b !== 0));
-}
-/** The size of a vault as the program on Solana makes it now. Its deposit must be exact: too little is refused, and so are leftovers. */
-export const vaultSize = async () => ((await knowsTokens()) ? VAULT_SIZE : FIRST_VAULT_SIZE);
-
 async function found(address: string, info: NonNullable<Info>): Promise<FoundVault> {
-  const bytes = bytesOf(info), vault = readVault(bytes), known = await knowsTokens();
-  const [rent, held, accounts] = await Promise.all([
-    rentFor(bytes.length),
-    known ? tokens(address) : [],
-    known ? guardAccounts([{ dataSize: POCKET_SIZE }, { memcmp: { offset: 8, bytes: address } }]) : [],
-  ]);
+  const bytes = bytesOf(info), vault = readVault(bytes);
+  const [rent, held, accounts] = await Promise.all([rentFor(bytes.length), tokens(address), guardAccounts([{ dataSize: POCKET_SIZE }, { memcmp: { offset: 8, bytes: address } }])]);
   const pockets = accounts.map(({ account }) => readPocket(bytesOf(account), vault.epoch));
   // Something can still wait for a token that has all gone since.
   const gone = pockets.filter((p) => p.waiting && !held.some((t) => t.mint === p.mint));
@@ -226,7 +208,7 @@ async function found(address: string, info: NonNullable<Info>): Promise<FoundVau
     maker,
     address,
     balance: Math.max(0, info.lamports - rent),
-    takesTokens: known && !!maker,
+    takesTokens: !!maker,
     tokens: [...held, ...rest].map((t) => ({ ...t, pocket: pockets.find((p) => p.mint === t.mint) ?? null })),
   };
 }

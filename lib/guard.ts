@@ -14,7 +14,7 @@ import { TOKEN_PROGRAM, tokenAccount } from "./token";
 export const GUARD = new PublicKey("G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR");
 export const VAULT_SIZE = 216;
 /** The first vaults don't say who their first owner was. */
-export const FIRST_VAULT_SIZE = 184;
+const FIRST_VAULT_SIZE = 184;
 export const POCKET_SIZE = 192;
 const DAY = 86_400;
 

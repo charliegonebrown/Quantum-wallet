@@ -11,7 +11,7 @@ const steps = [
 ];
 const features = [
   ["Send and receive", "SOL, tokens and NFTs, to an address, a contact or a .sol name."],
-  ["A vault for savings", "A daily limit, a wait for anything bigger, and a recovery file if your phone is stolen."],
+  ["A vault for savings", "For SOL and tokens: a daily limit, a wait for anything bigger, and a recovery file if your phone is stolen."],
   ["No surprises", "Solana previews every transfer, and Talon stops if the answer isn't what you approved."],
   ["Staking", "With low-fee validators, and out again whenever you like."],
   ["Apps", "Sites that add Talon Connect can ask. You approve in Talon, or you don't."],

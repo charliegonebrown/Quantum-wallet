@@ -20,6 +20,8 @@ const connection = new Connection(RPC, "confirmed");
 const payer = await Keypair.fromSeed(Uint8Array.from(JSON.parse(readFileSync(process.env.PAYER_FILE, "utf8"))).slice(0, 32));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const check = (ok, what) => { if (!ok) throw new Error(`FAILED: ${what}`); console.log(`ok    ${what}`); };
+/** What the relayer holds, once that stands still: a node can be a moment behind what was just paid. */
+const relayerHolds = async () => { for (let last = -1; ;) { const now = Number(await connection.getBalance(relayer)); if (now === last) return now; last = now; await sleep(local ? 1000 : 6000); } };
 mkdirSync("shots", { recursive: true });
 
 const friend = (await Keypair.generate()).publicKey;
@@ -569,7 +571,9 @@ try {
   await shot("26-search");
   await page.goto(APP);
   await page.getByText("Watching. You hold none yet.").waitFor({ timeout: 90_000 });
-  check(await page.locator('main img[src="/coins/usdc.svg"]').evaluate((i) => i.complete && i.naturalWidth > 0), "an imported token shows on the home screen before any is held, with its own logo");
+  const drawn = () => page.locator('main img[src="/coins/usdc.svg"]').evaluate((i) => i.complete && i.naturalWidth > 0);
+  for (let i = 0; i < 30 && !(await drawn()); i++) await sleep(500); // Over a real network, the picture comes after the words.
+  check(await drawn(), "an imported token shows on the home screen before any is held, with its own logo");
   await shot("27-home-watched");
   await page.goto(`${APP}/explore`);
   await page.getByRole("heading", { name: "Get test SOL" }).waitFor();
@@ -756,7 +760,7 @@ try {
   check(true, "a deposit arrives in the vault");
   const had = Number(await connection.getBalance(friend));
   const out = async (amount, button) => { await page.getByRole("button", { name: "Send out" }).click(); await page.getByLabel("Amount in SOL").fill(amount); if (amount === "0.01") await shot("14a-vault-send"); await page.getByRole("button", { name: "Ada" }).click(); await sign(button); };
-  const relayerBeforeVault = Number(await connection.getBalance(relayer));
+  const relayerBeforeVault = await relayerHolds();
   await out("0.003", "Send now");
   await paid(had + 3_000_000, "spending within the limit goes out at once");
   for (let i = 0; i < 10 && Number(await connection.getBalance(relayer)) !== relayerBeforeVault; i++) await sleep(1500);
@@ -788,17 +792,6 @@ try {
   if (local) {
     const older = !isLive();
     console.log(`      starting from ${older ? "the vault program that is live on devnet" : "the vault program of this commit"}`);
-    if (older) {
-      // From before tokens: one would be stuck in there, so none is offered.
-      await page.goto(`${APP}/vault`);
-      await page.getByRole("button", { name: "Deposit" }).click({ timeout: 90_000 });
-      await page.getByLabel(/Amount in SOL \(you have/).waitFor({ timeout: 90_000 }); await sleep(5000);
-      check((await page.getByRole("button", { name: /What to deposit/ }).count()) === 0, "until the vault program knows about tokens, only SOL can go in");
-      await page.goto(`${APP}/send?asset=${saved.toBase58()}&to=${vaultAddress.toBase58()}&amount=1`);
-      await page.getByRole("button", { name: "Review" }).click();
-      await page.getByText("a vault that can't hold tokens").waitFor({ timeout: 90_000 });
-      check(true, "nor by sending one to the vault's address");
-    }
     await page.goto(`${APP}/settings`);
     await page.getByRole("link", { name: /Contact support/ }).waitFor(); await sleep(4000);
     check((await page.getByRole("link", { name: /Program updates/ }).count()) === 0, "an ordinary wallet sees nothing about program updates");
@@ -860,7 +853,7 @@ try {
   await page.getByText(local ? "5 left to spend today" : "Unverified. Could be a scam.").waitFor({ timeout: 90_000 });
   await page.getByRole("button", { name: "Send out" }).click();
   await choose(/What to send/);
-  const relayerBeforeToken = Number(await connection.getBalance(relayer));
+  const relayerBeforeToken = await relayerHolds();
   await sendToken("3", "Send now");
   await until(friend, adaBefore + 15, "within a token's own daily limit, it goes out at once");
   for (let i = 0; i < 10 && Number(await connection.getBalance(relayer)) !== relayerBeforeToken; i++) await sleep(1500);

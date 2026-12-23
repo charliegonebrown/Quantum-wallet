@@ -9,7 +9,7 @@ Public beta on Solana devnet, with test SOL only. It hasn't been audited yet, so
 ## What it does
 
 - **Send and receive** SOL, tokens and NFTs, to an address, a contact or a `.sol` name. Solana previews every transfer first, and Talon stops if the answer isn't what you approved.
-- **A vault** with a daily limit, a waiting period and a recovery key, enforced on chain (`programs/guard`). It holds SOL, and tokens from version 0.2 of its program on, each with a daily limit of its own.
+- **A vault** with a daily limit, a waiting period and a recovery key, enforced on chain (`programs/guard`). It holds SOL and tokens, each with a daily limit of its own.
 - **Staking**, signed messages, and **Talon Connect** (`public/connect.js`) for other sites.
 - **An encrypted backup file** that is tested before it counts, fingerprint or Face ID signing, and an app lock.
 - Installs on a phone's home screen, or as an Android app, and opens without a connection.
@@ -30,11 +30,11 @@ Vector and its verifier are Blueshift's [Vector](https://github.com/blueshift-gg
 changed only in their addresses. Talon Guard is ours. All three can be upgraded only with a
 Falcon-512 signature. `lib/programs.json` says what each should be, byte for byte.
 
-A program is controlled by its owner's Talon wallet once **Hand over the programs** has given it
-to that wallet. **Devnet deploy** then only uploads a new version. It goes live when the owner
-approves it in Talon, under Settings, Program updates. Until the handover, the guardian signs
-instead (`scripts/guardian.ts`), with a key that comes from the `DEVNET_PAYER` secret. See
-[SECURITY.md](SECURITY.md).
+Its owner's Talon wallet controls the vault program. **Devnet deploy** only uploads a new version of
+it, which goes live when the owner approves it in Talon, under Settings, Program updates. For Vector
+and the verifier the guardian still signs (`scripts/guardian.ts`), with a key that comes from the
+`DEVNET_PAYER` secret, until **Hand over the programs** gives them to that wallet too. `verify.yml`
+names who controls each. See [SECURITY.md](SECURITY.md).
 
 ## Android app
 
