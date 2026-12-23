@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { RPC_URL } from "@/lib/rpc";
 
 /**
  * Only scripts this server wrote into this very page may run: each response
@@ -13,7 +14,7 @@ export function proxy(request: NextRequest) {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self' data:",
-    "connect-src 'self' https://api.devnet.solana.com",
+    `connect-src 'self' ${new URL(RPC_URL).origin}`,
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",

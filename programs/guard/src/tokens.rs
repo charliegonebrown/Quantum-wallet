@@ -115,7 +115,7 @@ pub fn open(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> Pro
     writable(payer)?;
     writable(pocket)?;
     let (state, maker) = (load(program, vault)?, key(data, 0)?);
-    if Address::create_program_address(&[SEED, &maker, &[state.bump]], program).ok().as_ref() != Some(vault.address()) {
+    if vault.address() != &Address::derive_address(&[SEED, &maker], Some(state.bump), program) {
         return Err(ProgramError::InvalidSeeds);
     }
     if !mint.owned_by(&TOKEN) || mint.data_len() != MINT_LEN {

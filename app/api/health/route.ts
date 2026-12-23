@@ -4,6 +4,7 @@
  * down, behind or lying is noticed. Says nothing unless something is wrong.
  */
 import { isAddress } from "@/lib/account";
+import { RPC_URL } from "@/lib/rpc";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ export const maxDuration = 20;
  * this much traffic, so without that setting there is nothing to compare, and
  * only the stopped-chain check runs.
  */
-const PROVIDERS = ["https://api.devnet.solana.com", ...(process.env.CHECK_RPC_URLS ?? "").split(",").map((u) => u.trim()).filter((u) => u.startsWith("https://"))];
+const PROVIDERS = [RPC_URL, ...(process.env.CHECK_RPC_URLS ?? "").split(",").map((u) => u.trim()).filter((u) => u.startsWith("https://"))];
 /** Without a new final block for this long, Solana has stopped. Normally about half a second. */
 const STOPPED_AFTER = 150;
 

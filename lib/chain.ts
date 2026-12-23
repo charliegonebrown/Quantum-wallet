@@ -4,15 +4,15 @@ import { deserializeVectorAccount } from "./vector/index";
 import { PublicKey } from "@solana/web3.js";
 import { GUARD, POCKET_SIZE, readPocket, readVault, type GuardVault, type Pocket } from "./guard";
 import { derive } from "./pda";
+import { RPC_URL } from "./rpc";
 import { KNOWN, TOKEN_ACCOUNT_SIZE, TOKEN_PROGRAM, tokenAccount } from "./token";
 
-const RPC = "https://api.devnet.solana.com";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     if (navigator.onLine === false) throw new Error("You're offline.");
-    const response = await fetch(RPC, {
+    const response = await fetch(RPC_URL, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
@@ -218,7 +218,7 @@ export async function findVaults(owner: string): Promise<FoundVault[]> {
  */
 export async function askFaucet(address: string): Promise<boolean> {
   try {
-    const response = await fetch(RPC, {
+    const response = await fetch(RPC_URL, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "requestAirdrop", params: [address, 1_000_000_000, confirmed] }),

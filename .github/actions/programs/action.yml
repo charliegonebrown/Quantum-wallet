@@ -1,0 +1,32 @@
+name: Programs
+description: >
+  Talon's three programs as this commit has them, in programs-out, for tests.
+  Built from source, and kept for later runs with the same source. A deploy
+  never uses these: it builds its own (devnet.yml).
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        repository: blueshift-gg/vector
+        ref: ${{ env.VECTOR_COMMIT }}
+        path: vendor/vector
+    - id: kept
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: programs-out
+        key: programs-${{ env.VECTOR_COMMIT }}-${{ env.FALCON_COMMIT }}-${{ hashFiles('programs/**', 'scripts/build-programs.sh', 'scripts/install-solana.sh') }}
+    - if: steps.kept.outputs.cache-hit != 'true'
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        repository: blueshift-gg/vector-falcon512
+        ref: ${{ env.FALCON_COMMIT }}
+        path: vendor/vector-falcon512
+    - name: Install Solana, checked against its pinned hash
+      shell: bash
+      run: scripts/install-solana.sh
+    - if: steps.kept.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+        scripts/build-programs.sh "$VECTOR_ID" "$FALCON_ID"

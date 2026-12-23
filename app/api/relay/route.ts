@@ -12,6 +12,7 @@ import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { ACCOUNT_SIZE, PROGRAM_ID, VALID_SLOTS, falconAccount, isAddress, prepareTransfer } from "@/lib/account";
 import { fromBase58, fromBase64 } from "@/lib/encoding";
 import { GUARD, GUARD_ERRORS } from "@/lib/guard";
+import { RPC_URL } from "@/lib/rpc";
 import { tokenAccount } from "@/lib/token";
 import { TOKEN, TOKEN_2022, prepareApp, readAppIxs, type AppChanges } from "@/lib/app-tx";
 import { SPONSORED, prepareVault, program, readOp } from "@/lib/vault-ops";
@@ -21,7 +22,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
-const connection = new Connection("https://api.devnet.solana.com", "confirmed");
+const connection = new Connection(RPC_URL, "confirmed");
 
 class Refused extends Error {
   constructor(message: string, readonly status = 400) {

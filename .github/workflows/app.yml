@@ -7,28 +7,92 @@ on:
   workflow_dispatch:
     inputs:
       app_url:
-        description: "Test this address instead, such as the live site"
+        description: "Test this address on devnet instead, such as the live site"
 
 permissions:
   contents: read
 
-concurrency: app
+env:
+  VECTOR_COMMIT: fddfd82eff8a610cc5957167e9a39538f556e5e6
+  FALCON_COMMIT: 8d7ce6516b8850e304802535d7b8d6f0619ba83a
+  SOLANA_VERSION: 4.3.0
+  VECTOR_ID: 4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn
+  FALCON_ID: Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE
+  GUARD_ID: G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR
 
 jobs:
-  # Tops up the test wallet. Only Solana's own tool runs beside the real key.
+  # Everything, on a private copy of Solana with the programs of this commit.
+  # It costs no test SOL, touches nothing live, and no secret enters it.
+  test:
+    if: ${{ !inputs.app_url }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    concurrency:
+      group: app-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/programs
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run typecheck
+      # As it goes live, first: this one must build too.
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+      - name: Start a private copy of Solana
+        run: |
+          node tests/usdc.mjs > usdc.json
+          scripts/private-solana.sh --account - usdc.json --clone-upgradeable-program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s
+      - name: Build the app for it, and start two copies
+        run: |
+          npm run build
+          keys="$RUNNER_TEMP/keys"; mkdir -m 700 "$keys"
+          # The private Solana's own key, known to everyone. It funds the test and makes its USDC.
+          node -e 'console.log(JSON.stringify([1, ...Array(31).fill(0)]))' > "$keys/payer.json"
+          for key in relayer empty; do solana-keygen new --no-bip39-passphrase --silent -o "$keys/$key.json"; done
+          solana airdrop 5 "$(solana-keygen pubkey "$keys/relayer.json")" --url localhost
+          RELAYER_KEY="$(cat "$keys/relayer.json")" nohup npx next start -p 3000 > server.log 2>&1 &
+          # A copy whose first fee key is empty: the backup must take over.
+          RELAYER_KEY="$(cat "$RUNNER_TEMP/keys/empty.json")" RELAYER_KEY_BACKUP="$(cat "$RUNNER_TEMP/keys/relayer.json")" nohup npx next start -p 3001 > server2.log 2>&1 &
+          for port in 3000 3001; do for _ in $(seq 30); do curl -sf "localhost:$port" > /dev/null && break; sleep 1; done; done
+        env:
+          NEXT_PUBLIC_RPC_URL: http://localhost:8899
+      - run: scripts/install-browsers.sh
+      - name: Test the app in a browser
+        run: node tests/app.mjs
+        env:
+          APP_URL: http://localhost:3000
+          BACKUP_URL: http://localhost:3001
+          RPC_URL: http://localhost:8899
+          PAYER_FILE: ${{ runner.temp }}/keys/payer.json
+      - name: And as an iPhone sees it
+        run: node tests/safari.mjs
+        env:
+          APP_URL: http://localhost:3000
+      - run: APP=http://localhost:3000 node tests/load.mjs
+      - if: failure()
+        run: tail -n 60 server.log validator.log || true
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: screenshots
+          path: shots/*.png
+
+  # By hand, with an address: the same on live devnet. A run uses about 0.1 test
+  # SOL, and needs 1.1 for the staking part (it borrows 1.01 and returns it).
+  #
+  # First, tops up the test wallet. Only Solana's own tool runs beside the real key.
   fund:
+    if: ${{ inputs.app_url }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    outputs:
-      enough: ${{ steps.top.outputs.enough }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Solana
         run: scripts/install-solana.sh
-        env:
-          SOLANA_VERSION: 4.3.0
       - name: Top up the test wallet
-        id: top
         run: |
           set -euo pipefail
           keys="$RUNNER_TEMP/keys"
@@ -39,7 +103,6 @@ jobs:
           test=$(solana-keygen pubkey "$keys/test.json")
           lamports=$(solana balance --lamports "$test" | cut -d' ' -f1)
           echo "Deployer: $(solana balance), tests: $lamports lamports"
-          # A run uses about 0.1 SOL, and needs 1.1 for the staking part (it borrows 1.01 and returns it).
           give=0
           if [ "$lamports" -lt 1200000000 ]; then
             solana airdrop 2 >/dev/null 2>&1 || true   # The faucet often says no; that's fine.
@@ -48,15 +111,15 @@ jobs:
             give=$(( spare < need ? spare : need ))
             if [ "$give" -gt 0 ]; then solana transfer "$test" "$(awk "BEGIN{printf \"%.9f\", $give/1e9}")" --allow-unfunded-recipient; fi
           fi
-          if [ "$(( lamports + (give > 0 ? give : 0) ))" -ge 100000000 ]; then echo "enough=true" >> "$GITHUB_OUTPUT"
-          else echo "enough=false" >> "$GITHUB_OUTPUT"; echo "::warning::Too little test SOL for the part on devnet. Send some to $(solana address)."; fi
+          if [ "$(( lamports + (give > 0 ? give : 0) ))" -lt 100000000 ]; then echo "::error::Too little test SOL. Send some to $(solana address)."; exit 1; fi
         env:
           DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}
 
-  build:
+  devnet:
     needs: fund
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
+    concurrency: devnet-wallet
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # First, before any package is installed, and only the test key.
@@ -70,42 +133,16 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm run build
-      - run: npm audit --omit=dev --audit-level=high
+      - run: scripts/install-browsers.sh
       - name: Test the app in a browser, on devnet
         run: |
-          export PAYER_FILE="$RUNNER_TEMP/keys/test.json"
-          npm install --no-save --package-lock=false playwright@1.63.0
-          # The runner's Microsoft package list sometimes refuses downloads; the browser needs nothing from it.
-          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
-          # Of the package servers, the first that isn't crawling.
-          for server in azure.archive.ubuntu.com archive.ubuntu.com mirrors.edge.kernel.org; do
-            curl -fsS -o /dev/null --max-time 12 --speed-limit 300000 --speed-time 4 "http://$server/ubuntu/dists/noble/main/binary-amd64/Packages.gz" && break
-          done
-          echo "Packages from $server"; echo "http://$server/ubuntu/" | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
-          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nDPkg::Lock::Timeout "300";\n' | sudo tee /etc/apt/apt.conf.d/99-patient > /dev/null
-          npx playwright install --with-deps chromium webkit || npx playwright install --with-deps chromium webkit
-          if [ -z "$APP_URL" ]; then
-            export APP_URL=http://localhost:3000
-            RELAYER_KEY="$(cat "$PAYER_FILE")" npx next start -p 3000 > server.log 2>&1 &
-            for _ in $(seq 30); do curl -sf localhost:3000 > /dev/null && break; sleep 1; done
-            # A second copy whose first fee key is empty: the backup must take over.
-            node -e 'console.log(JSON.stringify([...require("crypto").randomBytes(64)]))' > "$RUNNER_TEMP/keys/empty.json"
-            RELAYER_KEY="$(cat "$RUNNER_TEMP/keys/empty.json")" RELAYER_KEY_BACKUP="$(cat "$PAYER_FILE")" npx next start -p 3001 > server2.log 2>&1 &
-            for _ in $(seq 30); do curl -sf localhost:3001 > /dev/null && break; sleep 1; done
-            export BACKUP_URL=http://localhost:3001
-          fi
-          if [ "$ENOUGH" = true ]; then node tests/app.mjs; fi
+          node tests/app.mjs
           node tests/safari.mjs
-          # Only at a copy on this machine: never a burst at the live site.
-          if [ -n "${BACKUP_URL:-}" ]; then APP=http://localhost:3000 node tests/load.mjs; fi
-          if [ "$ENOUGH" != true ]; then echo "::error::What needs no test SOL passed. The part on devnet didn't run: the test wallet is empty."; exit 1; fi
         env:
           APP_URL: ${{ inputs.app_url }}
-          ENOUGH: ${{ needs.fund.outputs.enough }}
+          PAYER_FILE: ${{ runner.temp }}/keys/test.json
       - if: always()
-        run: tail -n 40 server.log || true; rm -rf "$RUNNER_TEMP/keys"
+        run: rm -rf "$RUNNER_TEMP/keys"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

@@ -66,20 +66,7 @@ jobs:
       - name: Start a local validator with these builds
         run: |
           bun tests/first-vault.ts > first-vault.json
-          solana-test-validator --reset \
-            --clone-feature-set --url "$DEVNET_RPC" \
-            --upgradeable-program "$VECTOR_ID" programs-out/vector.so EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
-            --upgradeable-program "$FALCON_ID" programs-out/falcon.so EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
-            --upgradeable-program "$GUARD_ID" programs-out/guard.so EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
-            --account SysvarRent111111111111111111111111111111111 vendor/vector/fixtures/rent.json \
-            --account - first-vault.json \
-            --mint EvFUfisEScFuZSqDXagC17m3bpP32B74dseMHtzQ5TNb \
-            > validator.log 2>&1 &
-          for _ in $(seq 1 90); do
-            solana -u localhost cluster-version > /dev/null 2>&1 && break
-            sleep 2
-          done
-          solana -u localhost cluster-version
+          scripts/private-solana.sh --account - first-vault.json
       - name: Attack and vault tests
         run: |
           bun tests/falcon-vault.ts
