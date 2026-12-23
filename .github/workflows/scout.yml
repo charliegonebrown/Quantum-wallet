@@ -1,0 +1,68 @@
+name: Scout
+# Temporary and read-only: no secrets. Prints library sources and public chain facts.
+on:
+  push:
+    branches: [vault-scout]
+permissions:
+  contents: read
+jobs:
+  crates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: |
+          cd programs/guard && cargo vendor --locked vendor > /dev/null 2>&1
+          rm -rf vendor/libc/src/{fuchsia,solid,teeos,trusty,vxworks,wasi,windows,switch,sgx.rs,psp.rs} 2>/dev/null || true
+          find vendor -type d \( -name tests -o -name benches -o -name examples -o -name docs \) -prune -exec rm -rf {} + || true
+          tar c vendor | xz -9e > /tmp/v.tar.xz; ls -l /tmp/v.tar.xz
+          echo VENDOR-BEGIN; base64 -w 8000 /tmp/v.tar.xz; echo VENDOR-END
+  chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: |
+          cat > /tmp/look.mjs <<'JS'
+          const RPC = "https://api.devnet.solana.com";
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          async function rpc(method, params) {
+            for (let i = 0; i < 8; i++) {
+              const r = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }).catch(() => null);
+              if (r?.ok) { const j = await r.json(); if (j.error) return { error: j.error }; return j.result; }
+              await sleep(1500 * (i + 1));
+            }
+            return { error: "no answer" };
+          }
+          for (const [name, a] of Object.entries({ payer: "7YK6p2FDr4TBueKxxa6HaknNv9FH8GGkzasJtYXaHZ7i", test: "GcqGTz9jdoRFNXB43EhBMHhkorKpxLR5RxfnCFz6mXom", relayer: "Evqa3uu6oVd7rRhyxzM1qBmuS1K8NLg92yhPBqwRJxGL", guardian: "2PX7YGuacXm8TMPVq1svQt23Tj8dMuFW6suvMs4F18gU" })) console.log("BAL", name, a, JSON.stringify((await rpc("getBalance", [a]))?.value ?? null));
+          for (const [name, a] of Object.entries({ vector: "4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn", falcon: "Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE", guard: "G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR" })) {
+            const p = (await rpc("getAccountInfo", [a, { encoding: "jsonParsed" }])).value;
+            const pd = p.data.parsed.info.programData;
+            const d = (await rpc("getAccountInfo", [pd, { encoding: "base64", dataSlice: { offset: 0, length: 45 } }])).value;
+            console.log("PROG", name, a, "data", pd, "space", d.space, "lamports", d.lamports, "slot", Buffer.from(d.data[0], "base64").readBigUInt64LE(4).toString());
+          }
+          for (const [name, f] of Object.entries({ "extend-checked": "97QCmR4QtfeQsAti9srfHFk5uMRFP95CvXG8EGr615QM", "simd-0431": "enaBLeExtendProgramChecked11111111111111111" })) console.log("FEAT", name, JSON.stringify((await rpc("getAccountInfo", [f, { encoding: "base64" }]))?.value ?? null));
+          const vaults = await rpc("getProgramAccounts", ["G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR", { encoding: "base64" }]);
+          console.log("VAULTS", Array.isArray(vaults) ? vaults.length : JSON.stringify(vaults));
+          if (Array.isArray(vaults)) {
+            const tally = {}; for (const v of vaults) { const d = Buffer.from(v.account.data[0], "base64"); const k = `${d.length}/${d[0]}/${d[104] ? "frozen" : "open"}/${d[112]}`; tally[k] = (tally[k] ?? 0) + 1; }
+            console.log("TALLY", JSON.stringify(tally));
+            for (const v of vaults) { const d = Buffer.from(v.account.data[0], "base64"); console.log("V", v.pubkey, v.account.lamports, d.toString("hex", 0, 184)); }
+          }
+          // Who sent SOL to the payer lately.
+          const sigs = await rpc("getSignaturesForAddress", ["7YK6p2FDr4TBueKxxa6HaknNv9FH8GGkzasJtYXaHZ7i", { limit: 12 }]);
+          for (const s of Array.isArray(sigs) ? sigs : []) console.log("SIG", s.signature, s.blockTime, JSON.stringify(s.err));
+          JS
+          node /tmp/look.mjs
+  agave:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          for v in v4.3.0 v4.3.2 v4.2.0; do
+            for f in program-runtime/src/cpi.rs syscalls/src/cpi.rs programs/bpf_loader/src/lib.rs feature-set/src/lib.rs; do
+              curl -sfL "https://raw.githubusercontent.com/anza-xyz/agave/$v/$f" -o "/tmp/$(echo $v-$f | tr / _)" && echo "GOT $v $f $(wc -l < /tmp/$(echo $v-$f | tr / _))" || echo "NONE $v $f"
+            done
+          done
+          cd /tmp && tar c v4.3.0-* 2>/dev/null | xz -9e > a.tar.xz; ls -l a.tar.xz
+          echo AGAVE-BEGIN; base64 -w 8000 a.tar.xz; echo AGAVE-END
