@@ -653,6 +653,9 @@ try {
     ["the relayer's own SOL", [raw("11111111111111111111111111111111", [{ pubkey: relayer.toBase58(), isSigner: true, isWritable: true }, { pubkey: friend.toBase58(), isSigner: false, isWritable: true }], btoa("\x02\0\0\0\0\xe1\xf5\x05\0\0\0\0"))], /fee payer/],
     ["a change of the wallet's key", [raw("4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn", [{ pubkey: address, isSigner: true, isWritable: true }])], /key/],
     ["someone else's signature", [raw("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr", [{ pubkey: friend.toBase58(), isSigner: true, isWritable: false }], btoa("hi"))], /another key/],
+    // A site's own program could call these as the wallet, if it were given them.
+    ["a program that is handed the vault's", [raw("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr", [{ pubkey: address, isSigner: true, isWritable: false }, { pubkey: "G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR", isSigner: false, isWritable: false }], btoa("hi"))], /change your vault/],
+    ["a program that is handed the one that updates programs", [raw("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr", [{ pubkey: address, isSigner: true, isWritable: false }, { pubkey: "BPFLoaderUpgradeab1e11111111111111111111111", isSigner: false, isWritable: false }], btoa("hi"))], /change a program/],
   ]) {
     const [status, error] = await ask(ixs);
     check(status === 400 && why.test(error), `the relayer refuses an app transaction using ${what}  (${error})`);
@@ -874,6 +877,55 @@ try {
   await page.getByRole("region", { name: "Tokens in your vault" }).getByRole("button", { name: new RegExp(`${symbol}.*5`) }).waitFor({ timeout: 90_000 });
   check((await holds(vaultAddress)) === 5 && (await holds(friend)) === adaBefore + 15, "and moves it, with the SOL and the tokens in it, to the new wallet");
   await shot("16-vault-moved");
+
+  // Talon's own programs, on a private Solana, where the test can hand them to this wallet: a new version waits until its owner approves it.
+  if (local) {
+    const { execFileSync } = await import("node:child_process");
+    const run = (command, ...args) => execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
+    const guardId = "G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR", keeper = (await stored()).address, controls = () => /^Authority: (\S+)/m.exec(run("solana", "program", "show", guardId))?.[1];
+    const handIn = (name) => { run("solana-keygen", "new", "--no-bip39-passphrase", "--silent", "--force", "-o", `upload-keypair-${name}.json`); return run("scripts/hand-in.sh", name, `programs-out/${name}.so`, keeper, `upload-keypair-${name}.json`); };
+    await page.goto(`${APP}/settings`);
+    await page.getByRole("link", { name: /Contact support/ }).waitFor(); await sleep(4000);
+    check((await page.getByRole("link", { name: /Program updates/ }).count()) === 0, "an ordinary wallet sees nothing about program updates");
+    run("solana", "program", "set-upgrade-authority", guardId, "--new-upgrade-authority", keeper, "--skip-new-upgrade-authority-signer-check");
+    handIn("guard");
+    await page.reload();
+    await page.getByRole("link", { name: /Program updates 1 waiting/ }).click({ timeout: 90_000 });
+    const upload = page.getByRole("region", { name: "New version: Vault" });
+    await upload.getByText("byte for byte").waitFor({ timeout: 90_000 });
+    await page.getByText("Up to date").nth(2).waitFor({ timeout: 90_000 }); // It is the version already running here: this only rehearses it.
+    await shot("29-update");
+    await page.goto(APP);
+    await page.getByRole("link", { name: "A new version of the vault program waits for your approval." }).click({ timeout: 90_000 });
+    await upload.getByRole("button", { name: "Approve" }).click({ timeout: 90_000 });
+    await shot("29b-approve");
+    await sign("Approve and put it live");
+    await page.getByText("The new vault program is live.").waitFor({ timeout: 120_000 });
+    await upload.waitFor({ state: "detached", timeout: 60_000 });
+    check(controls() === keeper, "the wallet that controls the vault program approves its new version");
+    // Something uploaded for this wallet that isn't a version of what it controls.
+    handIn("vector");
+    await page.reload();
+    const unknown = page.getByRole("region", { name: "Unknown upload" });
+    await unknown.getByRole("button", { name: "Decline" }).waitFor({ timeout: 90_000 });
+    check((await unknown.getByRole("button", { name: "Approve" }).count()) === 0, "an upload that Talon doesn't expect can't be approved");
+    await shot("29c-unknown-upload");
+    await unknown.getByRole("button", { name: "Decline" }).click();
+    await sign("Decline and delete it");
+    await page.getByText("Declined. Nothing changed.").waitFor({ timeout: 120_000 });
+    await unknown.waitFor({ state: "detached", timeout: 60_000 });
+    check(true, "only declined, which deletes it");
+    await page.getByRole("button", { name: "Move control to another wallet" }).click();
+    const move = page.getByRole("dialog");
+    await move.getByRole("radio").first().click();
+    await move.getByLabel(/^Password of/).fill(PASSWORD);
+    await shot("29d-move-control");
+    await sign("Move control");
+    await page.getByText("controls them now").waitFor({ timeout: 120_000 });
+    check(controls() === address, "both wallets sign, and control moves from one to the other");
+    await page.goto(`${APP}/vault`);
+    await page.getByText("0.007SOL").waitFor({ timeout: 90_000 });
+  }
   // A .sol name, looked up on mainnet, where names live.
   let known = null;
   for (const n of ["bonfida", "toly", "solana", "sns", "mert", "jupiter"]) {

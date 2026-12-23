@@ -97,6 +97,8 @@ jobs:
     needs: [addresses, build]
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      waiting: ${{ steps.deploy.outputs.waiting }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -112,33 +114,52 @@ jobs:
         run: scripts/install-solana.sh
       - name: Pin the Rust toolchain for host builds and tests
         run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - run: node scripts/check-builds.mjs
+      # What a Talon wallet controls doesn't go live here. It is uploaded and
+      # handed to that wallet, whose owner approves it in Talon.
       - name: Deploy what changed
+        id: deploy
         run: |
           set -euo pipefail
           keys="$RUNNER_TEMP/keys"
           mkdir -m 700 "$keys"
-          node scripts/devnet-keys.mjs "$keys" payer guardian vector falcon guard vector-buffer falcon-buffer guard-buffer
+          # Each version uploads to an address of its own, so one that waits for approval is never in the way.
+          upload() { echo "upload-$(sha256sum "programs-out/$1.so" | cut -c1-16)"; }
+          node scripts/devnet-keys.mjs "$keys" payer guardian vector falcon guard "$(upload vector)" "$(upload falcon)" "$(upload guard)"
           trap 'rm -rf "$keys"' EXIT
           solana config set --url "$DEVNET_RPC" --keypair "$keys/payer.json" > /dev/null
-          export GUARD_ID="$(solana-keygen pubkey "$keys/guard.json")"
           export PAYER_FILE="$keys/payer.json" GUARDIAN_FILE="$keys/guardian.json" RPC_URL="$DEVNET_RPC"
+          guardian=$(bun scripts/guardian.ts who)
+          waiting=
           echo "Balance before: $(solana balance)"
+          # What a first deploy left with the ordinary key, if it stopped halfway.
+          bun scripts/guardian.ts take
           for name in vector falcon guard; do
             so="programs-out/$name.so"
             id=$(solana-keygen pubkey "$keys/$name.json")
+            key="$keys/$(upload "$name").json"
             if solana program dump "$id" "$RUNNER_TEMP/$name.live" > /dev/null 2>&1 &&
               cmp -s -n "$(stat -c %s "$so")" "$so" "$RUNNER_TEMP/$name.live"; then
               echo "$name is already live at $id"
               continue
             fi
-            # An upgrade: the guardian lends its power until the end of this step.
-            if solana program show "$id" > /dev/null 2>&1; then bun scripts/guardian.ts release; fi
-            # Public devnet drops uploads: each try goes on from the same
-            # buffer, sent to the validators first and through the RPC after.
+            who=$(solana program show "$id" 2> /dev/null | awk '/^Authority:/ {print $2}')
+            if [ -n "$who" ]; then
+              scripts/hand-in.sh "$name" "$so" "$who" "$key"
+              if [ "$who" = "$guardian" ]; then
+                bun scripts/guardian.ts approve "$name" "$(solana-keygen pubkey "$key")"
+              else
+                echo "**$name**: uploaded. It goes live when \`$who\` approves it in Talon: Settings, Program updates." >> "$GITHUB_STEP_SUMMARY"
+                waiting="$waiting $name"
+              fi
+              continue
+            fi
+            # Its first deploy. Public devnet drops uploads: each try goes on from the
+            # same buffer, sent to the validators first and through the RPC after.
             deployed=false
             for route in "" "" --use-rpc "" --use-rpc ""; do
               if timeout 240 solana program deploy "$so" --program-id "$keys/$name.json" \
-                --buffer "$keys/$name-buffer.json" --max-sign-attempts 10 $route; then
+                --buffer "$key" --max-sign-attempts 10 $route; then
                 deployed=true
                 break
               fi
@@ -148,7 +169,7 @@ jobs:
             $deployed || { echo "$name did not deploy"; exit 1; }
             solana program show "$id"
           done
-          # From here on only a Falcon signature can replace the programs.
+          # Only a Falcon signature can change any of them.
           bun scripts/guardian.ts take
           # Take back the SOL of uploads that never finished.
           solana program close --buffers || true
@@ -157,11 +178,14 @@ jobs:
             solana transfer "$test" 0.5 --allow-unfunded-recipient
           fi
           echo "Balance after: $(solana balance)"
+          echo "waiting=$waiting" >> "$GITHUB_OUTPUT"
         env:
           DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}
 
+  # Once everything is live. After an approval, run this workflow again: it finds nothing to deploy, and tests.
   test:
     needs: [addresses, deploy]
+    if: ${{ !needs.deploy.outputs.waiting }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

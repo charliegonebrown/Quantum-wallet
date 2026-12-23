@@ -3,27 +3,29 @@
  * quantum computer could break: either the guardian, a Falcon-512 key of this
  * repository's, or a Talon wallet, whose owner approves each new version.
  *
- *   take                      the guardian takes what the payer controls
- *   release                   gives that back to the payer, to upgrade or to lock for good
- *   give <wallet> <program>…  hands programs to a Talon wallet, for good
- *   room <program> <bytes>    makes sure that a version of that size fits
- *   test                      on a local validator: all of it, and that nobody else can
+ *   take                         the guardian takes what the payer controls: a program's first deploy
+ *   approve <program> <upload>   puts an upload live (scripts/hand-in.sh made it)
+ *   give <wallet> <program>...   hands programs to a Talon wallet, for good
+ *   lock <program>...            removes the authority: nobody can ever change them again
+ *   room <program> <bytes>       makes sure that a version of that size fits
+ *   who                          prints the guardian's address
+ *   test                         on a local validator: all of it, and that nobody else can
  *
- * Programs that a Talon wallet controls are left alone by `take` and `release`:
- * nothing here can change those any more (scripts/hand-in.sh uploads to them).
+ * Nothing here can change what a Talon wallet controls.
  *
  * `take` uses SetAuthorityChecked, which the new authority must sign too, so it
  * can't go to an account that doesn't work. `give` can't do that, because the
  * wallet's key never leaves its phone. Instead it asks for PROOF: a message
  * signed in that wallet (Settings, Signed messages), containing PLEDGE.
  */
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { Connection, Keypair, PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { FALCON512, falconAccount } from "../lib/account";
 import { checkMessage, signMessage } from "../lib/message";
 import { toBase64 } from "../lib/encoding";
-import { LIVE_HEADER, LOADER, PROGRAMS, PROGRAM_NAMES, controllerOf, moveControl, programData, type ProgramName } from "../lib/programs";
+import { LIVE_HEADER, LOADER, PROGRAMS, PROGRAM_NAMES, UPLOAD_HEADER, approveUpdate, controllerOf, moveControl, programData, type ProgramName } from "../lib/programs";
 import { createV1Transaction, execute, fetchVectorAccount, validUntil } from "../lib/vector/index";
 
 const PLEDGE = "I will approve Talon's program updates";
@@ -72,9 +74,9 @@ async function send(instructions: TransactionInstruction[]) {
 const bytesOf = (name: ProgramName) => retry(async () => { const info = await connection.getAccountInfo(programData(name)); return info && Uint8Array.from(info.data); });
 /** Who controls a program. Undefined if it isn't deployed. */
 const controller = async (name: ProgramName) => { const bytes = await bytesOf(name); return bytes ? controllerOf(bytes) : undefined; };
-async function settle(name: ProgramName, wanted: string) {
+async function settle(name: ProgramName, wanted: string | null) {
   for (let i = 0; i < 20; i++) {
-    if ((await controller(name)) === wanted) return console.log(`ok    ${name} is controlled by ${wanted}`);
+    if ((await controller(name)) === wanted) return console.log(`ok    ${name} is controlled by ${wanted ?? "nobody, ever again"}`);
     await sleep(local ? 300 : 2000);
   }
   throw new Error(`FAILED: ${name} is controlled by ${await controller(name)}`);
@@ -95,11 +97,11 @@ async function asGuardian(keys: Falcon, instruction: TransactionInstruction, sec
   });
   await send(instructions);
 }
-/** Hands a program over with the present authority's signature alone. */
-const setAuthority = (name: ProgramName, from: PublicKey, to: PublicKey) =>
+/** Hands a program over with the present authority's signature alone. Without `to`, to nobody. */
+const setAuthority = (name: ProgramName, from: PublicKey, to?: PublicKey) =>
   new TransactionInstruction({
     programId: LOADER,
-    keys: [{ pubkey: programData(name), isSigner: false, isWritable: true }, { pubkey: from, isSigner: true, isWritable: false }, { pubkey: to, isSigner: false, isWritable: false }],
+    keys: [{ pubkey: programData(name), isSigner: false, isWritable: true }, { pubkey: from, isSigner: true, isWritable: false }, ...(to ? [{ pubkey: to, isSigner: false, isWritable: false }] : [])],
     data: Buffer.from([4, 0, 0, 0]),
   });
 
@@ -116,14 +118,24 @@ async function take(keys: Falcon) {
   }
 }
 
-async function release(keys: Falcon) {
+async function approve(keys: Falcon, name: ProgramName, upload: PublicKey) {
+  const code = Uint8Array.from((await retry(() => connection.getAccountInfo(upload)))!.data).slice(UPLOAD_HEADER);
+  await asGuardian(keys, approveUpdate(falconAccount(keys.publicKey).address, name, upload));
+  for (let i = 0; i < 20; i++) {
+    const live = (await bytesOf(name))!.subarray(LIVE_HEADER);
+    if (Buffer.compare(live.subarray(0, code.length), code) === 0 && live.subarray(code.length).every((b) => b === 0)) return console.log(`ok    ${name}: the upload is live`);
+    await sleep(local ? 300 : 2000);
+  }
+  throw new Error(`FAILED: ${name} isn't what was uploaded`);
+}
+
+async function lock(keys: Falcon, names: ProgramName[]) {
   const guardian = falconAccount(keys.publicKey).address;
-  for (const name of PROGRAM_NAMES) {
+  for (const name of names) {
     const who = await controller(name);
-    if (who === undefined) continue; // Not deployed yet.
-    if (who === guardian.toBase58()) await asGuardian(keys, setAuthority(name, guardian, payer.publicKey));
-    else if (who !== ordinary) { console.log(`      ${name} stays with ${who}`); continue; }
-    await settle(name, ordinary);
+    if (who !== null && who !== guardian.toBase58()) throw new Error(`${name} is controlled by ${who}. Only that wallet can lock it.`);
+    if (who) await asGuardian(keys, setAuthority(name, guardian));
+    await settle(name, null);
   }
 }
 
@@ -177,7 +189,7 @@ async function refused(what: string, work: () => Promise<unknown>) {
     reason = String((error as Error).message);
   }
   if (!reason) throw new Error(`FAILED: ${what} was accepted`);
-  if (!/simulation|instruction|program error|proof|Falcon|signature|signed/i.test(reason)) throw new Error(`${what}: ${reason}`);
+  if (!/simulation|instruction|program error|proof|signature|only that wallet/i.test(reason)) throw new Error(`${what}: ${reason}`);
   console.log(`ok    refused: ${what}`);
 }
 const random = () => falcon.keygen(crypto.getRandomValues(new Uint8Array(48)));
@@ -195,8 +207,12 @@ async function test() {
   const keys = guardianKeys(), guardian = falconAccount(keys.publicKey).address;
   await take(keys);
   await attack(keys);
-  await release(keys);
-  await take(keys);
+  // A new version, as a deploy does it. The guardian never lends its power to an ordinary key.
+  const shell = (command: string, ...args: string[]) => execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
+  const uploadTo = (to: PublicKey) => { shell("solana-keygen", "new", "--no-bip39-passphrase", "--silent", "--force", "-o", "guardian-keypair.json"); shell("scripts/hand-in.sh", "guard", "programs-out/guard.so", to.toBase58(), "guardian-keypair.json"); return new PublicKey(shell("solana-keygen", "pubkey", "guardian-keypair.json")); };
+  const upload = uploadTo(guardian);
+  await refused("the ordinary key putting an upload live", () => send([approveUpdate(payer.publicKey, "guard", upload)]));
+  await approve(keys, "guard", upload);
   // To a wallet, by its own word only.
   const next = random(), wallet = falconAccount(next.publicKey), address = wallet.address.toBase58();
   const says = (words: string, by = next, as = address) => signMessage({ address: as, publicKey: toBase64(by.publicKey) } as Parameters<typeof signMessage>[0], words, async () => by.secretKey.slice());
@@ -208,21 +224,28 @@ async function test() {
   await give(keys, address, ["guard"], await says(`${PLEDGE} with this wallet.`));
   await refused("the guardian taking it back", () => asGuardian(keys, setAuthority("guard", guardian, guardian)));
   await refused("the ordinary key taking it", () => send([setAuthority("guard", payer.publicKey, payer.publicKey)]));
-  await release(keys);
+  const theirs = uploadTo(wallet.address);
+  await refused("the guardian putting the wallet's upload live", () => approve(keys, "guard", theirs));
+  await take(keys);
   if ((await controller("guard")) !== address) throw new Error("FAILED: a deploy took the wallet's program");
   console.log("ok    a deploy leaves the wallet's program alone");
-  await take(keys);
+  await refused("the guardian locking it", () => lock(keys, ["guard"]));
+  // For good.
+  await lock(keys, ["falcon"]);
+  await refused("the guardian changing a locked program", () => asGuardian(keys, setAuthority("falcon", guardian, guardian)));
 }
 
 const [action, ...rest] = process.argv.slice(2), names = (list: string[]) => list.map((n) => { if (!PROGRAM_NAMES.includes(n as ProgramName)) throw new Error(`No program ${n}`); return n as ProgramName; });
 if (action === "room") await room(names(rest.slice(0, 1))[0], Number(rest[1]));
+else if (action === "who") console.log(falconAccount(guardianKeys().publicKey).address.toBase58());
 else if (action === "test" && local) await test();
 else {
   const keys = guardianKeys();
   console.log(`Guardian: ${falconAccount(keys.publicKey).address.toBase58()}`);
   if (action === "take") { await take(keys); await attack(keys); }
-  else if (action === "release") await release(keys);
+  else if (action === "approve") await approve(keys, names(rest.slice(0, 1))[0], new PublicKey(rest[1]));
+  else if (action === "lock") await lock(keys, names(rest));
   else if (action === "give") await give(keys, rest[0], names(rest.slice(1)), process.env.PROOF ?? "");
-  else throw new Error("take, release, give, room or test");
+  else throw new Error("take, approve, give, lock, room, who or test");
 }
 process.exit(0);

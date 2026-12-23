@@ -90,7 +90,7 @@ function WaitingCard({ wallet, vault, wait, now, done }: { wallet: Stored; vault
   const finish = async () => { setBusy(true); setFail(""); try { await finishWaiting(vault, wait.token); await done("Done."); } catch (e) { setFail(message(e)); } setBusy(false); };
   return (
     <section aria-label="Waiting" className="mt-3 rounded-[24px] border border-raised p-5">
-      <p className="flex justify-between text-sm text-mute"><span>Waiting</span><span role="timer">{left > 0 ? `${span(left)} left` : "Ready"}</span></p>
+      <p className="flex justify-between text-sm text-mute"><span>Waiting</span><span role="timer">{left <= 0 ? "Ready" : left < 100 ? `${Math.ceil(left)} s left` : `${span(left)} left`}</span></p>
       <p className="mt-1 text-lg font-medium">{wait.what}</p>
       {wait.short && <p className="mt-2 text-sm text-warn">The vault holds less than this now.</p>}
       <Fault>{fail}</Fault>

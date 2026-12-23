@@ -77,6 +77,7 @@ jobs:
           bun tests/attacks.ts
           bun tests/guard.ts
           bun tests/tokens.ts
+          bun scripts/guardian.ts test
       # Again, from the vault program that is live on devnet now: a wallet takes control and approves this one.
       - name: Rehearse the update, approved by a Talon wallet
         run: |
@@ -84,7 +85,6 @@ jobs:
           pkill -f solana-test-validator && sleep 4
           GUARD_SO=programs-out/live-guard.so scripts/private-solana.sh
           bun tests/upgrade.ts
-          bun scripts/guardian.ts test
         env:
           NEXT_PUBLIC_RPC_URL: http://localhost:8899
       - if: failure()

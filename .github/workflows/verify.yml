@@ -7,7 +7,7 @@ name: Verify programs
 on:
   workflow_dispatch:
   push:
-    paths: [".github/workflows/verify.yml", "programs/**", "scripts/build-programs.sh"]
+    paths: [".github/workflows/verify.yml", "programs/**", "lib/programs.json", "scripts/build-programs.sh"]
   schedule:
     - cron: "17 6 * * 1"
 
@@ -21,7 +21,10 @@ env:
   VECTOR_ID: 4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn
   FALCON_ID: Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE
   GUARD_ID: G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR
-  GUARDIAN: 2PX7YGuacXm8TMPVq1svQt23Tj8dMuFW6suvMs4F18gU
+  # Who may change each: the guardian (scripts/guardian.ts), or the owner's Talon wallet.
+  VECTOR_CONTROL: 2PX7YGuacXm8TMPVq1svQt23Tj8dMuFW6suvMs4F18gU
+  FALCON_CONTROL: 2PX7YGuacXm8TMPVq1svQt23Tj8dMuFW6suvMs4F18gU
+  GUARD_CONTROL: 2PX7YGuacXm8TMPVq1svQt23Tj8dMuFW6suvMs4F18gU
 
 jobs:
   verify:
@@ -48,6 +51,8 @@ jobs:
         run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
       - name: Build from source
         run: scripts/build-programs.sh "$VECTOR_ID" "$FALCON_ID"
+      # The versions that Talon would let its owner approve are the ones this source builds.
+      - run: node scripts/check-builds.mjs
       - name: Compare with devnet
         run: |
           set -euo pipefail
@@ -67,13 +72,14 @@ jobs:
             echo "$name $id: $same (built ${here:0:16}…, devnet ${there:0:16}…)"
             echo "| $name \`$id\` | \`${here:0:16}\` | \`${there:0:16}\` | $same |" >> "$GITHUB_STEP_SUMMARY"
           done
-          # Only Talon's Falcon guardian may change them. Reading needs a key on hand; any will do.
+          # Only a Falcon key may change them, and the right one. Reading needs a key on hand; any will do.
           solana-keygen new --no-bip39-passphrase --silent --force -o "$RUNNER_TEMP/reader.json" > /dev/null
           solana config set --keypair "$RUNNER_TEMP/reader.json" > /dev/null
-          for id in "$VECTOR_ID" "$FALCON_ID" "$GUARD_ID"; do
+          for pair in "$VECTOR_ID:$VECTOR_CONTROL" "$FALCON_ID:$FALCON_CONTROL" "$GUARD_ID:$GUARD_CONTROL"; do
+            id=${pair%%:*}; wanted=${pair#*:}
             authority=$(solana program show -u devnet "$id" | awk '/^Authority:/ {print $2}')
-            echo "$id upgrade authority: $authority"
-            echo "| \`$id\` upgrade authority | \`$authority\` | | $([ "$authority" = "$GUARDIAN" ] && echo yes || echo NO) |" >> "$GITHUB_STEP_SUMMARY"
-            [ "$authority" = "$GUARDIAN" ] || status=1
+            echo "$id is controlled by $authority, and should be by $wanted"
+            echo "| \`$id\` controlled by | \`$wanted\` | \`$authority\` | $([ "$authority" = "$wanted" ] && echo yes || echo NO) |" >> "$GITHUB_STEP_SUMMARY"
+            [ "$authority" = "$wanted" ] || status=1
           done
           exit $status

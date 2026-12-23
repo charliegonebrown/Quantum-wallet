@@ -36,6 +36,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
+      # For the scripts that hand in a new version of a program.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.2.23
       - run: npm ci
       - run: npm run typecheck
       # As it goes live, first: this one must build too.
@@ -49,8 +53,6 @@ jobs:
         run: |
           npm run build
           keys="$RUNNER_TEMP/keys"; mkdir -m 700 "$keys"
-          # The private Solana's own key, known to everyone. It funds the test and makes its USDC.
-          node -e 'console.log(JSON.stringify([1, ...Array(31).fill(0)]))' > "$keys/payer.json"
           for key in relayer empty; do solana-keygen new --no-bip39-passphrase --silent -o "$keys/$key.json"; done
           solana airdrop 5 "$(solana-keygen pubkey "$keys/relayer.json")" --url localhost
           RELAYER_KEY="$(cat "$keys/relayer.json")" nohup npx next start -p 3000 > server.log 2>&1 &
@@ -66,7 +68,8 @@ jobs:
           APP_URL: http://localhost:3000
           BACKUP_URL: http://localhost:3001
           RPC_URL: http://localhost:8899
-          PAYER_FILE: ${{ runner.temp }}/keys/payer.json
+          # The private Solana's own key, known to everyone. It funds the test and makes its USDC.
+          PAYER_FILE: test-keypair.json
       - name: And as an iPhone sees it
         run: node tests/safari.mjs
         env:
