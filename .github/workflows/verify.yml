@@ -26,7 +26,7 @@ env:
   # Who may change each: the guardian (scripts/guardian.ts), or the owner's Talon wallet.
   VECTOR_CONTROL: 2PX7YGuacXm8TMPVq1svQt23Tj8dMuFW6suvMs4F18gU
   FALCON_CONTROL: 2PX7YGuacXm8TMPVq1svQt23Tj8dMuFW6suvMs4F18gU
-  GUARD_CONTROL: 2PX7YGuacXm8TMPVq1svQt23Tj8dMuFW6suvMs4F18gU
+  GUARD_CONTROL: 8WDw6t9t7QmRJcMNG9jRAZ9nDSjP5Nwh5jZ2b8pGdJyp
 
 jobs:
   verify:
