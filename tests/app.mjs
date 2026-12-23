@@ -744,7 +744,7 @@ try {
   check(true, "a vault opens with a tested recovery file");
 
   await shot("13b-vault");
-  const sign = async (button) => { await page.getByLabel("Wallet password").fill(PASSWORD); await page.getByRole("button", { name: button }).click(); };
+  const sign = async (button) => { await page.getByLabel("Wallet password").fill(PASSWORD); await page.getByRole("button", { name: button, exact: true }).click(); };
   await page.getByRole("button", { name: "Deposit" }).click();
   await page.getByLabel(/Amount in SOL/).fill("0.02");
   await sign("Deposit");
