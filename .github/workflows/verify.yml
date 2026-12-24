@@ -23,10 +23,8 @@ env:
   VECTOR_ID: 4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn
   FALCON_ID: Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE
   GUARD_ID: G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR
-  # Who may change each: the guardian (scripts/guardian.ts), or the owner's Talon wallet.
-  VECTOR_CONTROL: 2PX7YGuacXm8TMPVq1svQt23Tj8dMuFW6suvMs4F18gU
-  FALCON_CONTROL: 2PX7YGuacXm8TMPVq1svQt23Tj8dMuFW6suvMs4F18gU
-  GUARD_CONTROL: 8WDw6t9t7QmRJcMNG9jRAZ9nDSjP5Nwh5jZ2b8pGdJyp
+  # Who may change them: their owner's Talon wallet, a Falcon-512 key.
+  OWNER: 8WDw6t9t7QmRJcMNG9jRAZ9nDSjP5Nwh5jZ2b8pGdJyp
 
 jobs:
   verify:
@@ -76,14 +74,13 @@ jobs:
             echo "$name $id: $same (built ${here:0:16}…, devnet ${there:0:16}…)"
             echo "| $name \`$id\` | \`${here:0:16}\` | \`${there:0:16}\` | $same |" >> "$GITHUB_STEP_SUMMARY"
           done
-          # Only a Falcon key may change them, and the right one. Reading needs a key on hand; any will do.
+          # Only their owner may change them. Reading needs a key on hand; any will do.
           solana-keygen new --no-bip39-passphrase --silent --force -o "$RUNNER_TEMP/reader.json" > /dev/null
           solana config set --keypair "$RUNNER_TEMP/reader.json" > /dev/null
-          for pair in "$VECTOR_ID:$VECTOR_CONTROL" "$FALCON_ID:$FALCON_CONTROL" "$GUARD_ID:$GUARD_CONTROL"; do
-            id=${pair%%:*}; wanted=${pair#*:}
+          for id in "$VECTOR_ID" "$FALCON_ID" "$GUARD_ID"; do
             authority=$(solana program show -u devnet "$id" | awk '/^Authority:/ {print $2}')
-            echo "$id is controlled by $authority, and should be by $wanted"
-            echo "| \`$id\` controlled by | \`$wanted\` | \`$authority\` | $([ "$authority" = "$wanted" ] && echo yes || echo NO) |" >> "$GITHUB_STEP_SUMMARY"
-            [ "$authority" = "$wanted" ] || status=1
+            echo "$id is controlled by $authority, and should be by $OWNER"
+            echo "| \`$id\` controlled by | \`$OWNER\` | \`$authority\` | $([ "$authority" = "$OWNER" ] && echo yes || echo NO) |" >> "$GITHUB_STEP_SUMMARY"
+            [ "$authority" = "$OWNER" ] || status=1
           done
           exit $status

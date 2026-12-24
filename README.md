@@ -30,11 +30,9 @@ Vector and its verifier are Blueshift's [Vector](https://github.com/blueshift-gg
 changed only in their addresses. Talon Guard is ours. All three can be upgraded only with a
 Falcon-512 signature. `lib/programs.json` says what each should be, byte for byte.
 
-Its owner's Talon wallet controls the vault program. **Devnet deploy** only uploads a new version of
-it, which goes live when the owner approves it in Talon, under Settings, Program updates. For Vector
-and the verifier the guardian still signs (`scripts/guardian.ts`), with a key that comes from the
-`DEVNET_PAYER` secret, until **Hand over the programs** gives them to that wallet too. `verify.yml`
-names who controls each. See [SECURITY.md](SECURITY.md).
+Their owner's Talon wallet controls all three. **Devnet deploy** only uploads a new version, which
+goes live when the owner approves it in Talon, under Settings, Program updates. No secret of this
+repository can change them. **Verify programs** checks who controls them. See [SECURITY.md](SECURITY.md).
 
 ## Android app
 
@@ -84,5 +82,5 @@ show which coin is meant. They belong to the Solana Foundation and Circle, which
 ## Next
 
 - [ ] Independent audit
-- [ ] Lock the programs, once Vector's audit is finished. **Lock programs forever** rebuilds them, checks that devnet runs exactly those builds, and removes their upgrade key. It can't be undone
+- [ ] Lock the programs, once Vector's audit is finished: their owner's wallet gives up its power to change them. It can't be undone, and Talon has no button for it yet
 - [ ] Mainnet

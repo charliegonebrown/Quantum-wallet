@@ -17,18 +17,21 @@ failures Talon can have. Contact for reports: charlieisnhk@gmail.com.
 6. Take `before` and `news` out of `lib/programs.json`. **Verify programs** must pass.
 
 Never approve one that you didn't expect: decline it, which deletes it, and find out
-who started the deploy.
+who started the deploy. Take most care with Vector and the verifier. Every approval runs
+through those two, so a version of them that doesn't work couldn't be replaced.
+**Devnet deploy** tests the very builds that it then uploads.
 
 ## Handing the programs to a wallet
 
-Once per program, from the guardian to the owner's Talon wallet. It can't be taken back
-from here: only that wallet can pass control on, in Talon under Program updates.
+Done for all three on 24 December 2026. This is for programs that are deployed anew, which
+start with the guardian (`scripts/guardian.ts`). It can't be taken back from here: only that
+wallet can pass control on, in Talon under Program updates.
 
 1. Save that wallet's backup file in two places apart from the phone, and test it.
 2. In Talon, Settings, Signed messages: sign "I will approve updates to Talon".
 3. Run **Hand over the programs** with the wallet's address and that signed message.
    Start with `guard`. Do `vector falcon` after the first approval has worked.
-4. Write the wallet's address in `verify.yml`, as who controls each program.
+4. Write the wallet's address in `verify.yml`, as their owner.
 
 ## Sending stops working
 
@@ -57,16 +60,17 @@ signature, and users repay each fee. What's at risk is the key's own balance.
 
 ## `DEVNET_PAYER` leaks
 
-It pays for deploys. The guardian's key is derived from it, so whoever holds it can
-replace the programs that weren't handed to a wallet yet. **Verify programs** shows who
-controls each. It has no power over the ones a wallet controls.
+It pays for deploys. It can't change the programs: their owner's wallet controls them.
+What's at risk is the test SOL on it, and the Android app's signature until that has a
+key of its own.
 
-1. Hand the programs that the guardian still controls to the owner's wallet at once, before
-   someone else takes them: **Hand over the programs**.
-2. Run **Verify programs**: the programs must be unchanged.
-3. Make a new `DEVNET_PAYER` secret in GitHub, and send test SOL to its address.
-4. If the Android app has no key of its own yet, give it one (`ANDROID_KEY`, in the readme).
-5. If a program was replaced, tell users plainly what happened and what was at risk.
+1. If the Android app has no key of its own yet, give it one (`ANDROID_KEY`, in the readme).
+   This comes first, because the old key has to vouch for the new one.
+2. Make a new `DEVNET_PAYER` secret in GitHub. Move the test SOL to its address, and write that
+   address in `lib/programs.ts` as `DEPLOYER`. Keep the old one: if devnet is ever reset, only
+   it can put the programs back at the same addresses.
+3. Run **Verify programs**: the programs must be unchanged, and still their owner's.
+4. In Talon, decline any new version of a program that you didn't start yourself.
 
 ## The phone that approves updates is lost or stolen
 

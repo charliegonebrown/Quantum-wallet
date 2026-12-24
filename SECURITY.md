@@ -29,8 +29,7 @@ owner to approve only that one, after comparing the whole upload with it, byte f
 1. Move SOL out of a wallet without a signature of its Falcon-512 key.
 2. Change the receiver, amount or expiry of a signed transfer, or land it twice.
 3. Get the key from the encrypted backup without the password.
-4. Replace the on-chain programs without a Falcon-512 signature: the owner's Talon wallet's, for
-   each program that was handed to it, and the guardian's for the others.
+4. Replace the on-chain programs without a Falcon-512 signature of their owner's Talon wallet.
 5. Take more from the relayer than network fees. Every transaction a wallet signs repays its own fee to the relayer, inside the same signed transaction; only activating a wallet, finishing a vault's waiting transfer and the recovery key's emergency steps are free, within a budget per hour.
 6. With a wallet's key alone, take more from its vault than the daily limit, or loosen
    the vault's rules without the waiting period. Two windows can meet, so up to two
@@ -49,10 +48,10 @@ Freezing or taking over a vault also voids everything that was waiting, for SOL 
   independent has. It has no protection against side-channel attacks.
 - **Whoever serves the website** (the GitHub and Vercel accounts). A changed page could
   take a password when it is typed. No web wallet can rule this out.
-- **The owner's Talon wallet**, for the programs it controls: a new version goes live on its
-  signature alone. Without that wallet's backup, nobody can change those programs again.
-- **The `DEVNET_PAYER` secret**, which pays for deploys. The guardian's key is derived from it, so it
-  can change the programs that weren't handed over yet. It has no power over those that were.
+- **The owner's Talon wallet**, which controls all three programs: a new version goes live on its
+  signature alone. Without that wallet's backup, nobody can change them again.
+- **The `DEVNET_PAYER` secret**, which pays for deploys, and signs the Android app until that has a
+  key of its own. It has no power over the programs since they were handed to their owner.
 - **The `ANDROID_KEY` secret**, once the Android app has it: whoever holds it can sign an update of the
   app. The app only opens the site, and holds no key.
 - **The person's device and browser.** With fingerprint signing on, also its passkey provider:
