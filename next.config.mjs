@@ -4,9 +4,13 @@ export default {
   poweredByHeader: false,
   // A screen opened or fetched ahead stays good for half an hour: it holds no data, only the app itself.
   experimental: { staleTimes: { dynamic: 1800, static: 1800 } },
-  // The Android app, as GitHub built and signed it (.github/workflows/android.yml).
+  // The Android app, as GitHub built and signed it (.github/workflows/android.yml), and the browser extension (extension.yml).
   async redirects() {
-    return [{ source: "/apk", destination: "https://github.com/charliegonebrown/Quantum-wallet/releases/latest/download/talon.apk", permanent: false }];
+    const releases = "https://github.com/charliegonebrown/Quantum-wallet/releases";
+    return [
+      { source: "/apk", destination: `${releases}/latest/download/talon.apk`, permanent: false },
+      { source: "/extension.zip", destination: `${releases}/download/extension-v1.0.0/talon-extension.zip`, permanent: false },
+    ];
   },
   async headers() {
     return [

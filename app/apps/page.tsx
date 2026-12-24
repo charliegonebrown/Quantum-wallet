@@ -6,7 +6,9 @@ import { readSites, removeSite, type Site } from "@/lib/app-client";
 import type { Stored } from "@/lib/vault";
 
 export default function Page() { return <Gate>{(wallet) => <Apps wallet={wallet} />}</Gate>; }
+const Code = ({ children }: { children: string }) => <pre className="mt-3 overflow-x-auto rounded-2xl bg-ink p-4 font-mono text-xs">{children}</pre>;
 function Apps({ wallet }: { wallet: Stored }) {
+  const here = typeof location === "undefined" ? "" : location.origin;
   const [sites, setSites] = useState<Site[]>([]);
   useEffect(() => { const read = () => setSites(readSites().filter((s) => s.address === wallet.address)); read(); addEventListener("storage", read); return () => removeEventListener("storage", read); }, [wallet.address]);
   return (
@@ -20,8 +22,12 @@ function Apps({ wallet }: { wallet: Stored }) {
       <p className="mt-3 text-sm text-mute">A connected app sees your address and can ask you to approve transactions. Nothing moves until you approve it in Talon. Disconnecting stops even the asking.</p>
       <section className="mt-7 rounded-[24px] bg-panel p-5">
         <h2 className="font-display text-lg font-semibold">For app makers</h2>
-        <p className="mt-1 text-silver">Add this line to a site, and Talon appears in its wallet list. Devnet only.</p>
-        <pre className="mt-3 overflow-x-auto rounded-2xl bg-ink p-4 font-mono text-xs">{`<script src="${typeof location === "undefined" ? "" : location.origin}/connect.js"></script>`}</pre>
+        <p className="mt-1 text-silver">Add this line to a site, and Talon appears in its wallet list. For people with Talon&apos;s extension it does already. Devnet only.</p>
+        <Code>{`<script src="${here}/connect.js"></script>`}</Code>
+        <p className="mt-5 text-silver">To sign people in, ask with a code from your server. Then check the answer there with <a className="underline underline-offset-4" href="/sign-in.mjs" target="_blank" rel="noreferrer">this file</a>, which says how.</p>
+        <Code>{`const { signature } = await wallet
+  .features["talon:signIn"]
+  .signIn({ nonce });`}</Code>
         <div className="mt-4"><Btn href="/try">Try it on a demo app</Btn></div>
       </section>
     </Screen>

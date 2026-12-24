@@ -7,21 +7,32 @@
  */
 import { Connection, type MessageAddressTableLookup, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
-import { falconAccount } from "./account";
+import { NETWORK_FEE, falconAccount } from "./account";
 import { COMPUTE_BUDGET, SYSTEM, encodeIx, prepareApp, readAppIxs, type AppChanges } from "./app-tx";
 import { expirySlot, walletState } from "./chain";
 import { fromBase64, toBase64 } from "./encoding";
 import { RPC_URL } from "./rpc";
+import { MEMOS, isSignIn, signInDomain } from "./sign-in";
 import { TOKEN_ACCOUNT_SIZE } from "./token";
 import { createWithdrawInstruction } from "./vector/index";
 import type { Stored } from "./vault";
-import { relay, type Signed } from "./wallet";
+import { relay, sol, type Signed } from "./wallet";
 
 const connection = new Connection(RPC_URL, "confirmed");
 const ATA = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
 
-/** The instructions of an app's transaction, rewritten for this wallet, and checked. */
-export async function importTransaction(wallet: Stored, bytes: Uint8Array): Promise<TransactionInstruction[]> {
+/**
+ * A note can sign its writer in to a site that looks for one. So a site may not
+ * have Talon write a note that signs its visitor in anywhere but there.
+ */
+function checkNote(note: string, origin: string) {
+  if (isSignIn(note)) throw new Error("Talon won't sign this. It writes a sign-in note, which only Talon itself may do.");
+  const domain = signInDomain(note);
+  if (domain && domain !== new URL(origin).host) throw new Error(`Talon won't sign this. It would sign you in to ${domain.slice(0, 80)}, not to this site.`);
+}
+
+/** The instructions of the transaction that the site at `origin` asks for, rewritten for this wallet, and checked. */
+export async function importTransaction(wallet: Stored, bytes: Uint8Array, origin: string): Promise<TransactionInstruction[]> {
   let tx: VersionedTransaction;
   try {
     tx = VersionedTransaction.deserialize(bytes);
@@ -43,6 +54,7 @@ export async function importTransaction(wallet: Stored, bytes: Uint8Array): Prom
   for (const ix of message.instructions) {
     const program = ix.programId.toBase58();
     if (program === COMPUTE_BUDGET) continue; // Talon pays the fee, so it sets it.
+    if (MEMOS.has(program)) checkNote(new TextDecoder().decode(ix.data), origin);
     // The app's fee payer, if it was this wallet, isn't a signer of any instruction.
     const data = new DataView(ix.data.buffer, ix.data.byteOffset, ix.data.byteLength), kind = data.byteLength >= 4 ? data.getUint32(0, true) : -1;
     if (program === SYSTEM && kind === 2 && ix.keys[0]?.pubkey.toBase58() === me) {
@@ -71,6 +83,7 @@ export async function signApp(wallet: Stored, instructions: TransactionInstructi
   const publicKey = fromBase64(wallet.publicKey, 897);
   const [state, validUntil, { payer }] = await Promise.all([walletState(wallet.address), expirySlot(), relay<{ payer: string }>()]);
   if (!state.nonce) throw new Error("Activate this wallet before using apps.");
+  if (state.sendable === 0) throw new Error(`You need ${sol(Number(NETWORK_FEE))} SOL in your wallet for the network fee.`);
   const prepared = prepareApp({ publicKey, nonce: state.nonce, validUntil, feePayer: payer, instructions });
   const secret = await open();
   let signature: Uint8Array;

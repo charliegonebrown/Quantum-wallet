@@ -1,5 +1,5 @@
 "use client";
-import type { TransactionInstruction } from "@solana/web3.js";
+import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { useEffect, useRef, useState } from "react";
 import { Gate } from "@/components/gate";
 import { LoadingScreen } from "@/components/loader";
@@ -12,23 +12,39 @@ import { KNOWN } from "@/lib/token";
 import { formatUnits } from "@/lib/units";
 import type { Stored } from "@/lib/vault";
 import { NETWORK_FEE } from "@/lib/account";
+import { waitFor } from "@/lib/chain";
+import { MEMOS, isNonce, noteFor, rememberSignIn } from "@/lib/sign-in";
 import { deliver, short, type Signed } from "@/lib/wallet";
 
-type Request = { origin: string; id: string; type: "connect" | "send"; address?: string; transaction?: string };
+type Request = { origin: string; id: string; answer: (body: object) => void } & ({ type: "connect" } | { type: "sign-in"; nonce: string } | { type: "send"; address: string; transaction: string });
+
+/** What a site asks, once every part of it is what it should be. */
+function read(m: any): { id: string } & ({ type: "connect" } | { type: "sign-in"; nonce: string } | { type: "send"; address: string; transaction: string }) | null {
+  if (!m || m.talon !== "request" || typeof m.id !== "string") return null;
+  if (m.type === "connect") return { id: m.id, type: "connect" };
+  if (m.type === "sign-in" && isNonce(m.nonce)) return { id: m.id, type: "sign-in", nonce: m.nonce };
+  if (m.type === "send" && typeof m.transaction === "string" && m.transaction.length <= 8000 && typeof m.address === "string") return { id: m.id, type: "send", address: m.address, transaction: m.transaction };
+  return null;
+}
+const isOrigin = (text: unknown): text is string => { try { return typeof text === "string" && new URL(text).origin === text; } catch { return false; } };
 
 /** The window another site opens to ask Talon something. It answers only that site. */
 export default function Page() {
   const [request, setRequest] = useState<Request | null>(null); const [alone, setAlone] = useState(false);
   useEffect(() => {
-    if (!window.opener) return setAlone(true);
+    // Talon's extension opened this window, or the site itself did. The browser says who a message is
+    // from: a site's comes from its own window, with its origin. The extension's comes from this very
+    // page, where no site can speak, and names the site it is for, as the browser told the extension.
+    const opener: Window | null = window.opener, extension = !opener && location.hash === "#extension";
+    if (!opener && !extension) return setAlone(true);
+    const from = opener ?? window;
     const heard = (e: MessageEvent) => {
-      const m = e.data;
-      if (e.source !== window.opener || !m || m.talon !== "request" || typeof m.id !== "string" || !["connect", "send"].includes(m.type)) return;
-      if (m.type === "send" && (typeof m.transaction !== "string" || m.transaction.length > 8000 || typeof m.address !== "string")) return;
-      setRequest({ origin: e.origin, id: m.id, type: m.type, address: m.address, transaction: m.transaction });
+      const asked = read(e.data), origin = extension ? e.data?.origin : e.origin;
+      if (e.source !== from || (extension && e.origin !== location.origin) || !asked || !isOrigin(origin)) return;
+      setRequest({ ...asked, origin, answer: (body) => from.postMessage({ talon: "answer", id: asked.id, ...body }, extension ? location.origin : origin) });
     };
     addEventListener("message", heard);
-    window.opener.postMessage({ talon: "ready" }, "*");
+    from.postMessage({ talon: "ready" }, extension ? location.origin : "*");
     return () => removeEventListener("message", heard);
   }, []);
   if (alone) return <main className="flex flex-1 flex-col items-center justify-center px-5 text-center"><Mark size={84} /><p className="mb-6 mt-6 text-silver">Apps open this page to ask Talon something. There&apos;s nothing to do here on its own.</p><Btn href="/">Go to wallet</Btn></main>;
@@ -40,18 +56,18 @@ function Answer({ wallet, request }: { wallet: Stored; request: Request }) {
   const answered = useRef(false);
   const answer = (body: object) => {
     if (answered.current) return; answered.current = true;
-    window.opener?.postMessage({ talon: "answer", id: request.id, ...body }, request.origin);
+    request.answer(body);
     setTimeout(() => window.close(), 300);
   };
   useEffect(() => {
-    const leave = () => { if (!answered.current) window.opener?.postMessage({ talon: "answer", id: request.id, error: "You declined in Talon." }, request.origin); };
+    const leave = () => { if (!answered.current && window.opener) request.answer({ error: "You declined in Talon." }); };
     addEventListener("pagehide", leave);
     return () => removeEventListener("pagehide", leave);
   }, [request]);
   const host = request.origin.replace(/^https?:\/\//, "");
   const site = (
     <div className="card rounded-[28px] p-5">
-      <p className="text-sm text-silver">{request.type === "connect" ? "This site wants to connect" : "This site asks you to approve"}</p>
+      <p className="text-sm text-silver">{{ connect: "This site wants to connect", "sign-in": "This site wants you to sign in", send: "This site asks you to approve" }[request.type]}</p>
       <p className="mt-1 break-all font-display text-2xl font-semibold">{host}</p>
       {!request.origin.startsWith("https://") && <p className="mt-2 text-sm text-warn">Not a secure (https) site.</p>}
     </div>
@@ -60,32 +76,56 @@ function Answer({ wallet, request }: { wallet: Stored; request: Request }) {
     <main className="safe-top flex-1 px-5 pb-8">
       <div className="mb-5 mt-1 flex items-center gap-2.5"><Mark size={28} /><span className="font-display text-lg font-semibold">Talon</span></div>
       {site}
-      {request.type === "connect" ? <Connect wallet={wallet} answer={answer} origin={request.origin} /> : <Send wallet={wallet} request={request} answer={answer} />}
+      {request.type === "connect" ? <Connect wallet={wallet} answer={answer} origin={request.origin} /> : request.type === "sign-in" ? <SignIn wallet={wallet} answer={answer} origin={request.origin} host={host} nonce={request.nonce} /> : <Send wallet={wallet} request={request} answer={answer} />}
     </main>
+  );
+}
+
+/** Which wallet it is about, and what the site gets. */
+const About = ({ wallet, points }: { wallet: Stored; points: string[] }) => (
+  <>
+    <div className="mt-3 flex items-center gap-3 rounded-[24px] bg-panel p-5"><Avatar address={wallet.address} /><div><p className="font-medium">{wallet.name ?? "Your wallet"}</p><p className="font-mono text-sm text-mute">{short(wallet.address)}</p></div></div>
+    <ul className="mt-5 space-y-3 px-1 text-silver">{points.map((p) => <li key={p} className="flex gap-3"><span className="mt-0.5 shrink-0"><Icon n="check" s={18} /></span>{p}</li>)}</ul>
+  </>
+);
+/** Signs in with a note on Solana, which Talon writes itself: the site only gives a code to put in it. */
+function SignIn({ wallet, origin, host, nonce, answer }: { wallet: Stored; origin: string; host: string; nonce: string; answer: (b: object) => void }) {
+  const act = async (open: () => Promise<Uint8Array>) => {
+    const note = new TransactionInstruction({ programId: new PublicKey([...MEMOS][0]), keys: [{ pubkey: new PublicKey(wallet.address), isSigner: true, isWritable: false }], data: Buffer.from(await noteFor(origin, wallet.address, nonce)) });
+    const signed = await signApp(wallet, [note], open), signature = await deliver(signed.body, wallet.address, signed.digest);
+    if (!signature) throw new Error("The note was written, but Talon lost the receipt. Try again.");
+    if ((await waitFor(signature)) === "failed") throw new Error("Solana refused the note. Try again.");
+    rememberSignIn(signature, host);
+    addSite(origin, wallet.address);
+    answer({ address: wallet.address, signature });
+  };
+  return (
+    <>
+      <About wallet={wallet} points={["It shows this site that the wallet is yours. Nothing moves.", `Talon writes a short note on Solana, for the ${formatUnits(NETWORK_FEE, 9)} SOL network fee. The note doesn't name the site.`, "The site sees this wallet's address and balances, and can ask you to approve transactions."]} />
+      <div className="mt-6"><Sign wallet={wallet} label="Sign in" doing="Signing in…" act={act} back={() => answer({ error: "You declined in Talon." })} /></div>
+    </>
   );
 }
 
 function Connect({ wallet, origin, answer }: { wallet: Stored; origin: string; answer: (b: object) => void }) {
   return (
     <>
-      <div className="mt-3 flex items-center gap-3 rounded-[24px] bg-panel p-5"><Avatar address={wallet.address} /><div><p className="font-medium">{wallet.name ?? "Your wallet"}</p><p className="font-mono text-sm text-mute">{short(wallet.address)}</p></div></div>
-      <ul className="mt-5 space-y-3 px-1 text-silver">
-        <li className="flex gap-3"><span className="mt-0.5 shrink-0"><Icon n="check" s={18} /></span>It sees this wallet&apos;s address and balances.</li>
-        <li className="flex gap-3"><span className="mt-0.5 shrink-0"><Icon n="check" s={18} /></span>It can ask you to approve transactions. Nothing moves unless you approve it here, in Talon.</li>
-      </ul>
-      <p className="mt-5 px-1 text-sm text-mute">Only connect to sites you trust. You can disconnect any time in Settings, under Connected apps.</p>
+      <About wallet={wallet} points={["It sees this wallet's address and balances.", "It can ask you to approve transactions. Nothing moves unless you approve it here, in Talon."]} />
+      <p className="mt-5 px-1 text-sm text-mute">Talon runs on devnet, so don&apos;t have real SOL or tokens sent to this address. Only connect to sites you trust. You can disconnect in Settings, under Connected apps.</p>
       <div className="mt-6 space-y-2"><Btn onClick={() => { addSite(origin, wallet.address); answer({ address: wallet.address }); }}>Connect</Btn><Btn kind="ghost" onClick={() => answer({ error: "You declined in Talon." })}>Cancel</Btn></div>
     </>
   );
 }
 
-function Send({ wallet, request, answer }: { wallet: Stored; request: Request; answer: (b: object) => void }) {
+function Send({ wallet, request, answer }: { wallet: Stored; request: Extract<Request, { type: "send" }>; answer: (b: object) => void }) {
   const [ixs, setIxs] = useState<TransactionInstruction[] | null>(null); const [why, setWhy] = useState("");
   const [checked, setChecked] = useState<{ signed: Signed; changes: AppChanges } | null>(null);
   const [busy, setBusy] = useState(""); const [fail, setFail] = useState(""); const [sent, setSent] = useState(false);
   useEffect(() => {
     if (request.address !== wallet.address || !isConnected(request.origin, wallet.address)) return answer({ error: "not-connected" });
-    importTransaction(wallet, Uint8Array.from(atob(request.transaction!), (c) => c.charCodeAt(0))).then(setIxs, (e) => setWhy((e as Error).message));
+    let bytes: Uint8Array;
+    try { bytes = Uint8Array.from(atob(request.transaction), (c) => c.charCodeAt(0)); } catch { return setWhy("The app sent something that isn't a Solana transaction."); }
+    importTransaction(wallet, bytes, request.origin).then(setIxs, (e) => setWhy((e as Error).message));
   }, [request, wallet]); // eslint-disable-line react-hooks/exhaustive-deps
   const approve = async () => {
     setBusy("Sending…"); setFail("");
@@ -103,8 +143,16 @@ function Send({ wallet, request, answer }: { wallet: Stored; request: Request; a
   );
   if (!ixs) return <p className="mt-6 text-mute" aria-busy="true">Reading the transaction…</p>;
   if (sent) return <p role="status" className="mt-6 flex items-center gap-2 font-display text-2xl font-semibold"><Icon n="check" />Sent</p>;
+  const notes = ixs.filter((ix) => MEMOS.has(ix.programId.toBase58())).map((ix) => new TextDecoder().decode(ix.data));
+  const written = notes.length > 0 && (
+    <section aria-label="Note" className="rounded-[24px] bg-panel p-5">
+      <p className="text-sm text-mute">It writes this note on Solana, for anyone to read</p>
+      {notes.map((note, i) => <p key={i} className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap break-words">{note}</p>)}
+    </section>
+  );
   if (!checked) return (
     <div className="mt-4 space-y-4">
+      {written}
       <p className="px-1 text-silver">Sign, and Talon asks Solana what this would do to your wallet. Nothing moves until you approve what it says.</p>
       <Sign wallet={wallet} label="Sign and check" doing="Signing and checking…" act={async (open) => { const signed = await signApp(wallet, ixs, open); setBusy("Checking…"); try { setChecked({ signed, changes: await checkApp(signed) }); } finally { setBusy(""); } }} back={() => answer({ error: "You declined in Talon." })} />
     </div>
@@ -118,6 +166,7 @@ function Send({ wallet, request, answer }: { wallet: Stored; request: Request; a
         <dl className="mt-3 flex justify-between gap-4"><dt className="text-mute">Your wallet</dt><dd className="text-right">{rows.length ? rows.map((r) => <span key={r} className="block">{r}</span>) : "No change"}</dd></dl>
         <p className="mt-3 text-sm text-mute">Includes the {formatUnits(NETWORK_FEE, 9)} SOL network fee.</p>
       </section>
+      {written}
       {changes.warnings.map((w) => <Notice key={w}>{w}</Notice>)}
       <Fault>{fail}</Fault>
       <Btn disabled={!!busy} onClick={approve}>{busy || "Approve"}</Btn>

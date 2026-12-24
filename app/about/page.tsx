@@ -14,7 +14,7 @@ const features = [
   ["A vault for savings", "For SOL and tokens: a daily limit, a wait for anything bigger, and a recovery file if your phone is stolen."],
   ["No surprises", "Solana previews every transfer, and Talon stops if the answer isn't what you approved."],
   ["Staking", "With low-fee validators, and out again whenever you like."],
-  ["Apps", "Sites that add Talon Connect can ask. You approve in Talon, or you don't."],
+  ["Apps", "Connect to Solana sites and sign in to them. You approve in Talon, or you don't."],
   ["On your home screen", "Installs from the browser, opens like any app, and locks itself."],
 ];
 const ring = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-silver";

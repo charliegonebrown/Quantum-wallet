@@ -9,6 +9,7 @@ import { recall } from "./cache";
 import { label, rpc, tokens } from "./chain";
 import { fromBase58 } from "./encoding";
 import { GUARD, guard } from "./guard";
+import { isSignIn, signedInTo } from "./sign-in";
 import { KNOWN } from "./token";
 import { formatUnits } from "./units";
 
@@ -134,6 +135,10 @@ export function readTx(address: string, id: string, time: number | null, tx: any
     };
   }
 
+  if (note && moved === 0 && !app && isSignIn(note)) {
+    const site = signedInTo(id);
+    return { ...base, kind: "other", label: site ? `Signed in to ${site}` : "Signed in to a site" };
+  }
   if (moved === 0) {
     if (app) return { ...base, kind: "other", label: "App transaction", note };
     return note ? { ...base, kind: "other", label: "Wrote a note", note } : null;

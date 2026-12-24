@@ -55,4 +55,4 @@ export function Install({ fresh }: { fresh?: boolean }) {
     ? [...(isSafari() ? [] : ["Open this page in Safari."]), "Tap Share, the square with an arrow. If you don't see it, it's behind the three dots.", "Tap Add to Home Screen, then Add. If you see Open as Web App, leave it on.", fresh ? "Open Talon from your Home Screen and create your wallet there." : "Open Talon from your Home Screen, tap Restore from backup, and choose the file you saved."]
     : ["Open your browser's menu, the three dots.", "Tap Install app or Add to Home screen.", "Open Talon from your home screen. Your wallet is there."]} />;
 }
-const Steps = ({ list }: { list: string[] }) => <ol className="divide-y divide-line/60 rounded-[24px] bg-panel px-5">{list.map((text, i) => <li key={text} className="flex gap-4 py-4"><span className="font-display font-semibold text-mute">{i + 1}</span>{text}</li>)}</ol>;
+export const Steps = ({ list }: { list: string[] }) => <ol className="divide-y divide-line/60 rounded-[24px] bg-panel px-5">{list.map((text, i) => <li key={text} className="flex gap-4 py-4"><span className="font-display font-semibold text-mute">{i + 1}</span>{text}</li>)}</ol>;
