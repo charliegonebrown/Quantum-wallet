@@ -13,6 +13,7 @@ import { ACCOUNT_SIZE, PROGRAM_ID, VALID_SLOTS, falconAccount, isAddress, prepar
 import { fromBase58, fromBase64 } from "@/lib/encoding";
 import { GUARD, GUARD_ERRORS } from "@/lib/guard";
 import { RPC_URL } from "@/lib/rpc";
+import { MEMOS, isSignIn, signInsIn } from "@/lib/sign-in";
 import { tokenAccount } from "@/lib/token";
 import { TOKEN, TOKEN_2022, prepareApp, readAppIxs, type AppChanges } from "@/lib/app-tx";
 import { SPONSORED, prepareVault, program, readOp } from "@/lib/vault-ops";
@@ -170,6 +171,9 @@ async function appChanges(key: Keypair, instructions: TransactionInstruction[], 
     connection.simulateTransaction(tx, { sigVerify: true, commitment: "confirmed", accounts: { encoding: "base64", addresses: watch } }),
   ]);
   if (value.err) throw Object.assign(new Error(`simulation failed: ${JSON.stringify(value.err)}`), { logs: value.logs ?? [] });
+  // A program that a site brought along could write a note with the wallet's signature. The browser checks only the ones it can see.
+  const seen = instructions.filter((ix) => MEMOS.has(ix.programId.toBase58()) && isSignIn(new TextDecoder().decode(ix.data))).length;
+  if (signInsIn(value.logs ?? []) > seen) throw new Refused("Talon won't sign this. A program in it writes a sign-in note.");
   const after = (value.accounts ?? []).map((a) => a && { lamports: a.lamports, owner: a.owner, data: Buffer.from(a.data[0], "base64") });
   let sol = 0n;
   const tokens = new Map<string, bigint>(), warnings = new Set<string>();

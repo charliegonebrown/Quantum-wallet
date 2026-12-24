@@ -79,6 +79,18 @@ jobs:
           RPC_URL: http://localhost:8899
           # The private Solana's own key, known to everyone. It funds the test and makes its USDC.
           PAYER_FILE: test-keypair.json
+      - name: And the browser extension, on sites that never heard of Talon
+        if: matrix.start == 'new'
+        run: |
+          node tests/sign-in.mjs
+          scripts/pack-extension.sh extension-test http://localhost:3000
+          node tests/extension.mjs extension-test
+          (cd extension-test && zip -qr ../extension-test.zip .)
+          node tests/firefox.mjs extension-test.zip
+        env:
+          APP_URL: http://localhost:3000
+          RPC_URL: http://localhost:8899
+          PAYER_FILE: test-keypair.json
       - name: And as an iPhone sees it
         run: node tests/safari.mjs
         env:
@@ -91,6 +103,54 @@ jobs:
         with:
           name: screenshots-${{ matrix.start }}
           path: shots/*.png
+
+  # The browser extension as people get it: the files in extension/ and the
+  # script that sites can load themselves. Nothing is compiled or fetched, so
+  # whoever packs them gets the same archive, to the last byte.
+  extension:
+    if: ${{ !inputs.app_url }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Pack it
+        run: |
+          scripts/pack-extension.sh talon-extension
+          find talon-extension -exec touch -d 2026-01-01T00:00:00Z {} +
+          (cd talon-extension && find . -type f | LC_ALL=C sort | TZ=UTC zip -X -9 ../talon-extension.zip -@)
+          sha256sum talon-extension.zip
+      - name: Check it by the rules of a browser's store
+        run: npx --yes web-ext@8 lint --source-dir talon-extension
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: talon-extension
+          path: talon-extension.zip
+          if-no-files-found: error
+
+  # A new version of it on main, once all of the above has passed. Not as the
+  # latest release: that is the Android app's, which /apk downloads.
+  release-extension:
+    needs: [test, extension]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: |
+          version=$(node -p "require('./extension/manifest.json').version"); tag="extension-v$version"
+          if gh release view "$tag" > /dev/null 2>&1; then echo "$tag is out already."; exit 0; fi
+          gh run download "$GITHUB_RUN_ID" -n talon-extension
+          gh release create "$tag" talon-extension.zip --target "$GITHUB_SHA" --latest=false --title "Talon browser extension $version" --notes "Puts Talon in the wallet list of every Solana site. For Chrome, Edge, Brave and other browsers on a computer. How to add it: https://quantum-wallet-green.vercel.app/extension
+
+          SHA-256: \`$(sha256sum talon-extension.zip | cut -c1-64)\`"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   # By hand, with an address: the same on live devnet. A run uses about 0.1 test
   # SOL, and needs 1.1 for the staking part (it borrows 1.01 and returns it).
@@ -149,10 +209,14 @@ jobs:
       - name: Test the app in a browser, on devnet
         run: |
           node tests/app.mjs
+          scripts/pack-extension.sh extension-test "$APP_URL"
+          node tests/extension.mjs extension-test
           node tests/safari.mjs
         env:
           APP_URL: ${{ inputs.app_url }}
           PAYER_FILE: ${{ runner.temp }}/keys/test.json
+          # The makers of the usual wallet list keep this up for wallets to try.
+          EXAMPLE: https://anza-xyz.github.io/wallet-adapter/example/
       - if: always()
         run: rm -rf "$RUNNER_TEMP/keys"
       - if: always()

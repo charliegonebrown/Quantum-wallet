@@ -10,6 +10,7 @@ import { chromium } from "playwright";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Connection, Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { checkSignIn } from "../public/sign-in.mjs";
 
 const APP = process.env.APP_URL ?? "http://localhost:3000", GUARD = "G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR";
 const PASSWORD = "correct-horse-devnet-9";
@@ -585,26 +586,27 @@ try {
   const { createServer } = await import("node:http");
   const SITE = "http://127.0.0.1:4555";
   const dapp = createServer((_, res) => { res.writeHead(200, { "content-type": "text/html" }); res.end(`<!doctype html><meta name=viewport content="width=device-width"><body>
-    <p id=addr></p><p id=sig></p><p id=err></p><button id=c>Connect</button><button id=s>Send</button>
+    <p id=addr></p><p id=sig></p><p id=err></p><button id=c>Connect</button><button id=i>Sign in</button><button id=s>Send</button>
     <script>
       const api = { register: (w) => { window.talon = w; return () => {}; } };
       addEventListener("wallet-standard:register-wallet", (e) => e.detail(api));
       dispatchEvent(new CustomEvent("wallet-standard:app-ready", { detail: api }));
       const say = (id, t) => document.getElementById(id).textContent = t;
       c.onclick = () => talon.features["standard:connect"].connect().then((r) => say("addr", r.accounts[0].address), (e) => say("err", e.message));
+      i.onclick = () => talon.features["talon:signIn"].signIn({ nonce: window.nonce }).then((r) => say("sig", "signed in " + r.signature), (e) => say("err", e.message));
       s.onclick = () => { say("err", ""); talon.features["solana:signAndSendTransaction"].signAndSendTransaction({ account: talon.accounts[0], chain: "solana:devnet", transaction: Uint8Array.from(atob(window.tx), (c) => c.charCodeAt(0)) }).then(([o]) => say("sig", "signature " + o.signature.length), (e) => say("err", e.message)); };
     </script><script src="${APP}/connect.js"></script>`); }).listen(4555);
   const site = await context.newPage();
   await site.goto(SITE);
   await site.waitForFunction(() => window.talon?.name === "Talon", null, { timeout: 30_000 });
   check(true, "a site that loads connect.js finds Talon in its wallet list");
-  const talonWindow = async (click) => {
-    const [popup] = await Promise.all([context.waitForEvent("page"), site.click(click)]).catch(async (e) => { console.log("site says:", await site.locator("#err").textContent(), context.pages().map((p) => p.url())); throw e; });
+  const talonWindow = async (click, from = site, host = "127.0.0.1:4555") => {
+    const [popup] = await Promise.all([context.waitForEvent("page"), from.click(click)]).catch(async (e) => { console.log("site says:", await site.locator("#err").textContent(), context.pages().map((p) => p.url())); throw e; });
     // The test's fingerprint reader belongs to the first tab only, so the password here.
     const unlock = popup.getByLabel("Wallet password");
-    await popup.getByText("127.0.0.1:4555").or(unlock).first().waitFor({ timeout: 60_000 });
+    await popup.getByText(host).or(unlock).first().waitFor({ timeout: 60_000 });
     if (await unlock.isVisible()) { await unlock.fill(PASSWORD); await popup.getByRole("button", { name: "Unlock", exact: true }).click(); }
-    await popup.getByText("127.0.0.1:4555").waitFor({ timeout: 60_000 }).catch(async (e) => { await shot("failed-popup", popup); throw e; });
+    await popup.getByText(host).waitFor({ timeout: 60_000 }).catch(async (e) => { await shot("failed-popup", popup); throw e; });
     return popup;
   };
   let popup = await talonWindow("#c");
@@ -612,6 +614,23 @@ try {
   await popup.getByRole("button", { name: "Connect", exact: true }).click();
   await site.locator("#addr", { hasText: address }).waitFor({ timeout: 30_000 });
   check(true, "the site connects, and learns only the address");
+
+  // It signs its visitor in. Talon writes a note on Solana, and the site's server checks it with public/sign-in.mjs.
+  const withPassword = async (popup, button) => {
+    await popup.getByRole("button", { name: "Use password" }).click({ timeout: 30_000 }).catch(async (e) => { await shot("failed-popup", popup); throw e; });
+    await popup.getByLabel("Wallet password").fill(PASSWORD);
+    await popup.getByRole("button", { name: button, exact: true }).click();
+  };
+  const nonce = crypto.randomUUID();
+  await site.evaluate((n) => { window.nonce = n; }, nonce);
+  popup = await talonWindow("#i");
+  await popup.getByText("This site wants you to sign in").waitFor();
+  await shot("23b-sign-in", popup);
+  await withPassword(popup, "Sign in");
+  const signature = /signed in (\S+)/.exec(await site.locator("#sig", { hasText: "signed in" }).textContent({ timeout: 120_000 }))[1];
+  const signedIn = (given) => checkSignIn({ signature, nonce, origin: SITE, rpc: RPC, ...given }).catch((e) => e.message);
+  check((await signedIn()) === address, "a site signs its visitor in with a note on Solana, and its server learns whose wallet it is");
+  check(/isn't for this/.test(await signedIn({ origin: "https://evil.site" })) && /isn't for this/.test(await signedIn({ nonce: crypto.randomUUID() })), "the same note says nothing to another site, or for another visitor");
 
   const appTx = async (instructions) => {
     const { blockhash } = await connection.getLatestBlockhash();
@@ -622,9 +641,9 @@ try {
   await appTx([SystemProgram.transfer({ fromPubkey: me, toPubkey: friend, lamports: 1_000_000 }), memo]);
   const friendBefore = Number(await connection.getBalance(friend));
   popup = await talonWindow("#s");
-  await popup.getByRole("button", { name: "Use password" }).click({ timeout: 30_000 }).catch(async (e) => { await shot("failed-popup", popup); throw e; });
-  await popup.getByLabel("Wallet password").fill(PASSWORD);
-  await popup.getByRole("button", { name: "Sign and check" }).click();
+  await popup.getByRole("region", { name: "Note" }).getByText("Paid through Talon Connect").waitFor({ timeout: 30_000 });
+  check(true, "Talon shows the note that a site's transaction writes, before anyone signs");
+  await withPassword(popup, "Sign and check");
   await popup.getByText("Solana checked it").waitFor({ timeout: 60_000 });
   await popup.getByText("−0.001005 SOL").waitFor();
   check(Number(await connection.getBalance(friend)) === friendBefore, "Solana shows what the site's transaction does, and nothing moves yet");
@@ -640,6 +659,18 @@ try {
   await page.getByRole("button", { name: /Sent.*Ada.*0\.001 / }).click({ timeout: 90_000 });
   await page.getByRole("dialog").getByText("Paid through Talon Connect").waitFor();
   check(true, "and shows in activity with the note it carried");
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await page.getByText("Signed in to 127.0.0.1:4555").waitFor({ timeout: 30_000 });
+  check(true, "activity says which site the wallet signed in to, which only this device knows");
+
+  // Some sites only have the wallet pay, and no instruction names it: Solana's own example app does.
+  await appTx([new TransactionInstruction({ programId: memo.programId, keys: [], data: Buffer.from("Nobody signed this note") })]);
+  await site.evaluate(() => { document.getElementById("sig").textContent = ""; });
+  popup = await talonWindow("#s");
+  await withPassword(popup, "Sign and check");
+  await popup.getByRole("button", { name: "Approve" }).click({ timeout: 60_000 });
+  await site.waitForFunction(() => /signature 64/.test(document.getElementById("sig").textContent), null, { timeout: 120_000 });
+  check(true, "a transaction that only has the wallet pay for it works too");
 
   // A site that tries to take a token account away is refused, before any password.
   await appTx([new TransactionInstruction({ programId: new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"), keys: [{ pubkey: mine, isSigner: false, isWritable: true }, { pubkey: me, isSigner: true, isWritable: false }], data: Buffer.from([6, 2, 1, ...friend.toBytes()]) })]);
@@ -648,6 +679,24 @@ try {
   await popup.getByRole("button", { name: "Close" }).click();
   await site.locator("#err", { hasText: "Talon won't sign this" }).waitFor({ timeout: 30_000 });
   check(true, "a site asking to hand over a token account is refused");
+  // Nor does Talon write a note that would sign its owner in somewhere else.
+  for (const [note, why] of [[`Talon sign-in ${"0".repeat(64)}`, "which only Talon itself may do"], [`bank.example wants you to sign in with your Solana account:\n${address}`, "sign you in to bank.example"]]) {
+    await appTx([new TransactionInstruction({ programId: memo.programId, keys: memo.keys, data: Buffer.from(note) })]);
+    popup = await talonWindow("#s");
+    await popup.getByText(why).waitFor({ timeout: 30_000 });
+    await popup.getByRole("button", { name: "Close" }).click();
+  }
+  check(true, "and so is a site that wants a note for signing in somewhere else");
+
+  // The demo app does the same with a server of its own.
+  await page.goto(`${APP}/try`);
+  await page.getByRole("button", { name: "Sign in with Talon" }).waitFor({ timeout: 30_000 });
+  await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.textContent === "Sign in with Talon" && !b.disabled), null, { timeout: 30_000 });
+  popup = await talonWindow('button:has-text("Sign in with Talon")', page, new URL(APP).host);
+  await withPassword(popup, "Sign in");
+  await page.getByText("Signed in as").waitFor({ timeout: 120_000 });
+  await shot("23c-demo-signed-in");
+  check(true, "the demo app's server checks the note, and signs its visitor in");
 
   // And the relayer refuses the same on its own, before it checks any signature.
   const slot = BigInt(await connection.getSlot());

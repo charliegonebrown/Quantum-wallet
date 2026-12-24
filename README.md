@@ -10,7 +10,8 @@ Public beta on Solana devnet, with test SOL only. It hasn't been audited yet, so
 
 - **Send and receive** SOL, tokens and NFTs, to an address, a contact or a `.sol` name. Solana previews every transfer first, and Talon stops if the answer isn't what you approved.
 - **A vault** with a daily limit, a waiting period and a recovery key, enforced on chain (`programs/guard`). It holds SOL and tokens, each with a daily limit of its own.
-- **Staking**, signed messages, and **Talon Connect** (`public/connect.js`) for other sites.
+- **Every Solana site.** The browser extension puts Talon in its wallet list. A site can also add one line itself (`public/connect.js`), and sign people in with a note on Solana.
+- **Staking**, and signed messages.
 - **An encrypted backup file** that is tested before it counts, fingerprint or Face ID signing, and an app lock.
 - Installs on a phone's home screen, or as an Android app, and opens without a connection.
 
@@ -34,6 +35,27 @@ Their owner's Talon wallet controls all three. **Devnet deploy** only uploads a 
 goes live when the owner approves it in Talon, under Settings, Program updates. No secret of this
 repository can change them. **Verify programs** checks who controls them. See [SECURITY.md](SECURITY.md).
 
+## Browser extension
+
+`extension/` introduces Talon to every page, in the way that Phantom does (Wallet Standard), and
+opens Talon's own window when a site asks for something. It holds no wallet and no key: those stay
+on Talon's site, in the same browser. Raise `version` in `extension/manifest.json`, and `main`
+releases it once every test has passed. Nothing in it is compiled, so `scripts/pack-extension.sh`
+gives anyone the same files.
+
+Add it from [Talon on every site](https://quantum-wallet-green.vercel.app/extension). Sites that
+run on mainnet only will list Talon and connect, but can't send anything with it while Talon is
+on devnet.
+
+## Signing in to a site
+
+Ordinary wallets sign a message, which a site checks with their Ed25519 key. Talon's key is
+Falcon-512, so Solana does the checking: Talon writes a short note there, which moves nothing and
+costs the network fee. The note names neither the site nor its code. A site asks with
+`talon:signIn`, and checks the answer on its server with one file that needs nothing else,
+[`public/sign-in.mjs`](public/sign-in.mjs), which says how. The demo app does exactly that
+(`app/try`, `app/api/demo`).
+
 ## Android app
 
 `android/` is a small shell around the site: it opens Talon full screen in the phone's own
@@ -54,7 +76,7 @@ from their backup file, and a new version of this app.
 
 | Where | What it proves |
 |---|---|
-| `.github/workflows/app.yml` | The whole app in a browser, the first steps again on an iPhone's browser engine, then a load test. On every push, on a private copy of Solana, so it needs no secret and no test SOL. By hand, on live devnet |
+| `.github/workflows/app.yml` | The whole app in a browser, the browser extension on sites that never heard of Talon, the first steps again on an iPhone's browser engine, then a load test. On every push, on a private copy of Solana, so it needs no secret and no test SOL. By hand, on live devnet |
 | `.github/workflows/android.yml` | The Android app is built, signed, put over the released one on an emulated phone, and used there. A new version on `main` is then released |
 | `.github/workflows/programs.yml` | Attacks on the programs, every vault rule, and an update approved by a wallet, on a local validator |
 | `.github/workflows/verify.yml` | That devnet runs exactly this source, and who can upgrade it. Weekly |
