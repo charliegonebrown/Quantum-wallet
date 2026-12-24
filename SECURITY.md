@@ -59,10 +59,17 @@ Freezing or taking over a vault also voids everything that was waiting, for SOL 
 
 ## Other sites (Talon Connect)
 
-A site that loads `/connect.js` can ask for two things: the address, and a transaction.
-Each opens Talon in its own window, which answers only the site that asked (`event.origin`)
-and shows that site's name. Connecting shares only the address. Every transaction is
-approved in Talon, after Solana's simulation of it shows what the wallet would lose or gain.
+A site can ask for three things: the address, a transaction, and to sign its visitor in.
+Each opens Talon in its own window, which shows the site's name and answers only that site.
+Connecting shares only the address. Every transaction is approved in Talon, after Solana's
+simulation of it shows what the wallet would lose or gain, and any note that it writes.
+
+Who asks is what the browser says, never what the message says. A site that loads
+`/connect.js` opens the window itself, and is known by `event.origin`. With the extension
+(`extension/`), the browser tells its background script which site a request came from. That
+script opens the window, and gives the answer to the same site alone, even if the tab has moved
+on. Talon takes the extension's word only from within its own page, where no site can speak. The
+extension has no access to the wallet, and one permission, to remember which window is whose.
 
 These are the only instructions Talon signs that it didn't write, so they are checked
 the same way in the browser and in the relayer (`lib/app-tx.ts`): only this wallet may
@@ -72,8 +79,14 @@ another one, which could call it; no handing accounts or token authority away. T
 also flags new token delegates and close authorities.
 
 What it can't stop: a site that asks for a transfer the owner then approves. That is
-what the simulation is shown for. Sites can't sign in with a signed message the way
-they do with Ed25519 wallets; Talon's signed messages are Falcon and checked in Talon.
+what the simulation is shown for.
+
+Signing in is a note on Solana that Talon writes itself: a hash of the site's origin, the
+address, and a code from the site's server. The hash hides the site, and ties the note to it, so
+a site can't use a note that was meant for another, nor pass one on. Talon refuses to write a
+note that a site brings if it would sign its owner in anywhere else. The check that sites run
+(`public/sign-in.mjs`) counts only a note that Talon's program ran itself, because a program
+that a site's transaction calls could write any words with the wallet's signature.
 
 ## Not quantum-safe, and not ours to fix
 
@@ -92,14 +105,16 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 | `lib/passkey.ts` | The second, passkey-encrypted copy of the key |
 | `lib/wallet.ts`, `lib/account.ts`, `lib/token.ts` | What is reviewed is what is signed; lost answers |
 | `app/api/relay/route.ts` | What the fee key can be made to sign or spend |
-| `lib/app-tx.ts`, `lib/app-client.ts`, `app/connect/`, `public/connect.js` | What other sites can get signed, and who the answer goes to |
+| `lib/app-tx.ts`, `lib/app-client.ts`, `app/connect/`, `public/connect.js`, `extension/` | What other sites can get signed, and who the answer goes to |
+| `public/sign-in.mjs`, `lib/sign-in.ts` | What a sign-in note proves, and to whom |
 | `scripts/guardian.ts`, `scripts/hand-in.sh`, `scripts/devnet-keys.mjs` | Upgrade authority, handing it over, and key derivation |
 | `scripts/build-programs.sh`, `.github/workflows/` | Build integrity, where secrets go |
 | `proxy.ts`, `next.config.mjs` | Script injection and headers |
 | `lib/vector/` | Unchanged from upstream but for addresses and imports |
 
 Tests: `tests/falcon-vault.ts`, `tests/attacks.ts`, `tests/guard.ts` and `tests/tokens.ts` (the programs, and
-attacks on them), `tests/upgrade.ts` (updates approved by a wallet) and `tests/app.mjs` (the app in a browser).
+attacks on them), `tests/upgrade.ts` (updates approved by a wallet), `tests/app.mjs` (the app in a browser),
+`tests/extension.mjs` (the extension, and sites that lie to it) and `tests/sign-in.mjs` (forged sign-in notes).
 They run on a private copy of Solana, and all but `upgrade.ts` on live devnet after a deploy.
 
 ## Found and fixed

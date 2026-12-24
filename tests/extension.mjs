@@ -69,10 +69,6 @@ try {
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Test my backup" }).click();
   await page.getByRole("heading", { name: "Install Talon" }).waitFor({ timeout: 60_000 });
-  const fund = new VersionedTransaction(new TransactionMessage({ payerKey: payer.publicKey, recentBlockhash: (await connection.getLatestBlockhash()).blockhash, instructions: [SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: me, lamports: 8_000_000 })] }).compileToV0Message());
-  await fund.sign([payer]); await connection.sendTransaction(fund);
-  await page.goto(APP);
-  for (let i = 0; i < 60 && (await connection.getAccountInfo(me))?.owner.toBase58() !== "4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn"; i++) await sleep(1500);
   await page.goto(`${APP}/extension`);
   await page.getByText("The extension is on").waitFor({ timeout: 30_000 });
   check(true, "Talon's site sees that the extension is on");
@@ -107,6 +103,12 @@ try {
 
   const nonce = crypto.randomUUID();
   talon = await ask("signIn", nonce);
+  await talon.getByText("Your wallet turns on with its first").waitFor({ timeout: 30_000 });
+  check(!(await talon.getByLabel("Wallet password").count()), "a wallet that isn't on yet is told what it needs, before any password");
+  const fund = new VersionedTransaction(new TransactionMessage({ payerKey: payer.publicKey, recentBlockhash: (await connection.getLatestBlockhash()).blockhash, instructions: [SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: me, lamports: 15_000_000 })] }).compileToV0Message());
+  await fund.sign([payer]); await connection.sendTransaction(fund);
+  await talon.getByLabel("Wallet password").waitFor({ timeout: 90_000 });
+  check(true, "once its SOL is there, it turns on in the same window");
   await shot("31-extension-sign-in", talon);
   await sign(talon, "Sign in");
   const signature = await answer();

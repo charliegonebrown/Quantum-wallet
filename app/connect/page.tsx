@@ -1,7 +1,7 @@
 "use client";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { useEffect, useRef, useState } from "react";
-import { Gate } from "@/components/gate";
+import { Activate, Gate } from "@/components/gate";
 import { LoadingScreen } from "@/components/loader";
 import { Sign } from "@/components/sign";
 import { Mark } from "@/components/mark";
@@ -14,7 +14,7 @@ import type { Stored } from "@/lib/vault";
 import { NETWORK_FEE } from "@/lib/account";
 import { waitFor } from "@/lib/chain";
 import { MEMOS, isNonce, noteFor, rememberSignIn } from "@/lib/sign-in";
-import { deliver, short, type Signed } from "@/lib/wallet";
+import { deliver, short, useWalletState, type Signed } from "@/lib/wallet";
 
 type Request = { origin: string; id: string; answer: (body: object) => void } & ({ type: "connect" } | { type: "sign-in"; nonce: string } | { type: "send"; address: string; transaction: string });
 
@@ -88,8 +88,21 @@ const About = ({ wallet, points }: { wallet: Stored; points: string[] }) => (
     <ul className="mt-5 space-y-3 px-1 text-silver">{points.map((p) => <li key={p} className="flex gap-3"><span className="mt-0.5 shrink-0"><Icon n="check" s={18} /></span>{p}</li>)}</ul>
   </>
 );
+/** Nothing can be signed before the wallet is on: this turns it on, or says what it needs first. */
+function On({ wallet, close, children }: { wallet: Stored; close: () => void; children: React.ReactNode }) {
+  const state = useWalletState(wallet.address);
+  if (state.value?.active) return <>{children}</>;
+  return (
+    <div className="space-y-4">
+      {state.value ? <Activate wallet={wallet} state={state.value} done={state.refresh} /> : <p className="px-1 text-mute" aria-busy={!state.error}>{state.error || "Looking at your wallet…"}</p>}
+      <Btn kind="ghost" onClick={close}>Cancel</Btn>
+    </div>
+  );
+}
+
 /** Signs in with a note on Solana, which Talon writes itself: the site only gives a code to put in it. */
 function SignIn({ wallet, origin, host, nonce, answer }: { wallet: Stored; origin: string; host: string; nonce: string; answer: (b: object) => void }) {
+  const no = () => answer({ error: "You declined in Talon." });
   const act = async (open: () => Promise<Uint8Array>) => {
     const note = new TransactionInstruction({ programId: new PublicKey([...MEMOS][0]), keys: [{ pubkey: new PublicKey(wallet.address), isSigner: true, isWritable: false }], data: Buffer.from(await noteFor(origin, wallet.address, nonce)) });
     const signed = await signApp(wallet, [note], open), signature = await deliver(signed.body, wallet.address, signed.digest);
@@ -102,7 +115,7 @@ function SignIn({ wallet, origin, host, nonce, answer }: { wallet: Stored; origi
   return (
     <>
       <About wallet={wallet} points={["It shows this site that the wallet is yours. Nothing moves.", `Talon writes a short note on Solana, for the ${formatUnits(NETWORK_FEE, 9)} SOL network fee. The note doesn't name the site.`, "The site sees this wallet's address and balances, and can ask you to approve transactions."]} />
-      <div className="mt-6"><Sign wallet={wallet} label="Sign in" doing="Signing in…" act={act} back={() => answer({ error: "You declined in Talon." })} /></div>
+      <div className="mt-6"><On wallet={wallet} close={no}><Sign wallet={wallet} label="Sign in" doing="Signing in…" act={act} back={no} /></On></div>
     </>
   );
 }
@@ -121,6 +134,7 @@ function Send({ wallet, request, answer }: { wallet: Stored; request: Extract<Re
   const [ixs, setIxs] = useState<TransactionInstruction[] | null>(null); const [why, setWhy] = useState("");
   const [checked, setChecked] = useState<{ signed: Signed; changes: AppChanges } | null>(null);
   const [busy, setBusy] = useState(""); const [fail, setFail] = useState(""); const [sent, setSent] = useState(false);
+  const no = () => answer({ error: "You declined in Talon." });
   useEffect(() => {
     if (request.address !== wallet.address || !isConnected(request.origin, wallet.address)) return answer({ error: "not-connected" });
     let bytes: Uint8Array;
@@ -154,7 +168,7 @@ function Send({ wallet, request, answer }: { wallet: Stored; request: Extract<Re
     <div className="mt-4 space-y-4">
       {written}
       <p className="px-1 text-silver">Sign, and Talon asks Solana what this would do to your wallet. Nothing moves until you approve what it says.</p>
-      <Sign wallet={wallet} label="Sign and check" doing="Signing and checking…" act={async (open) => { const signed = await signApp(wallet, ixs, open); setBusy("Checking…"); try { setChecked({ signed, changes: await checkApp(signed) }); } finally { setBusy(""); } }} back={() => answer({ error: "You declined in Talon." })} />
+      <On wallet={wallet} close={no}><Sign wallet={wallet} label="Sign and check" doing="Signing and checking…" act={async (open) => { const signed = await signApp(wallet, ixs, open); setBusy("Checking…"); try { setChecked({ signed, changes: await checkApp(signed) }); } finally { setBusy(""); } }} back={no} /></On>
     </div>
   );
   const { changes } = checked, sol = BigInt(changes.sol);
@@ -170,7 +184,7 @@ function Send({ wallet, request, answer }: { wallet: Stored; request: Extract<Re
       {changes.warnings.map((w) => <Notice key={w}>{w}</Notice>)}
       <Fault>{fail}</Fault>
       <Btn disabled={!!busy} onClick={approve}>{busy || "Approve"}</Btn>
-      <Btn kind="ghost" disabled={!!busy} onClick={() => answer({ error: "You declined in Talon." })}>Reject</Btn>
+      <Btn kind="ghost" disabled={!!busy} onClick={no}>Reject</Btn>
     </div>
   );
 }

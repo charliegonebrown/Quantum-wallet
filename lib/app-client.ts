@@ -72,7 +72,8 @@ export async function importTransaction(wallet: Stored, bytes: Uint8Array, origi
     out.push(ix);
   }
   if (out.length === 0) throw new Error("The app's transaction does nothing.");
-  if (!out.some((ix) => ix.keys.some((k) => k.isSigner && (k.pubkey.equals(account.address) || k.pubkey.equals(system))))) throw new Error("This transaction doesn't need your wallet.");
+  // A site may want no more than the wallet to pay: then no instruction names it.
+  if (!message.payerKey.equals(account.address) && !out.some((ix) => ix.keys.some((k) => k.isSigner && (k.pubkey.equals(account.address) || k.pubkey.equals(system))))) throw new Error("This transaction doesn't need your wallet.");
   const { payer } = await relay<{ payer: string }>();
   // The relayer checks the same way: better to say no before the password.
   readAppIxs(out.map(encodeIx), publicKey, payer);

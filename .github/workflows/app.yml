@@ -85,6 +85,8 @@ jobs:
           node tests/sign-in.mjs
           scripts/pack-extension.sh extension-test http://localhost:3000
           node tests/extension.mjs extension-test
+          (cd extension-test && zip -qr ../extension-test.zip .)
+          node tests/firefox.mjs extension-test.zip
         env:
           APP_URL: http://localhost:3000
           RPC_URL: http://localhost:8899

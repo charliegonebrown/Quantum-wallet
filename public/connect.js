@@ -46,11 +46,11 @@
     const id = crypto.randomUUID();
     const win = window.open(TALON + "/connect", "talon-" + id, "popup,width=420,height=780");
     if (!win) return reject(new Error("Allow pop-ups for this site to use Talon."));
-    let asked = false;
     const done = () => { clearInterval(timer); removeEventListener("message", heard); };
     const heard = (e) => {
       if (e.origin !== TALON || e.source !== win || !e.data || typeof e.data !== "object") return;
-      if (e.data.talon === "ready" && !asked) { asked = true; win.postMessage({ talon: "request", id, ...request }, TALON); }
+      // Again, if its owner went to add SOL first and came back.
+      if (e.data.talon === "ready") win.postMessage({ talon: "request", id, ...request }, TALON);
       if (e.data.talon === "answer" && e.data.id === id) { done(); settle(e.data, resolve, reject); }
     };
     const timer = setInterval(() => { if (win.closed) { done(); reject(new Error("The Talon window was closed.")); } }, 400);

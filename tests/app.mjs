@@ -663,6 +663,15 @@ try {
   await page.getByText("Signed in to 127.0.0.1:4555").waitFor({ timeout: 30_000 });
   check(true, "activity says which site the wallet signed in to, which only this device knows");
 
+  // Some sites only have the wallet pay, and no instruction names it: Solana's own example app does.
+  await appTx([new TransactionInstruction({ programId: memo.programId, keys: [], data: Buffer.from("Nobody signed this note") })]);
+  await site.evaluate(() => { document.getElementById("sig").textContent = ""; });
+  popup = await talonWindow("#s");
+  await withPassword(popup, "Sign and check");
+  await popup.getByRole("button", { name: "Approve" }).click({ timeout: 60_000 });
+  await site.waitForFunction(() => /signature 64/.test(document.getElementById("sig").textContent), null, { timeout: 120_000 });
+  check(true, "a transaction that only has the wallet pay for it works too");
+
   // A site that tries to take a token account away is refused, before any password.
   await appTx([new TransactionInstruction({ programId: new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"), keys: [{ pubkey: mine, isSigner: false, isWritable: true }, { pubkey: me, isSigner: true, isWritable: false }], data: Buffer.from([6, 2, 1, ...friend.toBytes()]) })]);
   popup = await talonWindow("#s");

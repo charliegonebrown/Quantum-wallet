@@ -32,8 +32,9 @@ function Send({ wallet }: { wallet: Stored }) {
   const checked = answer && answer.q === q ? answer : null;
   const signing = useRef(false);
   useEffect(() => {
-    const query = new URLSearchParams(location.search);
-    setAsset(query.get("asset") ?? ""); setTo(query.get("to") ?? ""); setAmt(query.get("amount") ?? "");
+    // Only what the address gives: someone quick may have typed the rest already.
+    const query = new URLSearchParams(location.search), given = (name: string, set: (value: string) => void) => { const value = query.get(name); if (value) set(value); };
+    given("asset", setAsset); given("to", setTo); given("amount", setAmt);
     if (query.has("scan")) go("scan", true);
   }, [go]);
   // Back at the form: what was reviewed or signed no longer counts.
