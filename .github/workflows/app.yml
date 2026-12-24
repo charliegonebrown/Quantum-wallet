@@ -215,6 +215,8 @@ jobs:
         env:
           APP_URL: ${{ inputs.app_url }}
           PAYER_FILE: ${{ runner.temp }}/keys/test.json
+          # The makers of the usual wallet list keep this up for wallets to try.
+          EXAMPLE: https://anza-xyz.github.io/wallet-adapter/example/
       - if: always()
         run: rm -rf "$RUNNER_TEMP/keys"
       - if: always()

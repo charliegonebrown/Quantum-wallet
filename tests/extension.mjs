@@ -79,15 +79,16 @@ try {
   check((await visit(OWN)) === 1, "a site that loads Talon's line as well has it once");
   check((await visit(STRICT)) === 1, "a site that never heard of Talon has it in its wallet list");
   const answer = async () => { await site.waitForFunction(() => window.answer !== undefined, null, { timeout: 90_000 }); return site.evaluate(() => window.answer); };
-  /** Asks from the site, and gives the window that Talon opens for it. */
-  const ask = async (what, given, host = "127.0.0.1:4561") => {
-    const [talon] = await Promise.all([context.waitForEvent("page", { timeout: 30_000 }), site.evaluate(([w, g]) => use(w, g), [what, given])]);
+  /** Does what makes a site ask, and gives the window that Talon opens for it. */
+  const opened = async (asking, host) => {
+    const [talon] = await Promise.all([context.waitForEvent("page", { timeout: 30_000 }), asking()]);
     talon.on("pageerror", (e) => problems.push(`talon: ${e.message}`));
     const unlock = talon.getByLabel("Wallet password"), named = talon.getByText(host, { exact: true });
     await named.or(unlock).first().waitFor({ timeout: 60_000 });
     if (!(await named.count())) { await unlock.fill(PASSWORD); await talon.getByRole("button", { name: "Unlock", exact: true }).click(); await named.waitFor({ timeout: 60_000 }); }
     return talon;
   };
+  const ask = (what, given) => opened(() => site.evaluate(([w, g]) => use(w, g), [what, given]), "127.0.0.1:4561");
   const sign = async (talon, button) => { await talon.getByLabel("Wallet password").fill(PASSWORD); await talon.getByRole("button", { name: button, exact: true }).click(); };
 
   let talon = await ask("connect");
@@ -149,6 +150,28 @@ try {
   await site.evaluate(() => { window.postMessage({ talon: "answer", id: "1", address: "x" }, location.origin); window.postMessage({ talon: "ready" }, location.origin); });
   await sleep(500);
   check(!(await site.evaluate(() => heard.some((m) => m.talon === "request"))), "a site can't ask the extension what others asked");
+
+  // On live devnet only: the example app of the wallet list that most Solana sites use. It knows nothing of Talon either.
+  if (process.env.EXAMPLE) {
+    const example = await context.newPage(), host = new URL(process.env.EXAMPLE).host;
+    await example.goto(process.env.EXAMPLE);
+    await example.getByRole("button", { name: "Select Wallet" }).first().click();
+    talon = await opened(() => example.getByRole("button", { name: /^Talon/ }).click(), host);
+    await talon.getByRole("button", { name: "Connect", exact: true }).click();
+    // One that only has the wallet pay, and one that reads its accounts from a table on Solana.
+    for (const [i, name] of ["Send Transaction (devnet)", /^Send V0 Transaction/].entries()) {
+      const send = example.getByRole("button", { name });
+      await send.click({ trial: true, timeout: 30_000 });
+      if (!i) check(true, "Solana's own example app lists Talon, and connects");
+      talon = await opened(() => send.click(), host);
+      await sign(talon, "Sign and check");
+      await talon.getByRole("button", { name: "Approve" }).click({ timeout: 60_000 });
+      await example.getByText("Transaction successful!").first().waitFor({ timeout: 120_000 });
+      await shot(`32-example-${i}`, example);
+      check(true, `it sends a transaction with Talon, and sees it arrive  (${await send.innerText()})`);
+      await example.reload();
+    }
+  }
   check(problems.length === 0, `no errors on the way${problems.length ? `: ${problems.join(" | ")}` : ""}`);
   console.log("The extension works.");
 } catch (error) {
