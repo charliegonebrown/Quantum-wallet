@@ -1,7 +1,8 @@
 name: Devnet deploy
 
 # Started by hand. Builds the programs at our addresses, tests those exact
-# builds on a local validator, deploys them to devnet and tests them there.
+# builds on a local validator, uploads what changed for its owner to approve,
+# and tests what is live on devnet once nothing waits.
 on:
   workflow_dispatch:
 
@@ -15,25 +16,13 @@ env:
   FALCON_COMMIT: 8d7ce6516b8850e304802535d7b8d6f0619ba83a
   SOLANA_VERSION: 4.3.0
   DEVNET_RPC: https://api.devnet.solana.com
+  VECTOR_ID: 4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn
+  FALCON_ID: Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE
+  GUARD_ID: G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR
 
 jobs:
-  addresses:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      vector: ${{ steps.keys.outputs.vector }}
-      falcon: ${{ steps.keys.outputs.falcon }}
-      guard: ${{ steps.keys.outputs.guard }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - id: keys
-        run: node scripts/devnet-keys.mjs | tee -a "$GITHUB_OUTPUT"
-        env:
-          DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}
-
   # No secret enters this job: it runs other people's build code.
   build:
-    needs: addresses
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -57,10 +46,6 @@ jobs:
         run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
       - name: Build at our addresses
         run: scripts/build-programs.sh "$VECTOR_ID" "$FALCON_ID"
-        env:
-          VECTOR_ID: ${{ needs.addresses.outputs.vector }}
-          FALCON_ID: ${{ needs.addresses.outputs.falcon }}
-          GUARD_ID: ${{ needs.addresses.outputs.guard }}
       - name: Install the libraries
         run: |
           (cd vendor/vector && bun install --frozen-lockfile)
@@ -70,10 +55,6 @@ jobs:
         run: |
           bun tests/first-vault.ts > first-vault.json
           scripts/private-solana.sh --account - first-vault.json
-        env:
-          VECTOR_ID: ${{ needs.addresses.outputs.vector }}
-          FALCON_ID: ${{ needs.addresses.outputs.falcon }}
-          GUARD_ID: ${{ needs.addresses.outputs.guard }}
       - name: Test them locally
         run: |
           bun tests/falcon-vault.ts
@@ -81,8 +62,6 @@ jobs:
           bun tests/attacks.ts
           bun tests/guard.ts
           bun tests/tokens.ts
-        env:
-          GUARD_ID: ${{ needs.addresses.outputs.guard }}
       - name: Print the lockfile if it isn't committed
         run: git ls-files --error-unmatch programs/guard/Cargo.lock 2> /dev/null || { echo LOCK-BEGIN; gzip -9c programs/guard/Cargo.lock | base64 -w 4000; echo LOCK-END; }
       - if: failure()
@@ -94,7 +73,7 @@ jobs:
           if-no-files-found: error
 
   deploy:
-    needs: [addresses, build]
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -136,7 +115,7 @@ jobs:
           bun scripts/guardian.ts take
           for name in vector falcon guard; do
             so="programs-out/$name.so"
-            id=$(solana-keygen pubkey "$keys/$name.json")
+            id_of="${name^^}_ID"; id=${!id_of}
             key="$keys/$(upload "$name").json"
             if solana program dump "$id" "$RUNNER_TEMP/$name.live" > /dev/null 2>&1 &&
               cmp -s -n "$(stat -c %s "$so")" "$so" "$RUNNER_TEMP/$name.live"; then
@@ -154,8 +133,10 @@ jobs:
               fi
               continue
             fi
-            # Its first deploy. Public devnet drops uploads: each try goes on from the
-            # same buffer, sent to the validators first and through the RPC after.
+            # Its first deploy, or the first after devnet was reset. Its address belongs to a key of its own.
+            [ "$(solana-keygen pubkey "$keys/$name.json")" = "$id" ] || { echo "::error::$name isn't on devnet, and only the DEVNET_PAYER it was first deployed with can put it back at $id"; exit 1; }
+            # Public devnet drops uploads: each try goes on from the same buffer,
+            # sent to the validators first and through the RPC after.
             deployed=false
             for route in "" "" --use-rpc "" --use-rpc ""; do
               if timeout 240 solana program deploy "$so" --program-id "$keys/$name.json" \
@@ -184,7 +165,7 @@ jobs:
 
   # Once everything is live. After an approval, run this workflow again: it finds nothing to deploy, and tests.
   test:
-    needs: [addresses, deploy]
+    needs: deploy
     if: ${{ !needs.deploy.outputs.waiting }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -211,10 +192,6 @@ jobs:
           ln -s vendor/vector/node_modules node_modules
           grep -rlE 'vectorcLBXJ2TuoKuUygkEi6FWqvBnbHDEDWoYamfjV|Fa1con512JSkR6QYzxz7Sm3GVs6ETLwoSyexMSrMcHMb' vendor/vector/sdk/ts |
             xargs sed -i "s/vectorcLBXJ2TuoKuUygkEi6FWqvBnbHDEDWoYamfjV/$VECTOR_ID/g; s/Fa1con512JSkR6QYzxz7Sm3GVs6ETLwoSyexMSrMcHMb/$FALCON_ID/g"
-        env:
-          VECTOR_ID: ${{ needs.addresses.outputs.vector }}
-          FALCON_ID: ${{ needs.addresses.outputs.falcon }}
-          GUARD_ID: ${{ needs.addresses.outputs.guard }}
       - name: Test on devnet
         run: |
           bun tests/falcon-vault.ts
@@ -222,7 +199,6 @@ jobs:
           bun tests/guard.ts
           bun tests/tokens.ts
         env:
-          GUARD_ID: ${{ needs.addresses.outputs.guard }}
           RPC_URL: ${{ env.DEVNET_RPC }}
           PAYER_FILE: ${{ runner.temp }}/keys/test.json
       - if: always()
