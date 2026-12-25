@@ -10,7 +10,7 @@ Public beta on Solana devnet, with test SOL only. It hasn't been audited yet, so
 
 - **Send and receive** SOL, tokens and NFTs, to an address, a contact or a `.sol` name. Solana previews every transfer first, and Talon stops if the answer isn't what you approved.
 - **A vault** with a daily limit, a waiting period and a recovery key, enforced on chain (`programs/guard`). It holds SOL and tokens, each with a daily limit of its own.
-- **Every Solana site.** The browser extension puts Talon in its wallet list. A site can also add one line itself (`public/connect.js`), and sign people in with a note on Solana.
+- **Every Solana site.** On a computer, the browser extension puts Talon in its wallet list. On an Android phone, Talon's app answers sites and other apps the way that Solana set for phones. A site can also add one line itself (`public/connect.js`), and sign people in with a note on Solana.
 - **Staking**, and signed messages.
 - **An encrypted backup file** that is tested before it counts, fingerprint or Face ID signing, and an app lock.
 - Installs on a phone's home screen, or as an Android app, and opens without a connection.
@@ -64,6 +64,13 @@ only when the shell itself changes: raise `versionCode` and `versionName` in
 `android/build.gradle`, and `main` releases it. To check a download, compare
 `apksigner verify --print-certs talon.apk` with `public/.well-known/assetlinks.json`.
 
+It also answers sites in the phone's browser, and other apps, that ask for a wallet with Solana's
+[Mobile Wallet Adapter](https://github.com/solana-mobile/mobile-wallet-adapter), which is
+what most sites' Connect button does on Android. The shell runs Solana's own library, finds out who
+asks, and passes the question to Talon's page (`app/connect`), which holds the wallet. Each payment
+is approved there. `android/connect.sh` tries all of it on an emulated phone: a site made with
+Solana's kit, an app made with Solana's library, and ones that pretend to be somebody else.
+
 Android takes an update only from the key that signed the app it replaces. The first key came
 from `DEVNET_PAYER`. **Give the Android app its own key** replaces it with one from the
 `ANDROID_KEY` secret, which the first key vouches for, so phones still take the update
@@ -77,7 +84,7 @@ from their backup file, and a new version of this app.
 | Where | What it proves |
 |---|---|
 | `.github/workflows/app.yml` | The whole app in a browser, the browser extension on sites that never heard of Talon, the first steps again on an iPhone's browser engine, then a load test. On every push, on a private copy of Solana, so it needs no secret and no test SOL. By hand, on live devnet |
-| `.github/workflows/android.yml` | The Android app is built, signed, put over the released one on an emulated phone, and used there. A new version on `main` is then released |
+| `.github/workflows/android.yml` | The Android app is built, signed, put over the released one on an emulated phone, and used there. Sites and apps ask it for a wallet, and pay with it, on a private copy of Solana. A new version on `main` is then released |
 | `.github/workflows/programs.yml` | Attacks on the programs, every vault rule, and an update approved by a wallet, on a local validator |
 | `.github/workflows/verify.yml` | That devnet runs exactly this source, and who can upgrade it. Weekly |
 | `.github/workflows/devnet.yml` | Builds and tests the programs, then deploys them, or uploads them for their owner to approve. Started by hand |

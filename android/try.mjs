@@ -7,10 +7,7 @@ const check = (ok, what) => { if (!ok) throw new Error(`FAILED: ${what}`); conso
 const adb = (...a) => execFileSync("adb", a, { maxBuffer: 64e6 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** The whole screen, the phone's own bars included. */
-const shot = async (name) => { await sleep(900); execFileSync("bash", ["-c", `adb exec-out screencap -p > /tmp/s.png && python3 -c "
-import base64,io
-from PIL import Image
-i=Image.open('/tmp/s.png').convert('RGB'); i.thumbnail((420,940)); o=io.BytesIO(); i.save(o,'JPEG',quality=55); print('SHOT ${name}', base64.b64encode(o.getvalue()).decode())"`], { stdio: "inherit" }); };
+const shot = async (name) => { await sleep(900); execFileSync("python3", ["android/shot.py", name], { stdio: "inherit" }); };
 
 /** A tap by the phone itself on what shows `text`, found the way a screen reader finds it. */
 const tap = async (text) => {

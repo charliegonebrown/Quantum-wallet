@@ -2,20 +2,22 @@ plugins { id "com.android.application" version "9.5.3" }
 
 /**
  * Talon for Android: the site, full screen, in the phone's own browser. There
- * is no code of ours here and no copy of the app, so it never needs updating
- * when the site does. The site vouches for this app, by its signature, in
- * public/.well-known/assetlinks.json; without that Chrome shows an address bar.
+ * is no copy of the app here, so it never needs updating when the site does.
+ * What code there is lets other sites and apps on the phone ask Talon for
+ * something (ConnectActivity). The site vouches for this app, by its signature,
+ * in public/.well-known/assetlinks.json; without that Chrome shows an address
+ * bar, and gives the app no line to the page.
  */
 android {
     namespace = "io.github.charliegonebrown.talon"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig {
         applicationId = "io.github.charliegonebrown.talon"
         minSdk = 26
         targetSdk = 36
         // Both go up with each release: Android refuses to go back.
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
     buildTypes {
         release {
@@ -32,5 +34,10 @@ android {
     dependenciesInfo { includeInApk = false }
 }
 
-// Google's own library for this kind of app.
-dependencies { implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.8.0" }
+dependencies {
+    // Google's own library for this kind of app.
+    implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.8.0"
+    // Solana's own, for wallets on Android, and the one it listens with.
+    implementation "com.solanamobile:mobile-wallet-adapter-walletlib:2.2.1"
+    implementation "org.java-websocket:Java-WebSocket:1.6.0"
+}

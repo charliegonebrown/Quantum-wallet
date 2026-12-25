@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- It asks for no permissions. The camera and the fingerprint are the browser's to ask for, as on the site. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<!--
+    It asks its owner for no permissions: the camera and the fingerprint are the browser's to ask for, as on the site.
+    INTERNET is granted without asking. A site's line to this app needs it, though the line stays inside the phone.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+
     <application
         android:label="Talon"
         android:icon="@mipmap/ic_launcher"
@@ -25,6 +31,23 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- A site in the phone's browser, or another app, asks for a wallet. In a window of its own, gone once that is over. -->
+        <activity
+            android:name=".ConnectActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|fontScale|locale|layoutDirection">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="solana-wallet" />
+            </intent-filter>
+        </activity>
+
+        <!-- The browser holds on to this while Talon's page is open, which keeps the app and its line to the page alive. -->
+        <service android:name="androidx.browser.customtabs.PostMessageService" android:exported="true" />
 
         <!-- The library switches this on or off each time it starts, and stops if it isn't here. -->
         <activity android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity" android:exported="false" />

@@ -1,6 +1,6 @@
 "use client";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { DotMark } from "@/components/mark";
 import { Avatar, Btn, Fault, Field, Icon, Sheet } from "@/components/ui";
 import { biometric } from "@/lib/device";
@@ -39,7 +39,11 @@ function Splash({ ready, brief, done }: { ready: boolean; brief: boolean; done: 
   );
 }
 
-/** Covers the app until the wallet in use opens it. */
+const Lock = createContext({ locked: false, opening: false, open: () => {} });
+/** Takes the wallet's owner at their word, once its key has been opened. */
+export const useOpenLock = () => useContext(Lock).open;
+
+/** Covers the app until the wallet in use opens it. What other sites and apps ask says for itself what it covers (Behind). */
 export function AppLock({ children }: { children: React.ReactNode }) {
   const wallet = useStored(), path = usePathname(); const [locked, setLocked] = useState<boolean | null>(null); const [opening, setOpening] = useState(true);
   useEffect(() => {
@@ -52,14 +56,20 @@ export function AppLock({ children }: { children: React.ReactNode }) {
     document.addEventListener("visibilitychange", shown);
     return () => { clearInterval(timer); stop(); for (const e of ["pointerdown", "keydown"]) removeEventListener(e, used); document.removeEventListener("visibilitychange", shown); };
   }, []);
-  const ready = wallet !== undefined && locked !== null, popup = path === "/connect";
-  return (<>
-    {!ready ? null : wallet && locked ? <Locked key={wallet.address} wallet={wallet} open={() => { markUnlocked(); setLocked(false); }} popup={popup} opening={opening} /> : children}
+  const ready = wallet !== undefined && locked !== null, popup = path === "/connect", open = () => { markUnlocked(); setLocked(false); };
+  return (<Lock.Provider value={{ locked: !!locked, opening, open }}>
+    {!ready ? null : wallet && locked && !popup ? <Locked key={wallet.address} wallet={wallet} open={open} opening={opening} /> : children}
     {opening && <Splash ready={ready} brief={popup} done={() => setOpening(false)} />}
-  </>);
+  </Lock.Provider>);
 }
 
-function Locked({ wallet, open, popup, opening }: { wallet: Stored; open: () => void; popup: boolean; opening: boolean }) {
+/** Covers what a site or an app asks, and says who does. Not before `when`. */
+export function Behind({ when, asks, children }: { when: boolean; asks: string; children: React.ReactNode }) {
+  const { locked, opening, open } = useContext(Lock), wallet = useStored();
+  return when && wallet && locked ? <Locked key={wallet.address} wallet={wallet} open={open} opening={opening} asks={asks} /> : children;
+}
+
+function Locked({ wallet, open, opening, asks }: { wallet: Stored; open: () => void; opening: boolean; asks?: string }) {
   const [pw, setPw] = useState(""); const [busy, setBusy] = useState(false); const [fail, setFail] = useState(""); const [finger, setFinger] = useState(false);
   const [sheet, setSheet] = useState<"" | "wallets" | "forgot">(""); const others = useWallets().filter((w) => w.address !== wallet.address);
   useEffect(() => setFinger(hasPasskey(wallet.address)), [wallet]);
@@ -68,9 +78,10 @@ function Locked({ wallet, open, popup, opening }: { wallet: Stored; open: () => 
     try { (await key()).fill(0); open(); } catch (e) { setFail((e as Error).message); setBusy(false); }
   };
   return (
-    <main className="mx-auto flex min-h-dvh max-w-[430px] flex-col px-5">
+    <main className="mx-auto flex min-h-dvh w-full max-w-[430px] flex-col px-5">
       <div className="grid flex-1 place-items-center pb-6 pt-16"><div id="perch" className={opening ? "invisible" : ""}><DotMark size={148} blinks={busy} /></div></div>
       <h1 className="text-center font-display text-3xl font-semibold">Talon is locked</h1>
+      {asks && <p className="mt-2 break-words text-center text-silver">{asks}</p>}
       <p className="mb-7 mt-2 text-center text-mute">{others.length > 0 ? <button onClick={() => setSheet("wallets")} className="inline-flex items-center gap-1.5 rounded-full py-1 text-silver">{wallet.name ?? "Your wallet"}<Icon n="down" s={15} /></button> : wallet.name ?? "Your wallet"}</p>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (pw && !busy) void go(() => unlock(wallet, pw)); }}>
         {finger && <Btn disabled={busy} onClick={() => go(() => openWithPasskey(wallet))}><Icon n="finger" />Unlock with {biometric()}</Btn>}
@@ -80,7 +91,7 @@ function Locked({ wallet, open, popup, opening }: { wallet: Stored; open: () => 
       </form>
       <button onClick={() => setSheet("forgot")} className="safe-bottom mt-2 py-4 text-sm text-silver">Forgot your password?</button>
       {sheet === "wallets" && <Sheet title="Switch wallet" close={() => setSheet("")}><ul className="pb-2">{others.map((w) => <li key={w.address}><button onClick={() => switchWallet(w.address)} className="flex w-full items-center gap-3 py-3 text-left"><Avatar address={w.address} /><span><span className="block font-medium">{w.name}</span><span className="block font-mono text-xs text-mute">{short(w.address)}</span></span></button></li>)}</ul><p className="pb-3 text-sm text-mute">Each wallet opens with its own password.</p></Sheet>}
-      {sheet === "forgot" && <Sheet title="Forgot your password?" close={() => setSheet("")}><Forgot wallet={wallet} finger={finger} popup={popup} /></Sheet>}
+      {sheet === "forgot" && <Sheet title="Forgot your password?" close={() => setSheet("")}><Forgot wallet={wallet} finger={finger} popup={!!asks} /></Sheet>}
     </main>
   );
 }

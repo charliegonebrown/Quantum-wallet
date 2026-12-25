@@ -16,3 +16,5 @@ shots/
 server.log
 *.tsbuildinfo
 programs/guard/target/
+new/
+*.apk
