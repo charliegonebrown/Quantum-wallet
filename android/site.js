@@ -32,3 +32,20 @@ window.ask = (what, asked = {}) => {
   addEventListener("blur", () => { window.left = Math.round(performance.now() - tapped); }, { once: true });
   uses[what](asked).then((a) => { window.answer = a; }, (e) => { window.answer = { error: e.message, code: e.code, signatures: e.data?.signatures }; });
 };
+
+// Chrome holds back a site's first word to an app until its visitor allows it. So does this, from hold() to release().
+const Line = WebSocket; let held;
+class Held extends EventTarget {
+  constructor(...to) {
+    super();
+    held.then(() => {
+      this.line = new Line(...to); this.line.binaryType = this.binaryType;
+      for (const type of ["open", "message", "close", "error"]) this.line.addEventListener(type, (e) => this.dispatchEvent(new e.constructor(type, e)));
+    });
+  }
+  get protocol() { return this.line?.protocol ?? ""; }
+  get readyState() { return this.line?.readyState ?? 0; }
+  send(data) { this.line.send(data); }
+  close(...why) { this.line?.close(...why); }
+}
+window.hold = () => { window.WebSocket = Held; held = new Promise((r) => { window.release = () => { window.WebSocket = Line; r(); }; }); };

@@ -193,6 +193,11 @@ try {
   talon = await talonSays("Nothing has come through yet"); await shot("p8b-silent");
   await talon.press("Go back");
   check(await other.back(), "a site that says nothing: Talon says what may be the matter, and goes back");
+  // Then Chrome lets it speak after all. It gets a no at once, and can ask anew.
+  await other.run("hold(); 0"); await other.ask("ask");
+  talon = await talonSays("Nothing has come through yet"); await talon.press("Go back"); await other.back(); await other.run("release(); 0");
+  answer = await other.answer();
+  check(answer.code === -1, "and one that speaks only then gets a no, and can ask anew");
 
   // The visitor goes elsewhere in the middle, and doesn't come back to it, or starts over.
   await other.ask("ask"); await talonSays("This site wants to connect");

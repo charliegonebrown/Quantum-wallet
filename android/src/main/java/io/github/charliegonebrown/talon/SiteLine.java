@@ -69,17 +69,21 @@ final class SiteLine extends LocalScenario {
         return established;
     }
 
-    /** In a moment, so that the last answer still arrives. */
     @Override
-    public synchronized void close() {
+    public void close() {
+        closeIn(0);
+    }
+
+    /** In that many milliseconds, so that the last answer still arrives. */
+    synchronized void closeIn(long moment) {
         if (closed) return;
         closed = true;
         mIoHandler.postDelayed(() -> {
             mCallbacks.onScenarioComplete();
             stop();
             mCallbacks.onScenarioTeardownComplete();
-        }, 1000);
-        mIoHandler.postDelayed(mIoLooper::quitSafely, 6000);
+        }, moment);
+        mIoHandler.postDelayed(mIoLooper::quitSafely, moment + 5000);
     }
 
     private void stop() {

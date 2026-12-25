@@ -51,6 +51,7 @@ export default function Page() {
     if (!opener && location.hash === "#app") {
       const quiet = setTimeout(() => setLate(true), 5_000);
       const stop = hearPhone((m) => {
+        if (m?.talon === "silent") return setLate(true);
         const asked = read(m);
         if (!asked || !(isOrigin(m.origin) || isApp(m.origin))) return;
         clearTimeout(quiet);

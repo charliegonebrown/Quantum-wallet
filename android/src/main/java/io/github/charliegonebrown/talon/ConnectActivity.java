@@ -41,7 +41,7 @@ public final class ConnectActivity extends Activity implements TalonPage.Listene
      * In milliseconds: how long a site can be silent before Talon's page says what may be the matter, and before
      * this gives up; how long an answer can take, and how long whoever answers can be in another app.
      */
-    private static final long SILENT = 5_000, QUIET = 30_000, LONGEST = 600_000, AWAY = 60_000;
+    private static final long SILENT = 2_500, QUIET = 30_000, LONGEST = 600_000, AWAY = 60_000;
 
     private record Question(JSONObject words, Consumer<JSONObject> then) {}
 
@@ -54,7 +54,7 @@ public final class ConnectActivity extends Activity implements TalonPage.Listene
     private TalonPage page;
     private String app = "";
     private int round, asked;
-    private boolean left;
+    private boolean served, left;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -86,7 +86,7 @@ public final class ConnectActivity extends Activity implements TalonPage.Listene
             finishAndRemoveTask();
             return;
         }
-        left = false;
+        left = served = false;
         app = opener();
         line = new SiteLine(getApplicationContext(), from, new Asking(++round));
         line.startAsync();
@@ -137,6 +137,11 @@ public final class ConnectActivity extends Activity implements TalonPage.Listene
     public void onReady() {
         onAway(false);
         said = null;
+        try {
+            if (!served) page.say(new JSONObject().put("talon", "silent"));
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
         next();
     }
 
@@ -227,31 +232,33 @@ public final class ConnectActivity extends Activity implements TalonPage.Listene
             mine = round;
         }
 
-        /** On the app's main thread, unless that is over, or the site has asked anew since. */
+        /** On the app's main thread. Or else, when that is over, or the site has asked anew since. */
+        private void then(Runnable act, Runnable late) {
+            main.post(() -> (!left && mine == round ? act : late).run());
+        }
+
         private void then(Runnable act) {
-            main.post(() -> {
-                if (!left && mine == round) act.run();
-            });
+            then(act, () -> {});
         }
 
         @Override
         public void onAuthorizeRequest(AuthorizeRequest request) {
-            then(() -> connect(request));
+            then(() -> connect(request), request::completeWithDecline);
         }
 
         @Override
         public void onReauthorizeRequest(ReauthorizeRequest request) {
-            then(() -> again(request));
+            then(() -> again(request), request::completeWithDecline);
         }
 
         @Override
         public void onSignAndSendTransactionsRequest(SignAndSendTransactionsRequest request) {
-            then(() -> send(request));
+            then(() -> send(request), request::completeWithDecline);
         }
 
         @Override
         public void onSignMessagesRequest(SignMessagesRequest request) {
-            then(() -> ask("message", request.getChain(), new JSONObject(), (answer) -> request.completeWithDecline()));
+            then(() -> ask("message", request.getChain(), new JSONObject(), (answer) -> request.completeWithDecline()), request::completeWithDecline);
         }
 
         /** Never offered: a transaction that Talon signs is one that Talon sends. */
@@ -268,6 +275,7 @@ public final class ConnectActivity extends Activity implements TalonPage.Listene
         @Override
         public void onScenarioServingClients() {
             then(() -> {
+                served = true;
                 main.removeCallbacks(tooLong);
                 main.postDelayed(tooLong, LONGEST);
             });
@@ -336,7 +344,8 @@ public final class ConnectActivity extends Activity implements TalonPage.Listene
         main.removeCallbacksAndMessages(null);
         for (Question open; (open = questions.poll()) != null; ) open.then.accept(new JSONObject());
         said = null;
-        line.close();
+        // Chrome may still be asking whether the site can speak to this app at all. When it then does, a no sets it free to ask anew.
+        line.closeIn(served ? 1_000 : 10_000);
         page.close();
     }
 
