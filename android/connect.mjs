@@ -54,8 +54,11 @@ async function speakTo({ url, webSocketDebuggerUrl }) {
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result?.value;
   };
-  /** As if a finger did it: a page may open an app only then. */
-  const run = (expression) => send("Runtime.evaluate", { expression, userGesture: true, awaitPromise: true, returnByValue: true });
+  /** As if a finger did it: a page may open an app only then. Again, if the page was just changing to another. */
+  const run = async (expression, tries = 6) => {
+    try { return await send("Runtime.evaluate", { expression, userGesture: true, awaitPromise: true, returnByValue: true }); }
+    catch (e) { if (tries < 2 || !/execution context|navigated/i.test(e.message)) throw e; await sleep(500); return run(expression, tries - 1); }
+  };
   const words = () => run("(document.body?.innerText ?? '').replace(/\\s+/g, ' ')");
   return {
     run, words, leave: () => line.close(),
