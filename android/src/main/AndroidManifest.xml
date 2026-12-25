@@ -46,6 +46,8 @@
             </intent-filter>
         </activity>
 
+        <receiver android:name=".Reminder" android:exported="false" />
+
         <!-- The browser holds on to this while Talon's page is open, which keeps the app and its line to the page alive. -->
         <service android:name="androidx.browser.customtabs.PostMessageService" android:exported="true" />
 

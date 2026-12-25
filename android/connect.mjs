@@ -18,7 +18,11 @@ const connection = new Connection(process.env.RPC_URL, "confirmed");
 const payer = await Keypair.fromSeed(Uint8Array.from(JSON.parse(readFileSync(process.env.PAYER_FILE, "utf8"))).slice(0, 32));
 const check = (ok, what) => { if (!ok) throw new Error(`FAILED: ${what}`); console.log(`ok    Phone: ${what}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (what, test, seconds = 30) => { for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(200)) { const got = await test(); if (got) return got; } throw new Error(`Never came: ${what}`); };
+const until = async (what, test, seconds = 30) => {
+  let trouble = "";
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(200)) { try { const got = await test(); if (got) return got; } catch (e) { trouble = `  (${e.message})`; } }
+  throw new Error(`Never came: ${what}${trouble}`);
+};
 const adb = (...a) => execFileSync("adb", a, { maxBuffer: 64e6 }).toString();
 /** What the phone has in front. */
 const front = () => /topResumedActivity=.*? ([\w.]+\/[\w.$]+)/.exec(adb("shell", "dumpsys activity activities"))?.[1] ?? "";
@@ -45,7 +49,8 @@ async function speakTo({ url, webSocketDebuggerUrl }) {
   line.onmessage = (m) => { const { id, result, error } = JSON.parse(m.data); waiting.get(id)?.(result ?? { exceptionDetails: { text: error?.message } }); };
   line.onclose = () => { for (const done of waiting.values()) done({ exceptionDetails: { text: `The page at ${url} is gone.` } }); };
   const send = async (method, params) => {
-    const { result, exceptionDetails } = await new Promise((ok) => { waiting.set(++n, ok); if (line.readyState === 1) line.send(JSON.stringify({ id: n, method, params })); else line.onclose(); });
+    // A page that Android has put to sleep doesn't answer.
+    const { result, exceptionDetails } = await new Promise((ok) => { waiting.set(++n, ok); setTimeout(ok, 10_000, { exceptionDetails: { text: `The page at ${url} is asleep.` } }); if (line.readyState === 1) line.send(JSON.stringify({ id: n, method, params })); else line.onclose(); });
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result?.value;
   };
@@ -201,10 +206,13 @@ try {
 
   // The visitor goes elsewhere in the middle, and doesn't come back to it, or starts over.
   await other.ask("ask"); await talonSays("This site wants to connect");
-  adb("shell", "input keyevent KEYCODE_HOME"); const gone = Date.now();
-  answer = await other.answer();
-  check(answer.code === -1 && Date.now() - gone > 40_000, `who doesn't come back to the question said no  (after ${Math.round((Date.now() - gone) / 1000)} s)`);
-  await siteAt(OTHER).then((s) => s.ask("ask")); await talonSays("This site wants to connect");
+  adb("shell", "input keyevent KEYCODE_HOME"); await sleep(10_000);
+  const chrome = () => adb("shell", "am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.android.chrome/com.google.android.apps.chrome.Main");
+  chrome(); await until("the site", () => other.run("document.visibilityState === 'visible'"));
+  check(!(await other.run("window.answer")), "someone who looks elsewhere for a moment hasn't said no");
+  await sleep(75_000);
+  check((await other.answer()).code === -1 && (await other.back()), "but who doesn't come back to the question has");
+  await other.ask("ask"); await talonSays("This site wants to connect");
   adb("shell", "input keyevent KEYCODE_HOME"); await sleep(1500);
   const anew = await siteAt(OTHER);
   await anew.ask("ask"); await sleep(4000); talon = await talonSays("This site wants to connect");

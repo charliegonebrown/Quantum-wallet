@@ -41,12 +41,12 @@ public final class ConnectActivity extends Activity implements TalonPage.Listene
      * In milliseconds: how long a site can be silent before Talon's page says what may be the matter, and before
      * this gives up; how long an answer can take, and how long whoever answers can be in another app.
      */
-    private static final long SILENT = 2_500, QUIET = 30_000, LONGEST = 600_000, AWAY = 60_000;
+    private static final long SILENT = 2_500, QUIET = 30_000, LONGEST = 600_000, AWAY = 45_000;
 
     private record Question(JSONObject words, Consumer<JSONObject> then) {}
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Runnable tooLong = this::leave, gone = this::leave;
+    private final Runnable tooLong = this::leave;
     private final ArrayDeque<Question> questions = new ArrayDeque<>();
     /** The one that Talon's page has in front of it. */
     private Question said;
@@ -314,8 +314,8 @@ public final class ConnectActivity extends Activity implements TalonPage.Listene
     /** Someone who doesn't come back to the question means no, and the site needn't wait for them. */
     @Override
     public void onAway(boolean away) {
-        main.removeCallbacks(gone);
-        if (away) main.postDelayed(gone, AWAY);
+        if (away) Reminder.in(this, AWAY, this::leave);
+        else Reminder.none(this);
     }
 
     @Override
@@ -341,6 +341,7 @@ public final class ConnectActivity extends Activity implements TalonPage.Listene
     private void over() {
         if (left || line == null) return;
         left = true;
+        Reminder.none(this);
         main.removeCallbacksAndMessages(null);
         for (Question open; (open = questions.poll()) != null; ) open.then.accept(new JSONObject());
         said = null;
