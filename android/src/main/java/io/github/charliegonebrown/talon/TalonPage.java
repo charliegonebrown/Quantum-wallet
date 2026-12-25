@@ -51,6 +51,7 @@ final class TalonPage extends CustomTabsCallback {
     private final Runnable knock = this::knock;
     private CustomTabsSession session;
     private Runnable leaving;
+    private int refused;
     private boolean bound, prepared, wanted, shown, seen, heard, over;
 
     TalonPage(Activity activity, Listener listener) {
@@ -145,11 +146,12 @@ final class TalonPage extends CustomTabsCallback {
         if (then != null) then.run();
     }
 
-    /** Asks the browser for the line, until the page says that it hears: it may still be starting. */
+    /** Asks the browser for the line, until the page says that it hears: it may still be starting. Some browsers have no such thing. */
     private void knock() {
         if (heard || over) return;
-        session.requestPostMessageChannel(site, site, new Bundle());
-        main.postDelayed(knock, 700);
+        refused = session.requestPostMessageChannel(site, site, new Bundle()) ? 0 : refused + 1;
+        if (refused < 8) main.postDelayed(knock, 700);
+        else listener.onFailed();
     }
 
     @Override
