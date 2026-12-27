@@ -71,6 +71,9 @@ asks, and passes the question to Talon's page (`app/connect`), which holds the w
 is approved there. `android/connect.sh` tries all of it on an emulated phone: a site made with
 Solana's kit, an app made with Solana's library, and ones that pretend to be somebody else.
 
+The app contains Google's `android-browser-helper` and Solana's `walletlib` (Apache 2.0), and
+`Java-WebSocket` (MIT).
+
 Android takes an update only from the key that signed the app it replaces. The first key came
 from `DEVNET_PAYER`. **Give the Android app its own key** replaces it with one from the
 `ANDROID_KEY` secret, which the first key vouches for, so phones still take the update

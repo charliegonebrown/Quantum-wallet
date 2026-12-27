@@ -37,7 +37,7 @@ export default function About() {
               <Link href="/" className={`rounded-full bg-bone px-7 py-4 font-semibold text-ink ${ring}`}>Open Talon</Link>
               <a href="/apk" className={`rounded-full bg-panel px-7 py-4 font-semibold ${ring}`}>Download for Android</a>
             </div>
-            <p className="mt-5 text-sm text-mute">Public beta on Solana devnet, with test SOL only. The Android app is 0.2 MB and asks for no permissions.</p>
+            <p className="mt-5 text-sm text-mute">Public beta on Solana devnet, with test SOL only. The Android app is 0.3 MB and asks for no permissions.</p>
           </div>
         </section>
 

@@ -43,7 +43,7 @@ const Lock = createContext({ locked: false, opening: false, open: () => {} });
 /** Takes the wallet's owner at their word, once its key has been opened. */
 export const useOpenLock = () => useContext(Lock).open;
 
-/** Covers the app until the wallet in use opens it. What other sites and apps ask says for itself what it covers (Behind). */
+/** Covers the app until the wallet in use opens it. The page that answers other sites and apps covers itself, with Behind. */
 export function AppLock({ children }: { children: React.ReactNode }) {
   const wallet = useStored(), path = usePathname(); const [locked, setLocked] = useState<boolean | null>(null); const [opening, setOpening] = useState(true);
   useEffect(() => {
