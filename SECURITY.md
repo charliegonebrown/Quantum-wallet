@@ -71,6 +71,16 @@ script opens the window, and gives the answer to the same site alone, even if th
 on. Talon takes the extension's word only from within its own page, where no site can speak. The
 extension has no access to the wallet, and one permission, to remember which window is whose.
 
+On an Android phone, a site opens Talon's app and speaks to it on a line that only the two can read
+(Mobile Wallet Adapter, with Solana's own library). The app holds no key and decides nothing: it
+opens Talon's page in the browser that has the wallet, and passes on what was asked, and by whom.
+The browser makes that line only for the app that this site vouches for
+(`public/.well-known/assetlinks.json`), and Talon's page listens to no other. A site is known by the
+`Origin` that the browser puts on the line, and an app by the name that Android has for it, whatever
+either says about itself. What was granted to one is refused to any other. Someone who installed a
+hostile app that works together with a site could see a wrong name there. They'd still have to
+approve what Talon shows.
+
 These are the only instructions Talon signs that it didn't write, so they are checked
 the same way in the browser and in the relayer (`lib/app-tx.ts`): only this wallet may
 sign them; the relayer's key may not appear at all; no Vector, Falcon verifier, vault or
@@ -106,6 +116,7 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 | `lib/wallet.ts`, `lib/account.ts`, `lib/token.ts` | What is reviewed is what is signed; lost answers |
 | `app/api/relay/route.ts` | What the fee key can be made to sign or spend |
 | `lib/app-tx.ts`, `lib/app-client.ts`, `app/connect/`, `public/connect.js`, `extension/` | What other sites can get signed, and who the answer goes to |
+| `android/src/main/java/`, `lib/phone.ts` | The same on a phone: who is asking, and that nobody else can speak for them |
 | `public/sign-in.mjs`, `lib/sign-in.ts` | What a sign-in note proves, and to whom |
 | `scripts/guardian.ts`, `scripts/hand-in.sh`, `scripts/devnet-keys.mjs` | Upgrade authority, handing it over, and key derivation |
 | `scripts/build-programs.sh`, `.github/workflows/` | Build integrity, where secrets go |
@@ -114,7 +125,8 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 
 Tests: `tests/falcon-vault.ts`, `tests/attacks.ts`, `tests/guard.ts` and `tests/tokens.ts` (the programs, and
 attacks on them), `tests/upgrade.ts` (updates approved by a wallet), `tests/app.mjs` (the app in a browser),
-`tests/extension.mjs` (the extension, and sites that lie to it) and `tests/sign-in.mjs` (forged sign-in notes).
+`tests/extension.mjs` (the extension, and sites that lie to it), `android/connect.mjs` (the same on a phone, and
+apps that lie) and `tests/sign-in.mjs` (forged sign-in notes).
 They run on a private copy of Solana, and all but `upgrade.ts` on live devnet after a deploy.
 
 ## Found and fixed

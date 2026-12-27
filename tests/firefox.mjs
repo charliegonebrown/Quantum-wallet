@@ -61,9 +61,9 @@ try {
   await run("setTimeout(connect, 50)");
   const talon = await until("Talon's window", async () => (await call("GET", "/window/handles")).find((w) => !before.includes(w)));
   await call("POST", "/window", { handle: talon });
-  await until("the site's name", () => run("return document.body.innerText.includes('127.0.0.1:4571') || document.body.innerText.includes('Wallet password')"), 60);
-  if (!(await run("return document.body.innerText.includes('127.0.0.1:4571')"))) { await type("//input[@type='password']", PASSWORD); await click(button("Unlock")); }
   await until("the site's name", () => run("return document.body.innerText.includes('127.0.0.1:4571')"), 60);
+  if (await run("return document.body.innerText.includes('Talon is locked')")) { await type("//input[@type='password']", PASSWORD); await click(button("Unlock")); }
+  await until("the question", () => run("return document.body.innerText.includes('This site wants to connect')"), 60);
   check(true, "asked without a click, Talon opens by itself and names the site");
   await click(button("Connect"));
   await sleep(300);

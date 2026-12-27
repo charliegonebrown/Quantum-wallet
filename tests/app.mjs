@@ -603,10 +603,10 @@ try {
   const talonWindow = async (click, from = site, host = "127.0.0.1:4555") => {
     const [popup] = await Promise.all([context.waitForEvent("page"), from.click(click)]).catch(async (e) => { console.log("site says:", await site.locator("#err").textContent(), context.pages().map((p) => p.url())); throw e; });
     // The test's fingerprint reader belongs to the first tab only, so the password here.
-    const unlock = popup.getByLabel("Wallet password");
-    await popup.getByText(host).or(unlock).first().waitFor({ timeout: 60_000 });
-    if (await unlock.isVisible()) { await unlock.fill(PASSWORD); await popup.getByRole("button", { name: "Unlock", exact: true }).click(); }
-    await popup.getByText(host).waitFor({ timeout: 60_000 }).catch(async (e) => { await shot("failed-popup", popup); throw e; });
+    const asker = popup.getByText(host, { exact: true }), locked = popup.getByRole("heading", { name: "Talon is locked" });
+    await asker.or(locked).first().waitFor({ timeout: 60_000 });
+    if (await locked.isVisible()) { await popup.getByLabel("Wallet password").fill(PASSWORD); await popup.getByRole("button", { name: "Unlock", exact: true }).click(); }
+    await asker.waitFor({ timeout: 60_000 }).catch(async (e) => { await shot("failed-popup", popup); throw e; });
     return popup;
   };
   let popup = await talonWindow("#c");

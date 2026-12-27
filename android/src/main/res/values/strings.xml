@@ -2,6 +2,7 @@
     <string name="site" translatable="false">https://quantum-wallet-green.vercel.app</string>
     <!-- The app vouches for the site, as the site does for the app. -->
     <string name="asset_statements" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://quantum-wallet-green.vercel.app\"}}]</string>
+    <string name="no_browser">Talon needs Chrome for this.</string>
     <string name="send">Send</string>
     <string name="receive">Receive</string>
     <string name="scan">Scan a code</string>

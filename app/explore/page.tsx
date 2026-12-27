@@ -13,7 +13,7 @@ export default function Page() {
       </Section>
       <Section title="Apps">
         <Row icon="link" label="Demo app" note="Try connecting Talon to a site" href="/try" />
-        <Row icon="globe" label="Talon on every site" note="Browser extension, for computers" href="/extension" />
+        <Row icon="globe" label="Talon on every site" note="On your phone and your computer" href="/extension" />
         <Row icon="pen" label="Add Talon to your app" note="One line of code" href="/apps" />
       </Section>
       <Section title="Learn">
