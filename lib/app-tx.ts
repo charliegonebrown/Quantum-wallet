@@ -43,8 +43,8 @@ const FORBIDDEN: Record<string, string> = {
 };
 /** Solana's own programs. They always do what an instruction says, whoever looks. */
 const PLAIN = new Set([SYSTEM, TOKEN, TOKEN_2022, ATA_PROGRAM.toBase58(), ...MEMOS]);
-/** Where the Token programs look for the owner, in each instruction that an owner signs. Further on are the keys of an owner that is several people. */
-const OWNER_AT: Record<number, number> = { 3: 2, 4: 2, 5: 1, 7: 2, 8: 2, 9: 2, 10: 2, 11: 2, 12: 3, 13: 3, 14: 2, 15: 2 };
+/** Where the Token programs look for the owner, in each instruction that an owner signs, and null in those that nobody does. Further on are the keys of an owner that is several people. */
+const OWNER_AT: Record<number, number | null> = { 3: 2, 4: 2, 5: 1, 7: 2, 8: 2, 9: 2, 10: 2, 11: 2, 12: 3, 13: 3, 14: 2, 15: 2, ...Object.fromEntries([0, 1, 2, 16, 17, 18, 19, 20, 21, 22, 23, 24].map((n) => [n, null])) };
 /** Programs that keep what people own in a form that names nobody, so that no account shows it. */
 const UNSEEN: Record<string, string> = { BGUMAp9Gq7iTEuizy4pqaxsTyUCBK68MDfK752saRPUY: "compressed NFTs" };
 const MAX_IXS = 12, MAX_KEYS = 32, MAX_DATA = 3000;
@@ -127,11 +127,16 @@ export type AppChanges = {
 type Spender = { to: string; amount: string } | null;
 type Shut = { mint: string; deposit: string };
 
-/** The programs that get the wallet's signature without Talon knowing all that they may do with it. */
+/**
+ * The programs that get the wallet's signature without Talon knowing all that they may do with it. A transaction says who signs it
+ * only once for all of its instructions, so a site's all have the wallet down as a signer wherever they name it.
+ */
 const strangersIn = (instructions: TransactionInstruction[], mine: Set<string>) => [...new Set(instructions.filter((ix) => {
-  const at = ix.keys.findIndex((k) => k.isSigner && mine.has(k.pubkey.toBase58())), program = ix.programId.toBase58();
-  if (at < 0 || program === PROGRAM_ID.toBase58()) return false;
-  return !PLAIN.has(program) || ((program === TOKEN || program === TOKEN_2022) && OWNER_AT[ix.data[0]] !== at);
+  const program = ix.programId.toBase58(), signs = (k?: TransactionInstruction["keys"][number]) => !!k?.isSigner && mine.has(k.pubkey.toBase58());
+  if (program === PROGRAM_ID.toBase58() || !ix.keys.some(signs)) return false;
+  if (program !== TOKEN && program !== TOKEN_2022) return !PLAIN.has(program);
+  const at = OWNER_AT[ix.data[0]];
+  return at === undefined || (at !== null && !signs(ix.keys[at]));
 }).map((ix) => ix.programId.toBase58()))];
 
 /**

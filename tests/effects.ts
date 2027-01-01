@@ -29,6 +29,7 @@ let n = 0;
 const at = (before: State, after: State): Watched => ({ address: text(new Uint8Array(32).fill(200).fill(++n & 255, 0, 1).fill((n >> 8) & 255, 1, 2).fill(n >> 16, 2, 3)), before, after });
 const me = (before: State, after: State): Watched => ({ address: wallet.vector, before, after });
 const of = (...watched: Watched[]) => effects(watched, wallet, { there: true, signs: true });
+const known = (...watched: Watched[]) => effects(watched, wallet, { there: false, signs: false }).warnings, unsigned = (...watched: Watched[]) => effects(watched, wallet, { there: true, signs: false }).warnings;
 const quiet = (...watched: Watched[]) => { const e = of(...watched); return !e.refusal && !e.warnings.length && !e.allows.length; };
 
 check(token()!.data.length === 165 && mint(null)!.data.length === 82, "the test's accounts have the real sizes");
@@ -94,13 +95,16 @@ check(/control of a token/.test(of(at(mint(VECTOR), mint(THIEF))).refusal ?? "")
 check(warns(mint(VECTOR, 5n), mint(VECTOR, 6n), /makes more/), "more made of a token that the wallet controls");
 check(quiet(at(mint(FRIEND, 5n), mint(FRIEND, 6n))) && warns(mint(VECTOR), mint(VECTOR), /could also change a token/), "more made of somebody else's, and one of its own within reach");
 
+// What others let the wallet spend.
+const lent = (amount: bigint) => token({ owner: FRIEND, delegate: VECTOR, delegated: 50n, amount });
+check(warns(lent(90n), lent(40n), /spends tokens that someone else lets you/) && warns(lent(90n), lent(90n), /could also spend tokens that someone else/) && !unsigned(at(lent(90n), lent(90n))).length, "tokens of someone else that the wallet may spend");
+
 // What other programs keep for the wallet.
 check(warns(held(VECTOR), held(THIEF), /gives away/) && warns(held(VECTOR), null, /gives away/) && warns(held(SYS), held(null), /gives away/), "something held elsewhere that is closed or given away");
 check(warns(held(VECTOR), { ...held(VECTOR)!, owner: text(THIEF) }, /gives away/), "or that changes its program");
 check(warns(held(VECTOR), held(VECTOR, 10n, 9), /can't read/) && warns(held(VECTOR), held(VECTOR, 9n), /can't read/), "something held elsewhere that changes, or loses SOL");
 check(warns(held(VECTOR), held(VECTOR), /could also change something/) && warns(held(VECTOR), held(VECTOR, 11n), /could also change something/), "or is only within reach: another time it may");
 check(quiet(at(held(FRIEND), held(THIEF))), "and nothing said of what isn't the wallet's");
-const known = (...watched: Watched[]) => effects(watched, wallet, { there: false, signs: false }).warnings, unsigned = (...watched: Watched[]) => effects(watched, wallet, { there: true, signs: false }).warnings;
 check(!known(at(held(VECTOR), held(VECTOR)), at(mint(VECTOR), mint(VECTOR)), at(token({ state: 2 }), token({ state: 2 }))).length && known(at(held(VECTOR), held(VECTOR, 10n, 9))).length === 1, "Solana's own programs do what they say, so only what does happen is worth a word");
 check(unsigned(at(mint(VECTOR), mint(VECTOR)), at(token({ state: 2 }), token({ state: 2 })), at(null, token({ state: 2, amount: 1n }))).length === 3 && !unsigned(at(held(VECTOR), held(VECTOR))).length, "a program without the wallet's signature can hide what the site's own instructions do, but gets at nothing in other programs");
 

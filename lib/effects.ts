@@ -128,7 +128,11 @@ export function effects(watched: Watched[], wallet: { vector: string; system: st
       continue;
     }
     if (a && !b && usual(address, a.mint, after!.owner)) refuse("It opens one of your token accounts and hands it to someone else.");
-    // Someone else's token account: what it gains or loses is theirs.
+    // Someone else's token account: what it gains or loses is theirs. But this wallet may be let into it.
+    if (b?.delegate && mine.has(b.delegate)) {
+      if (!a || a.amount < b.amount) warnings.add("It spends tokens that someone else lets you spend.");
+      else if (strange.signs) warnings.add(`It could also spend tokens that someone else lets you spend. ${BEYOND}`);
+    }
     if (b || a) continue;
     if (!before) continue;
     // Anything else that names this wallet is something it holds: a token it made, a name, a place in some other program.

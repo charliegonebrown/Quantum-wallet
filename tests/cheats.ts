@@ -250,6 +250,9 @@ await honest("a payment", [token12(pool, 7n)], nothing, (c) => change(c, USDC) =
 await honest("a swap", [all], (w, sign) => { sign(move(mine, theirs, usdc)); w.get(id(wrapped))!.data.set(u64(6_000_000_000n), 64); w.get(id(wrapped))!.lamports += 1_000_000_000n; }, (c) => change(c, USDC) === "-1000000000" && change(c, WSOL) === "1000000000" && c.strangers.join() === id(EVIL));
 await honest("one that gets a little worse", [all], (w, sign, landing) => { sign(move(mine, theirs, usdc)); w.get(id(wrapped))!.data.set(u64(landing ? 5_960_000_000n : 6_000_000_000n), 64); w.get(id(wrapped))!.lamports += 1_000_000_000n; }, (c) => change(c, WSOL) === "1000000000");
 await honest("one that leaves crumbs of a token on the way, and then a few less", [all], (w, sign, landing) => { sign(move(mine, theirs, usdc)); w.get(id(empty))!.data.set(u64(landing ? 2n : 3n), 64); }, (c) => change(c, EMPTY) === "3");
+/** As it comes out of a site's transaction: there the wallet signs wherever it is named. */
+const asGiven = (ix: TransactionInstruction) => new TransactionInstruction({ programId: ix.programId, data: ix.data, keys: ix.keys.map((k) => ({ ...k, isSigner: k.pubkey.equals(me) })) });
+await honest("wrapped SOL that is unwrapped", [asGiven(beside(close(wrapped, me)))], nothing, (c) => BigInt(c.sol) === 5_000_000_000n + RENT - 5000n && !c.strangers.length && !c.shut.length);
 await honest("a payment, and a shop that takes note of it", [token12(pool, 7n), unsigned(calls(pool))], nothing, (c) => change(c, USDC) === "-7" && !c.strangers.length);
 await honest("one that opens an account on the way, and closes it", [all], (w, sign) => { open(w, LATER); sign(close(later, me)); }, (c) => BigInt(c.sol) > 0n && c.shut.length === 1);
 await honest("one that opens an account for what comes", [all], (w) => { open(w, LATER); w.get(id(later))!.data.set(u64(9n), 64); }, (c) => change(c, LATER) === "9" && c.shut.length === 0);

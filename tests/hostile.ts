@@ -241,6 +241,9 @@ if (process.env.HOSTILE) {
   await send([createTokenAccount(payer.publicKey, me, SOL), createTokenAccount(payer.publicKey, thief, SOL), SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: mySol, lamports: 700_000 })]);
   const uncounted = await look([token(Uint8Array.of(17), [mySol, false, true]), token(Uint8Array.of(3, ...u64(700_000n)), [mySol, false, true], [theirSol, false, true], [me, true, false])]);
   check(!uncounted.changes?.tokens?.length && /takes SOL out/.test(uncounted.changes?.warnings?.join() ?? ""), "and SOL that somebody sent there, which no balance shows yet");
+  const closing = new TransactionMessage({ payerKey: me, recentBlockhash: (await connection.getLatestBlockhash()).blockhash, instructions: [token(Uint8Array.of(9), [mySol, false, true], [me, false, true], [me, true, false])] }).compileToV0Message();
+  const unwrap = await bring(new VersionedTransaction(closing).serialize()), plainly = await look(unwrap);
+  check(unwrap[0].keys[1].isSigner && plainly.changes?.sol === String(room + 700_000 - 5000) && !plainly.changes.strangers.length && !plainly.changes.warnings.length, `unwrapping it involves no stranger  (${plainly.error ?? plainly.changes.sol})`);
 
   // One who was shown may spend 50. A program that lets the thief in after that has done so in vain.
   const swap = await trap([], [admit(mine, thief)]), both = [allow(first, 50n), ...swap.ixs], one = await look(both);
