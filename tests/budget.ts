@@ -89,7 +89,7 @@ check(site.status === 200 && (await balance(shared.publicKey)) === held, `a site
 // An emergency doesn't wait for it.
 const asked = await operate(MAIN, { type: "requestTransfer", vault, to: other.address, amount: "5000000" }, owner);
 await until(async () => (await state()).waiting !== null, `something that waits (${asked.error ?? "sent"})`);
-const step = await signed(ONE, { type: "freeze", vault, frozen: true }, safe), rival = await signed(ONE, { type: "cancel", vault }, safe);
+const step = await signed(ONE, { type: "freeze", vault, frozen: true }, safe), rival = await signed(ONE, { type: "cancel", vault, id: String((await state()).waiting!.id) }, safe);
 const freeze = await relay(ONE, step);
 check(freeze.status === 200, `the recovery key still freezes a vault  (${freeze.error ?? "sent"})`);
 // Only one of these can go through. The others would fail on Solana, each for a fee.

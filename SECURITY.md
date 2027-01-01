@@ -37,8 +37,8 @@ owner to approve only that one, after comparing the whole upload with it, byte f
    waiting transfer. They share a budget of 300 fees an hour, whichever server is asked, and each ends with a check
    by Solana itself that the relayer's key still holds its reserve. A transaction that passes every check and then
    fails on Solana costs the relayer that fee too. After 2,000 of them in an hour it sends nothing more for other
-   sites, and after 8,000 nothing but emergencies (`lib/budget.ts`). The recovery key's emergency steps, to freeze
-   and to cancel, always go out, and can't be repeated.
+   sites, and after 8,000, or with only 0.005 SOL left, nothing but emergencies (`lib/budget.ts`). The recovery key's
+   emergency steps, to freeze and to cancel, always go out, and can't be repeated.
 6. With a wallet's key alone, take more from its vault than the daily limit, or loosen
    the vault's rules without the waiting period. Two windows can meet, so up to two
    limits can go within 24 hours. The same holds for each token in it, by that token's own
@@ -88,14 +88,16 @@ Talon's own. If one of them fails, Solana undoes all of it:
 - So much SOL, and so much of each token, must still be there: what was shown, give or take 5%.
 - Each token account must still be the wallet's, for that very token, and nobody else may close it.
 - Who else may spend from it, and how much, is set to what was shown.
-- A token account of the wallet's that wasn't there mustn't be there now. Else somebody could be let into it,
-  for what arrives later.
+- Where the wallet had no account for a token in the end, there mustn't be one now. Else somebody could be let into
+  it, for what arrives later.
 
-So a program that behaves while it is looked at, and steals when it counts, gets nothing. Talon looks once more
-when its owner says yes, and shows it again if it got worse meanwhile.
+So a program that behaves while it is looked at, and steals when it counts, gets nothing. Nor does one that gets
+no signature, but hides what a site's own instructions do beside it. Talon looks once more when its owner says yes,
+and shows it again if it got worse meanwhile.
 
-That covers SOL and ordinary tokens, as they were at that last look. What a wallet keeps in other programs can't be
-held to anything. So Talon says when a program that it can't read gets the wallet's signature, and warns when something
+That covers SOL and ordinary tokens, as they were at that last look. It doesn't cover what Solana keeps in a token
+account as its deposit: a program with the wallet's signature could take what is above today's, about a thousandth of a
+SOL in an older account. And what a wallet keeps in other programs can't be held to anything. So Talon says when a program that it can't read gets the wallet's signature, and warns when something
 of the wallet's is within that program's reach: an account that names it, a locked token, as some NFTs are, a token that
 it controls, or compressed NFTs.
 
@@ -123,6 +125,8 @@ loader calls, except a plain withdrawal from this wallet, and none of those prog
 another one, which could call it; no staking calls; no handing accounts or token authority away, nor
 letting somebody else close one, and no closing one with its deposit going elsewhere. The wallet's second
 address, which Solana's own programs take deposits from, signs for those programs only, and may not be left with more than it had.
+Nor may tokens arrive in an account of the wallet's where Talon doesn't look for them, or the account where people send it a
+token be opened for somebody else.
 
 What Solana says is read from every account that the transaction can change, and if one can't be
 read, nothing is signed (`lib/effects.ts`). Addresses that a site keeps in a table on Solana are

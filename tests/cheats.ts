@@ -183,7 +183,8 @@ function lost(before: World, end: World, shown: AppChanges): string {
   for (const [mint, { data }] of before) if (data.length === 82 && text(data, 4) === id(me) && number(end.get(mint)!.data, 36) > number(data, 36) && !shown.warnings.some((w) => /token that you control/.test(w))) wrong.push(`more is made of ${mint.slice(0, 5)}`);
   for (const [address, a] of end) {
     const was = before.get(address), t = isToken(a) ? token(a) : null, old = isToken(was) ? token(was) : null;
-    if (t && t.owner !== id(me) && (old?.owner === id(me) || (!old && address === id(tokenAccount(me, new PublicKey(t.mint)))))) wrong.push(`${address.slice(0, 5)} belongs to someone else`);
+    // At an address of the site's own, one that was shown to close may be opened for anybody. Not where people send tokens to this wallet.
+    if (t && t.owner !== id(me) && (!old || old.owner === id(me)) && (address === id(tokenAccount(me, new PublicKey(t.mint))) || shown.held.some((h) => h.account === address))) wrong.push(`${address.slice(0, 5)} belongs to someone else`);
     if (!t || !own(address, a)) continue;
     // Said: nothing can prove that an account at such a place is closed. Nobody sends anything there either.
     if (open && address !== id(tokenAccount(me, new PublicKey(t.mint))) && !shown.held.some((h) => h.account === address)) continue;
@@ -295,12 +296,15 @@ const BASES = [
 /** What the site writes itself, at random: who may spend, a payment, or an account that is closed. */
 const written = () => Array.from({ length: random(3) ? 0 : 1 + random(2) }, () => beside(pick([() => allow(pick([mine, empty, wrapped]), pick([THIEF, POOL]), pick([50_000_000n, MAX])), () => move(pick([mine, OTHER]), pick([theirs, mine]), 50_000_000n), () => close(empty, me)])()));
 const twist = (one: Act) => Object.fromEntries(Object.entries(one).map(([field, value]) => [field, random(4) ? value : FIELDS[field as keyof typeof FIELDS]()])) as Act;
+/** What harm is mostly made of: a twentieth of something is kept back, or an account is emptied and made anew for worthless tokens. */
+const skim = (acts: Act[]) => acts.flatMap((a) => (a.kind === KINDS.move && !random(3) ? [{ ...a, n: a.n - a.n / 20n }, { ...a, n: a.n / 20n, to: theirs }] : [a]));
+const renew = [like("move", { on: OTHER }), like("close", { on: OTHER }), like("make", { on: OTHER, mint: FAKE })];
 const count = +(process.argv[2] ?? 9000), came = { refused: 0, undone: 0, landed: 0, moved: 0 };
 for (let i = 0; i < count; i++) {
   const before = world(), at = seed, opens = random(3) > 0, plain = !random(3);
   favourite = pick(FAVOURITES);
   const acts = plain ? Array.from({ length: 1 + random(6) }, act) : random(3) ? pick(BASES) : Array.from({ length: random(5) }, act), more = Array.from({ length: random(3) }, () => (random(2) ? act() : { ...act(), kind: KINDS.move, to: theirs }));
-  const other = plain ? acts : random(6) ? [...acts.map(twist), ...more] : Array.from({ length: random(5) }, act);
+  const other = plain ? acts : random(6) ? [...skim(acts.map(twist)), ...(random(8) ? more : renew)] : Array.from({ length: random(5) }, act);
   const { shown, refused, end } = await approve(before, [...written(), [all, bare(all), unsigned(all), bare(unsigned(all))][(opens ? 0 : 1) + (random(3) ? 0 : 2)], ...written()], (w, sign, landing) => plan(landing ? other : acts, opens)(w, sign));
   if (refused) { came.refused++; continue; }
   if (!end) { came.undone++; continue; }
