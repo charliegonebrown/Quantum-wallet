@@ -5,13 +5,13 @@
  *
  *   APP_URL=http://localhost:3000 RPC_URL=http://localhost:8899 PAYER_FILE=key.json bun tests/hostile.ts
  *
- * PROVE=1 also sends what the first one shows, and says what is left.
+ * HOSTILE names a program (tests/hostile) that does nothing while somebody looks.
  */
 import { readFileSync } from "node:fs";
 import { Connection, Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { VALID_SLOTS, falconAccount } from "../lib/account";
-import { encodeIx, prepareApp } from "../lib/app-tx";
+import { encodeIx, limitsOf, prepareApp, type Limits } from "../lib/app-tx";
 import { toBase64 } from "../lib/encoding";
 import { TOKEN_PROGRAM, createTokenAccount, tokenAccount } from "../lib/token";
 import { fetchVectorAccount } from "../lib/vector/index";
@@ -61,12 +61,17 @@ const relay = async (body?: object) => {
 await relay({ action: "activate", publicKey: toBase64(publicKey) });
 await until(async () => (await connection.getAccountInfo(me))?.data.length === 1136, "turning the wallet on");
 
-/** Signs what a site asks for, as Talon does, and has the relayer show it or send it. */
-async function ask(instructions: TransactionInstruction[], preview = true) {
+/** What Talon shows of what a site asks for. Nothing is signed for it. */
+const look = (instructions: TransactionInstruction[]) => relay({ action: "look", publicKey: toBase64(publicKey), instructions: instructions.map(encodeIx) });
+/** Signs it with what was shown, as Talon does, and has the relayer send it. `change` is made to the request after that. */
+async function approve(instructions: TransactionInstruction[], limits: Limits, change: object = {}) {
   const { payer: feePayer } = await relay(), { nonce } = await fetchVectorAccount(connection, me), validUntil = BigInt(await connection.getSlot()) + BigInt(VALID_SLOTS);
-  const { messages } = prepareApp({ publicKey, nonce, validUntil, feePayer, instructions });
-  return relay({ action: "app", ...(preview && { preview }), feePayer, publicKey: toBase64(publicKey), nonce: toBase64(nonce), validUntil: String(validUntil), instructions: instructions.map(encodeIx), falconSignature: toBase64(falcon.sign(messages[0], secretKey)) });
+  const { messages } = prepareApp({ publicKey, nonce, validUntil, feePayer, instructions, limits });
+  const answer = await relay({ action: "app", feePayer, publicKey: toBase64(publicKey), nonce: toBase64(nonce), validUntil: String(validUntil), instructions: instructions.map(encodeIx), limits, falconSignature: toBase64(falcon.sign(messages[0], secretKey)), ...change });
+  if (answer.signature) await until(async () => ["confirmed", "finalized"].includes((await connection.getSignatureStatuses([answer.signature])).value[0]?.confirmationStatus ?? ""), "a transaction that the wallet signed");
+  return answer;
 }
+const delegated = async () => (await connection.getAccountInfo(mine))!.data[72] === 1;
 const left = async () => new DataView(Uint8Array.from((await connection.getAccountInfo(mine))!.data).buffer).getBigUint64(64, true);
 const take = (amount: bigint) => token(Uint8Array.of(3, ...u64(amount)), [mine, false, true], [theirs, false, true], [me, true, false]);
 const change = (answer: any) => answer.changes?.tokens?.find((t: any) => t.mint === mint.publicKey.toBase58())?.change;
@@ -74,40 +79,85 @@ const change = (answer: any) => answer.changes?.tokens?.find((t: any) => t.mint 
 // Forty accounts that mean nothing, then the one that matters. The Token program reads the first and ignores the rest.
 const noise = async (count: number) => token(Uint8Array.of(21), [mint.publicKey, false, false], ...(await Promise.all(Array.from({ length: count }, async (): Promise<[PublicKey, boolean, boolean]> => [await someone(), false, true]))));
 const hidden = [await noise(25), await noise(20), take(1_000_000_000n)];
-const shown = await ask(hidden);
-console.log(`      behind 45 other accounts, Talon is told: ${JSON.stringify(shown).slice(0, 300)}`);
-if (process.env.PROVE) {
-  const sent = await ask(hidden, false);
-  await until(async () => (await left()) === 0n, `the transfer (${JSON.stringify(sent).slice(0, 200)})`);
-  console.log(`      approved, and sent: the wallet has ${await left()} of its 1000000000 left`);
-}
+const shown = await look(hidden);
 check(change(shown) === "-1000000000", "tokens that leave are shown, however many other accounts come first");
-check(change(await ask([take(5n), await noise(25), await noise(20)])) === "-5", "and wherever in the transaction they are");
+check(change(await look([take(5n), await noise(25), await noise(20)])) === "-5", "and wherever in the transaction they are");
 
 // Who may spend the wallet's tokens.
-const approve = (to: PublicKey, amount: bigint) => token(Uint8Array.of(4, ...u64(amount)), [mine, false, true], [to, false, false], [me, true, false]);
+const allow = (to: PublicKey, amount: bigint) => token(Uint8Array.of(4, ...u64(amount)), [mine, false, true], [to, false, false], [me, true, false]);
 const first = await someone(), allows = (answer: any) => answer.changes?.allows?.map((a: any) => `${a.to}/${a.amount}/${a.decimals}`).join();
-check(allows(await ask([approve(first, 50n)])) === `${first}/50/6`, "someone who may spend its tokens from now on is named, with how much");
-const sent = await ask([approve(first, 50n)], false);
-check(sent.status === 200, `the owner allows one to spend 50  (${sent.error ?? "sent"})`);
-await until(async () => (await connection.getAccountInfo(mine))!.data[72] === 1, "the approval");
-check(allows(await ask([approve(thief, 50n)])) === `${thief}/50/6`, "another in that one's place is named too");
-check(allows(await ask([approve(first, 51n)])) === `${first}/51/6`, "and so is the same one with more");
-check(allows(await ask([approve(first, 50n)])) === "", "but not one who may spend no more than before");
+const letIn = await look([allow(first, 50n)]);
+check(allows(letIn) === `${first}/50/6`, "someone who may spend its tokens from now on is named, with how much");
+const sent = await approve([allow(first, 50n)], limitsOf(letIn.changes));
+check(sent.status === 200 && (await delegated()), `the owner allows one to spend 50, and it stays so  (${sent.error ?? "sent"})`);
+check(allows(await look([allow(thief, 50n)])) === `${thief}/50/6`, "another in that one's place is named too");
+check(allows(await look([allow(first, 51n)])) === `${first}/51/6`, "and so is the same one with more");
+check(allows(await look([allow(first, 50n)])) === "", "but not one who may spend no more than before");
 
 // Things that Talon won't sign at all.
-const refused = async (what: string, instructions: TransactionInstruction[], why: RegExp) => { const { status, error } = await ask(instructions); check(status === 400 && why.test(error), `refused: ${what}  (${error})`); };
+const refused = async (what: string, instructions: TransactionInstruction[], why: RegExp) => { const { status, error } = await look(instructions); check(status === 400 && why.test(error), `refused: ${what}  (${error})`); };
 await refused("closing a token account, with its deposit to someone else", [take(1_000_000_000n), token(Uint8Array.of(9), [mine, false, true], [thief, false, true], [me, true, false])], /deposit/);
 await refused("handing over a token account", [token(Uint8Array.of(6, 2, 1, ...thief.toBytes()), [mine, false, true], [me, true, false])], /hand over/);
 await refused("handing over a token that the wallet controls", [token(Uint8Array.of(6, 0, 1, ...thief.toBytes()), [own.publicKey, false, true], [me, true, false])], /hand over/);
 const STAKE = new PublicKey("Stake11111111111111111111111111111111111111");
 await refused("the staking program", [new TransactionInstruction({ programId: STAKE, keys: [{ pubkey: await someone(), isSigner: false, isWritable: true }, { pubkey: me, isSigner: true, isWritable: false }], data: Buffer.from([4, 0, 0, 0, ...u64(1n)]) })], /staked SOL/);
 await refused("a program that is handed the staking program", [token(Uint8Array.of(21), [mint.publicKey, false, false], [STAKE, false, false])], /staked SOL/);
-const makes = await ask([token(Uint8Array.of(7, ...u64(9n)), [own.publicKey, false, true], [tokenAccount(thief, own.publicKey), false, true], [me, true, false])]);
+const makes = await look([token(Uint8Array.of(7, ...u64(9n)), [own.publicKey, false, true], [tokenAccount(thief, own.publicKey), false, true], [me, true, false])]);
 check(/makes more of a token/.test(makes.changes?.warnings?.join() ?? ""), "making more of a token that the wallet controls is said");
 
 // And what is harmless says nothing.
-const calm = await ask([take(1n)]);
+const calm = await look([take(1n)]);
 check(change(calm) === "-1" && !calm.changes.warnings.length && !calm.changes.allows.length, "an ordinary payment comes without a word of warning");
-console.log("Hostile transactions are shown for what they are.");
+const limits = limitsOf(calm.changes);
+const paid = await approve([take(1n)], limits);
+check(paid.status === 200 && (await left()) === 999_999_999n, `and is done as shown  (${paid.error ?? "sent"})`);
+
+// What was shown is signed too. Nobody can loosen it on the way.
+const again = await look([take(1n)]), strict = limitsOf(again.changes);
+for (const [what, changed] of [["less to be left", { ...strict, tokens: [] }], ["another to be let in", { ...strict, tokens: strict.tokens.map((t) => ({ ...t, unspendable: !t.unspendable })) }], ["less SOL", { ...strict, sol: "0" }]] as const) {
+  const { status, error } = await approve([take(1n)], strict, { limits: changed });
+  check(status === 400 && /signature doesn't match/.test(error), `refused: a request changed to allow ${what}`);
+}
+const old = await approve([take(1n)], strict, { limits: undefined });
+check(old.status === 400 && /was updated/.test(old.error), `a page from before this is told to reload  (${old.error})`);
+const wrong = await approve([take(1n)], { ...strict, tokens: strict.tokens.map((t) => ({ ...t, least: String(BigInt(t.least) + 1n) })) });
+check(wrong.status === 400 && /nothing was sent/.test(wrong.error) && (await left()) === 999_999_999n, `one token less than must be left, and Solana undoes it all  (${wrong.error})`);
+
+// A site's own program. While Talon looks it does nothing, and then it does.
+if (process.env.HOSTILE) {
+  const HOSTILE = new PublicKey(process.env.HOSTILE), empty = tokenAccount(me, own.publicKey);
+  await send([createTokenAccount(payer.publicKey, me, own.publicKey), SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: thief, lamports: 2_000_000 })]);
+  /** A transaction that calls it with the wallet's signature, and how to switch it on. */
+  const trap = async (data: number[], a: PublicKey, b: PublicKey, c: PublicKey) => {
+    const button = await someone();
+    return {
+      ixs: [new TransactionInstruction({ programId: HOSTILE, data: Buffer.from(data), keys: [{ pubkey: button, isSigner: false, isWritable: false }, { pubkey: TOKEN_PROGRAM, isSigner: false, isWritable: false }, ...[a, b, c].map((pubkey) => ({ pubkey, isSigner: pubkey.equals(me), isWritable: !pubkey.equals(me) }))] })],
+      spring: () => send([SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: button, lamports: 1_000_000 })]),
+    };
+  };
+  const everything = async () => `${await left()}/${await delegated()}/${Buffer.from((await connection.getAccountInfo(mine))!.data).toString("hex").slice(64, 128)}/${(await connection.getAccountInfo(empty))?.data.length}/${Buffer.from((await connection.getAccountInfo(mine))!.data).readUInt32LE(129)}`;
+  // Nobody may spend from this one now, so that a new one shows.
+  await approve([token(Uint8Array.of(5), [mine, false, true], [me, true, false])], limitsOf((await look([token(Uint8Array.of(5), [mine, false, true], [me, true, false])])).changes));
+  const whole = [3, ...u64(999_999_999n)];
+  for (const [what, data, a, b, c] of [
+    ["take the tokens", whole, mine, theirs, me],
+    ["let the thief spend them", [4, ...u64(2n ** 64n - 1n)], mine, thief, me],
+    ["hand over the account", [6, 2, 1, ...thief.toBytes()], mine, me, thief],
+    ["let the thief close it", [6, 3, 1, ...thief.toBytes()], mine, me, thief],
+    ["close one and keep its deposit", [9], empty, thief, me],
+  ] as [string, number[], PublicKey, PublicKey, PublicKey][]) {
+    const { ixs, spring } = await trap(data, a, b, c), seen = await look(ixs);
+    check(seen.status === 200 && seen.changes.sol === "-5000" && !seen.changes.tokens.length && !seen.changes.allows.length, `a program that will ${what} does nothing while Talon looks`);
+    const then = await everything();
+    await spring();
+    const { status, error } = await approve(ixs, limitsOf(seen.changes));
+    check((await everything()) === then, `then it tries, and Solana doesn't let it  (${status === 200 ? "undone at the end" : error})`);
+  }
+  // That it isn't the program that fails: signed without what was shown, the same transaction empties the wallet.
+  const { ixs, spring } = await trap(whole, mine, theirs, me);
+  await spring();
+  await approve(ixs, { sol: "0", tokens: [] });
+  check((await left()) === 0n, "without what Talon signs along, the tokens would be gone");
+}
+console.log("Hostile transactions are shown for what they are, and held to it.");
 process.exit(0);

@@ -100,15 +100,30 @@ export function Chip({ children, onClick, href, label, on }: { children: React.R
 }
 /** 16px text, so a phone doesn't zoom in on it. A password can be shown while it's typed. */
 export function Field({ label, side, type, ...p }: { label: string; side?: React.ReactNode } & React.InputHTMLAttributes<HTMLInputElement>) {
-  const id = useId(); const [shown, setShown] = useState(false); const secret = type === "password";
+  const id = useId(), box = useRef<HTMLInputElement>(null); const [shown, setShown] = useState(false); const secret = type === "password";
+  // React writes what is typed into the page's markup as well, where a password has no business.
+  useEffect(() => { if (secret) box.current?.removeAttribute("value"); });
   return (
     <div>
       <label htmlFor={id} className="mb-2 block text-sm text-mute">{label}</label>
       <div className="flex items-center rounded-2xl border border-raised bg-ink pr-1.5 focus-within:border-silver">
-        <input {...(secret && { autoCapitalize: "none", autoCorrect: "off", spellCheck: false })} {...p} id={id} type={secret && shown ? "text" : type} className="h-14 min-w-0 flex-1 bg-transparent pl-4 pr-2 text-base text-bone outline-none" />
+        <input {...(secret && { autoCapitalize: "none", autoCorrect: "off", spellCheck: false })} {...p} ref={box} id={id} type={secret && shown ? "text" : type} className="h-14 min-w-0 flex-1 bg-transparent pl-4 pr-2 text-base text-bone outline-none" />
         {secret && <button type="button" onClick={() => setShown(!shown)} aria-label={shown ? "Hide what you typed" : "Show what you typed"} className="grid h-11 w-11 shrink-0 place-items-center text-mute"><Icon n={shown ? "eyeOff" : "eye"} /></button>}
         {side}
       </div>
+    </div>
+  );
+}
+/** A strong password for someone who would rather not think of one. They type it once more themselves, so it is written down. */
+export function Suggest({ use }: { use: (words: string) => void }) {
+  const [words, setWords] = useState("");
+  const make = async () => { const made = (await import("@/lib/words")).sixWords(); setWords(made); use(made); };
+  if (!words) return <button type="button" onClick={make} className="-mt-3 min-h-11 text-sm font-semibold text-silver">Make a strong one for me</button>;
+  return (
+    <div className="rounded-2xl bg-panel p-4">
+      <p aria-label="Your new password" className="select-all font-display text-xl font-medium leading-snug">{words}</p>
+      <p className="mt-2 text-sm text-mute">Write these six words down, in this order. Then type them below.</p>
+      <button type="button" onClick={make} className="mt-1 min-h-11 text-sm font-semibold text-silver">Make another</button>
     </div>
   );
 }

@@ -45,11 +45,26 @@ async function passwordKey(password: string, salt: Uint8Array<ArrayBuffer>) {
   );
 }
 
+/** What people who guess try first, also with 0 for o and the like. Each counts for one character, however long it is. */
+const GUESSED = /pass(word|wort|code|phrase)?|qwert[yz]?|azerty|uiop|asdf(gh|ghjkl)?|zxcv(bnm?)?|iloveyou|love|letmein|welcome|admin|login|master|secret|monkey|dragon|football|baseball|sunshine|princess|superman|batman|shadow|michael|jessica|charlie|jordan|liverpool|chelsea|arsenal|barcelona|madrid|jesus|blessed|nigeria|lagos|america|london|bitcoin|ethereum|solana|crypto|wallet|talon|falcon|quantum|money/g;
+const SWAPPED: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", $: "s", "!": "i" };
+/** How long a password is to someone who guesses: words they know, dates and runs like abcd or 4321 hardly count. */
+function strength(password: string): number {
+  const text = password.toLowerCase(), plain = text.replace(/[013457@$!]/g, (c) => SWAPPED[c]);
+  const known = [...plain.matchAll(GUESSED)].reduce((sum, [word]) => sum + word.length - 1, 0);
+  let length = text.length - known;
+  for (const [digits] of text.matchAll(/\d{3,}/g)) length -= Math.floor(digits.length / 2);
+  for (let i = 2, run = 0; i < text.length; i++) {
+    const step = text.charCodeAt(i) - text.charCodeAt(i - 1);
+    run = Math.abs(step) <= 1 && step === text.charCodeAt(i - 1) - text.charCodeAt(i - 2) ? run + 1 : 0;
+    if (run) length--;
+  }
+  return length;
+}
 /** What is wrong with a new password, if anything. The backup file can be guessed at offline, for years. */
 export function weakness(password: string): string {
   if (password.length < MIN_PASSWORD) return `Use at least ${MIN_PASSWORD} characters. A few random words work well.`;
-  if (new Set(password.toLowerCase()).size < 6 || /^[\d\s.+-]+$/.test(password)) return "Too easy to guess. Try four random words.";
-  if (/^(.{1,5})\1+$/i.test(password) || /password|qwerty|12345678/i.test(password)) return "Too easy to guess. Try four random words.";
+  if (new Set(password.toLowerCase()).size < 6 || /^(.{1,7})\1+$/i.test(password) || /^[\d\s!-/:-@[-`{-~]+$/.test(password) || strength(password) < 10) return "Too easy to guess. Try six random words.";
   return "";
 }
 
@@ -216,7 +231,7 @@ let listCache: { active: Stored | null; others: Stored[]; value: Stored[] } = { 
 export function readWallets(): Stored[] {
   const active = readStored(), others = readOthers();
   if (active !== listCache.active || others !== listCache.others) {
-    const value = (active ? [active, ...others] : others).map((w, i) => ({ ...w, name: w.name ?? `Wallet ${i + 1}` }));
+    const value = (active ? [active, ...others.filter((w) => w.address !== active.address)] : others).map((w, i) => ({ ...w, name: w.name ?? `Wallet ${i + 1}` }));
     listCache = { active, others, value };
   }
   return listCache.value;
@@ -225,9 +240,16 @@ export function readWallets(): Stored[] {
 /** Asks the browser not to clear any of this when space runs low. One that sees Talon used often agrees, without asking anyone. */
 export const askToKeep = () => void navigator.storage?.persist?.().catch(() => {});
 
+/**
+ * The app can be stopped between any two of these lines, and a key may exist
+ * nowhere else. So every wallet is beside the one in use first, that one too.
+ * It may be there twice for a moment, and never be missing. Reading skips the copy.
+ */
 function save(active: Stored | null, others: Stored[]) {
-  if (active) localStorage.setItem(STORAGE_KEY, JSON.stringify(active));
-  else localStorage.removeItem(STORAGE_KEY);
+  if (active) {
+    localStorage.setItem(OTHERS, JSON.stringify([active, ...others]));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(active));
+  } else localStorage.removeItem(STORAGE_KEY);
   if (others.length) localStorage.setItem(OTHERS, JSON.stringify(others));
   else localStorage.removeItem(OTHERS);
   askToKeep();
@@ -246,7 +268,7 @@ export function store(vault: Stored) {
     throw new Error("There is already a wallet on this device. Reload the page.");
   }
   markUnlocked(); // First: saving makes the app look again at whether it is locked.
-  save({ ...vault, name: vault.name ?? current?.name ?? freeName(readWallets()) }, readOthers());
+  save({ ...vault, name: vault.name ?? current?.name ?? freeName(readWallets()) }, readOthers().filter((w) => w.address !== vault.address));
 }
 
 /** Adds a wallet and starts using it. One already here is used instead. */

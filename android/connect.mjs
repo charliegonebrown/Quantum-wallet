@@ -99,7 +99,7 @@ async function talonSays(text, at = "/connect") {
   if (locked === "yes") { await page.type(PASSWORD); await page.press("Unlock"); await page.says(text); }
   return page;
 }
-const approve = async (page) => { await page.type(PASSWORD); await page.press("Sign and check"); await page.press("Approve"); };
+const approve = async (page) => { await page.type(PASSWORD); await page.press("Approve"); };
 const payment = async (from, to, lamports) => Buffer.from(new VersionedTransaction(new TransactionMessage({ payerKey: from, recentBlockhash: (await connection.getLatestBlockhash()).blockhash, instructions: [SystemProgram.transfer({ fromPubkey: from, toPubkey: to, lamports })] }).compileToV0Message()).serialize()).toString("base64");
 const stranger = async () => (await Keypair.generate()).publicKey;
 const arrives = (to, lamports) => until("the payment", async () => Number(await connection.getBalance(to)) === lamports, 40).then(() => true, () => false);
@@ -142,7 +142,7 @@ try {
 
   const friend = await stranger();
   await site.ask("pay", { payloads: [await payment(me, friend, 1_000_000)] });
-  talon = await talonSays("This site asks you to approve"); await talon.says("Sign and check", 90); await shot("p5-send");
+  talon = await talonSays("This site asks you to approve"); await talon.says("Solana checked it", 90); await shot("p5-send");
   await approve(talon);
   answer = await site.answer();
   check(answer.signature === 64 && (await arrives(friend, 1_000_000)), "a payment that the site asks for is approved in Talon, and arrives");

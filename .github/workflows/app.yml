@@ -19,6 +19,8 @@ env:
   VECTOR_ID: 4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn
   FALCON_ID: Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE
   GUARD_ID: G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR
+  # Only ever on the tests' private copy of Solana.
+  HOSTILE: DJ78jWXqqWN7sKQNCNKueJ3w6gyMabzHkhPPEortYEJh
 
 jobs:
   # Everything, on a private copy of Solana. It costs no test SOL, touches
@@ -50,14 +52,27 @@ jobs:
       # As it goes live, first: this one must build too.
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
+      # What a site with bad intentions might bring along (tests/hostile).
+      - if: matrix.start == 'new'
+        id: hostile
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: hostile.so
+          key: hostile-${{ hashFiles('tests/hostile/**', 'scripts/install-solana.sh') }}
+      - if: matrix.start == 'new' && steps.hostile.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+          (cd tests/hostile && cargo build-sbf --arch v3 -- --locked)
+          cp tests/hostile/target/deploy/hostile.so hostile.so
       - name: Start a private copy of Solana
         run: |
           node tests/usdc.mjs > usdc.json
+          if [ -f hostile.so ]; then hostile="--bpf-program $HOSTILE hostile.so"; fi
           if [ "${{ matrix.start }}" = live ]; then
             export GUARD_SO=live-guard.so
             for _ in 1 2 3 4; do solana program dump -u https://api.devnet.solana.com "$GUARD_ID" "$GUARD_SO" && break; sleep 10; done
           fi
-          scripts/private-solana.sh --account - usdc.json --clone-upgradeable-program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s
+          scripts/private-solana.sh --account - usdc.json --clone-upgradeable-program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s ${hostile:-}
       - name: Build the app for it, and start two copies
         run: |
           npm run build
@@ -70,15 +85,33 @@ jobs:
           for port in 3000 3001; do for _ in $(seq 30); do curl -sf "localhost:$port" > /dev/null && break; sleep 1; done; done
         env:
           NEXT_PUBLIC_RPC_URL: http://localhost:8899
-      - name: Transactions that sites try to hide something in
+      - name: Transactions that sites try to hide something in, and links that lead inside
         if: matrix.start == 'new'
         run: |
           bun tests/effects.ts
           bun tests/hostile.ts
+          bun tests/outside.ts
         env:
           APP_URL: http://localhost:3000
           RPC_URL: http://localhost:8899
           PAYER_FILE: test-keypair.json
+      # Two servers with one fee key, as on Vercel, where each request may meet another one.
+      - name: What the relayer gives away, over all servers
+        if: matrix.start == 'new'
+        run: |
+          key="$RUNNER_TEMP/keys/shared.json"; solana-keygen new --no-bip39-passphrase --silent -o "$key"
+          solana airdrop 1 "$(solana-keygen pubkey "$key")" --url localhost
+          for port in 3002 3003; do RELAYER_KEY="$(cat "$key")" nohup npx next start -p $port > "server-$port.log" 2>&1 & done
+          for port in 3002 3003; do for _ in $(seq 30); do curl -sf "localhost:$port" > /dev/null && break; sleep 1; done; done
+          bun tests/budget.ts || { tail -20 server-3002.log server-3003.log; false; }
+          pkill -f "next start -p 300[23]" || true
+        env:
+          APP_URL: http://localhost:3000
+          ONE_URL: http://localhost:3002
+          TWO_URL: http://localhost:3003
+          RPC_URL: http://localhost:8899
+          PAYER_FILE: test-keypair.json
+          SPENT_FILE: ${{ runner.temp }}/keys/shared.json
       - run: scripts/install-browsers.sh
       - name: Test the app in a browser
         run: node tests/app.mjs

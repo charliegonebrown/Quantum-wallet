@@ -6,8 +6,8 @@ import { LoadingScreen } from "@/components/loader";
 import { Sign } from "@/components/sign";
 import { Behind, useOpenLock } from "@/components/lock";
 import { Mark } from "@/components/mark";
-import { Avatar, Btn, Fault, Icon, Notice } from "@/components/ui";
-import { addSite, checkApp, importTransaction, isConnected, signApp } from "@/lib/app-client";
+import { Avatar, Btn, Icon, Notice } from "@/components/ui";
+import { addSite, importTransaction, isConnected, lookAt, signApp } from "@/lib/app-client";
 import type { AppChanges } from "@/lib/app-tx";
 import { KNOWN } from "@/lib/token";
 import { formatUnits } from "@/lib/units";
@@ -16,7 +16,7 @@ import { NETWORK_FEE } from "@/lib/account";
 import { waitFor } from "@/lib/chain";
 import { hearPhone, leavePhone, tellPhone } from "@/lib/phone";
 import { MEMOS, isNonce, noteFor, rememberSignIn } from "@/lib/sign-in";
-import { deliver, short, useWalletState, type Signed } from "@/lib/wallet";
+import { deliver, short, useWalletState } from "@/lib/wallet";
 
 type Asked = { id: string } & ({ type: "connect" } | { type: "sign-in"; nonce: string } | { type: "message" } | { type: "send"; address: string; transaction: string });
 /** Only Talon's Android app says these: an app's name, which Solana the site is on, and which of several transactions this is. */
@@ -157,7 +157,7 @@ function SignIn({ wallet, origin, host, nonce, answer }: { wallet: Stored; origi
   const no = () => answer({ error: "You declined in Talon." });
   const act = async (open: () => Promise<Uint8Array>) => {
     const note = new TransactionInstruction({ programId: new PublicKey([...MEMOS][0]), keys: [{ pubkey: new PublicKey(wallet.address), isSigner: true, isWritable: false }], data: Buffer.from(await noteFor(origin, wallet.address, nonce)) });
-    const signed = await signApp(wallet, [note], open), signature = await deliver(signed.body, wallet.address, signed.digest);
+    const signed = await signApp(wallet, [note], null, open), signature = await deliver(signed.body, wallet.address, signed.digest);
     if (!signature) throw new Error("The note was written, but Talon lost the receipt. Try again.");
     if ((await waitFor(signature)) === "failed") throw new Error("Solana refused the note. Try again.");
     rememberSignIn(signature, host);
@@ -196,11 +196,8 @@ function Connect({ wallet, origin, chain, answer }: { wallet: Stored; origin: st
   );
 }
 
-function Send({ wallet, request, answer, signed: tell }: { wallet: Stored; request: Extract<Request, { type: "send" }>; answer: (b: Reply) => void; signed: () => void }) {
-  const unlock = useOpenLock();
+function Send({ wallet, request, answer, signed }: { wallet: Stored; request: Extract<Request, { type: "send" }>; answer: (b: Reply) => void; signed: () => void }) {
   const [ixs, setIxs] = useState<TransactionInstruction[] | null>(null); const [why, setWhy] = useState("");
-  const [checked, setChecked] = useState<{ signed: Signed; changes: AppChanges } | null>(null);
-  const [busy, setBusy] = useState(""); const [fail, setFail] = useState(""); const [sent, setSent] = useState(false);
   const no = () => answer({ error: "You declined in Talon." });
   useEffect(() => {
     if (request.address !== wallet.address || !isConnected(request.origin, wallet.address)) return answer({ error: "not-connected" });
@@ -210,51 +207,48 @@ function Send({ wallet, request, answer, signed: tell }: { wallet: Stored; reque
     try { bytes = Uint8Array.from(atob(request.transaction), (c) => c.charCodeAt(0)); } catch { return setWhy("The app sent something that isn't a Solana transaction."); }
     importTransaction(wallet, bytes, request.origin).then(setIxs, (e) => setWhy((e as Error).message));
   }, [request, wallet]); // eslint-disable-line react-hooks/exhaustive-deps
-  const approve = async () => {
-    setBusy("Sending…"); setFail("");
-    try {
-      const signature = await deliver(checked!.signed.body, wallet.address, checked!.signed.digest);
-      if (!signature) throw new Error("It was sent, but Talon lost the receipt. Check your activity.");
-      setSent(true); answer({ signature });
-    } catch (e) { setFail((e as Error).message); }
-    setBusy("");
-  };
-  const symbol = (mint: string) => KNOWN[mint]?.symbol ?? `${mint.slice(0, 4)}…${mint.slice(-4)}`;
-  const sign = (v: bigint, decimals: number, s: string) => `${v > 0n ? "+" : "−"}${formatUnits(v < 0n ? -v : v, decimals)} ${s}`;
   if (why) return (
     <div className="mt-4 space-y-4"><Notice>{why}</Notice><Btn kind="ghost" onClick={() => answer({ error: why })}>Close</Btn></div>
   );
   if (!ixs) return <p className="mt-6 text-mute" aria-busy="true">Reading the transaction…</p>;
-  if (sent) return <p role="status" className="mt-6 flex items-center gap-2 font-display text-2xl font-semibold"><Icon n="check" />Sent</p>;
   const notes = ixs.filter((ix) => MEMOS.has(ix.programId.toBase58())).map((ix) => new TextDecoder().decode(ix.data));
-  const written = notes.length > 0 && (
-    <section aria-label="Note" className="rounded-[24px] bg-panel p-5">
-      <p className="text-sm text-mute">It writes this note on Solana, for anyone to read</p>
-      {notes.map((note, i) => <p key={i} className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap break-words">{note}</p>)}
-    </section>
-  );
-  if (!checked) return (
-    <div className="mt-4 space-y-4">
-      {written}
-      <p className="px-1 text-silver">Sign, and Talon asks Solana what this would do to your wallet. Nothing moves until you approve what it says.</p>
-      <On wallet={wallet} close={no}><Sign wallet={wallet} label="Sign and check" doing="Signing and checking…" act={async (open) => { const signed = await signApp(wallet, ixs, open); unlock(); tell(); setBusy("Checking…"); try { setChecked({ signed, changes: await checkApp(signed) }); } finally { setBusy(""); } }} back={no} /></On>
-    </div>
-  );
-  const { changes } = checked, sol = BigInt(changes.sol);
-  const rows = [...(sol !== 0n ? [sign(sol, 9, "SOL")] : []), ...changes.tokens.map((t) => sign(BigInt(t.change), t.decimals, symbol(t.mint)))];
   return (
     <div className="mt-4 space-y-4">
-      <section aria-label="What Solana says will happen" className="rounded-[24px] border border-raised p-5">
-        <p className="flex items-center gap-2 font-medium"><Icon n="check" s={18} />Solana checked it. Nothing has moved yet.</p>
-        <dl className="mt-3 flex justify-between gap-4"><dt className="text-mute">Your wallet</dt><dd className="text-right">{rows.length ? rows.map((r) => <span key={r} className="block">{r}</span>) : "No change"}</dd></dl>
-        <p className="mt-3 text-sm text-mute">Includes the {formatUnits(NETWORK_FEE, 9)} SOL network fee.</p>
-      </section>
-      {written}
-      {changes.allows.map((a) => <Notice key={`${a.mint}/${a.to}`}>{`It lets ${short(a.to)} spend ${BigInt(a.amount) >= NO_LIMIT ? "any amount" : `up to ${formatUnits(BigInt(a.amount), a.decimals)}`} of your ${symbol(a.mint)} later, without asking you.`}</Notice>)}
-      {changes.warnings.map((w) => <Notice key={w}>{w}</Notice>)}
-      <Fault>{fail}</Fault>
-      <Btn disabled={!!busy} onClick={approve}>{busy || "Approve"}</Btn>
-      <Btn kind="ghost" disabled={!!busy} onClick={no}>Reject</Btn>
+      {notes.length > 0 && (
+        <section aria-label="Note" className="rounded-[24px] bg-panel p-5">
+          <p className="text-sm text-mute">It writes this note on Solana, for anyone to read</p>
+          {notes.map((note, i) => <p key={i} className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap break-words">{note}</p>)}
+        </section>
+      )}
+      <On wallet={wallet} close={no}><Review wallet={wallet} ixs={ixs} answer={answer} signed={signed} refuse={setWhy} no={no} /></On>
     </div>
   );
+}
+
+/** What Solana says it would do, and the password or fingerprint that approves exactly that. Until then, nothing is signed. */
+function Review({ wallet, ixs, answer, signed: tell, refuse, no }: { wallet: Stored; ixs: TransactionInstruction[]; answer: (b: Reply) => void; signed: () => void; refuse: (why: string) => void; no: () => void }) {
+  const unlock = useOpenLock(); const [changes, setChanges] = useState<AppChanges | null>(null); const [sent, setSent] = useState(false);
+  useEffect(() => { lookAt(wallet, ixs).then(setChanges, (e) => refuse((e as Error).message)); }, [wallet.address, ixs]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (sent) return <p role="status" className="flex items-center gap-2 font-display text-2xl font-semibold"><Icon n="check" />Sent</p>;
+  if (!changes) return <p className="px-1 text-mute" aria-busy="true">Asking Solana what this does…</p>;
+  const approve = async (open: () => Promise<Uint8Array>) => {
+    const signed = await signApp(wallet, ixs, changes, open);
+    unlock(); tell();
+    const signature = await deliver(signed.body, wallet.address, signed.digest);
+    if (!signature) throw new Error("It was sent, but Talon lost the receipt. Check your activity.");
+    setSent(true); answer({ signature });
+  };
+  const symbol = (mint: string) => KNOWN[mint]?.symbol ?? `${mint.slice(0, 4)}…${mint.slice(-4)}`;
+  const sign = (v: bigint, decimals: number, s: string) => `${v > 0n ? "+" : "−"}${formatUnits(v < 0n ? -v : v, decimals)} ${s}`;
+  const sol = BigInt(changes.sol), rows = [...(sol !== 0n ? [sign(sol, 9, "SOL")] : []), ...changes.tokens.map((t) => sign(BigInt(t.change), t.decimals, symbol(t.mint)))];
+  return (<>
+    <section aria-label="What Solana says will happen" className="rounded-[24px] border border-raised p-5">
+      <p className="flex items-center gap-2 font-medium"><Icon n="check" s={18} />Solana checked it. Nothing has moved yet.</p>
+      <dl className="mt-3 flex justify-between gap-4"><dt className="text-mute">Your wallet</dt><dd className="text-right">{rows.length ? rows.map((r) => <span key={r} className="block">{r}</span>) : "No change"}</dd></dl>
+      <p className="mt-3 text-sm text-mute">Includes the {formatUnits(NETWORK_FEE, 9)} SOL network fee. Solana holds it to this. If it turned out more than 5% worse, nothing would happen.</p>
+    </section>
+    {changes.allows.map((a) => <Notice key={`${a.mint}/${a.to}`}>{`It lets ${short(a.to)} spend ${BigInt(a.amount) >= NO_LIMIT ? "any amount" : `up to ${formatUnits(BigInt(a.amount), a.decimals)}`} of your ${symbol(a.mint)} later, without asking you.`}</Notice>)}
+    {changes.warnings.map((w) => <Notice key={w}>{w}</Notice>)}
+    <Sign wallet={wallet} label="Approve" doing="Sending…" act={approve} back={no} />
+  </>);
 }

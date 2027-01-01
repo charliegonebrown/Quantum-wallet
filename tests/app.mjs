@@ -643,13 +643,12 @@ try {
   popup = await talonWindow("#s");
   await popup.getByRole("region", { name: "Note" }).getByText("Paid through Talon Connect").waitFor({ timeout: 30_000 });
   check(true, "Talon shows the note that a site's transaction writes, before anyone signs");
-  await withPassword(popup, "Sign and check");
   await popup.getByText("Solana checked it").waitFor({ timeout: 60_000 });
   await popup.getByText("−0.001005 SOL").waitFor();
-  check(Number(await connection.getBalance(friend)) === friendBefore, "Solana shows what the site's transaction does, and nothing moves yet");
+  check(Number(await connection.getBalance(friend)) === friendBefore, "Solana shows what the site's transaction does, before any password");
   await shot("24-app-check", popup);
   const relayerBeforeApp = Number(await connection.getBalance(relayer));
-  await popup.getByRole("button", { name: "Approve" }).click();
+  await withPassword(popup, "Approve");
   await site.locator("#sig", { hasText: "signature 64" }).waitFor({ timeout: 120_000 });
   for (let i = 0; i < 10 && Number(await connection.getBalance(relayer)) !== relayerBeforeApp; i++) await sleep(1500);
   check(Number(await connection.getBalance(relayer)) === relayerBeforeApp, "a site's transaction repays its fee too: the relayer ends where it began");
@@ -667,8 +666,7 @@ try {
   await appTx([new TransactionInstruction({ programId: memo.programId, keys: [], data: Buffer.from("Nobody signed this note") })]);
   await site.evaluate(() => { document.getElementById("sig").textContent = ""; });
   popup = await talonWindow("#s");
-  await withPassword(popup, "Sign and check");
-  await popup.getByRole("button", { name: "Approve" }).click({ timeout: 60_000 });
+  await withPassword(popup, "Approve");
   await site.waitForFunction(() => /signature 64/.test(document.getElementById("sig").textContent), null, { timeout: 120_000 });
   check(true, "a transaction that only has the wallet pay for it works too");
 

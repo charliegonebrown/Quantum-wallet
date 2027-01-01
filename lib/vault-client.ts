@@ -103,6 +103,9 @@ export async function limitToken(vault: FoundVault, token: VaultToken, limit: bi
 export type Recovery = { vault: string; key: Vault };
 
 export async function createRecovery(wallet: Stored, password: string): Promise<Recovery> {
+  // It is there for when someone else has the wallet. Whoever learns its password mustn't have this one too.
+  const same = await unlock(wallet, password).then((secret) => { secret.fill(0); return true; }, () => false);
+  if (same) throw new Error("That's your wallet's password. Use a different one for this file.");
   return { vault: program.address(new PublicKey(wallet.address)).toBase58(), key: await createVault(password) };
 }
 export const recoveryText = ({ vault, key }: Recovery) =>

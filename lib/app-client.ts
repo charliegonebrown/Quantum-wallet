@@ -8,7 +8,7 @@
 import { Connection, type MessageAddressTableLookup, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { NETWORK_FEE, falconAccount } from "./account";
-import { COMPUTE_BUDGET, encodeIx, prepareApp, readAppIxs, type AppChanges } from "./app-tx";
+import { COMPUTE_BUDGET, encodeIx, limitsOf, prepareApp, readAppIxs, type AppChanges } from "./app-tx";
 import { expirySlot, walletState } from "./chain";
 import { SYSTEM } from "./effects";
 import { fromBase64, toBase64 } from "./encoding";
@@ -81,12 +81,18 @@ export async function importTransaction(wallet: Stored, bytes: Uint8Array, origi
   return out;
 }
 
-export async function signApp(wallet: Stored, instructions: TransactionInstruction[], open: () => Promise<Uint8Array>): Promise<Signed> {
+/** What a site's transaction would do, from Solana's simulation of it. Nothing is signed for that. */
+export const lookAt = async (wallet: Stored, instructions: TransactionInstruction[]) =>
+  (await relay<{ changes: AppChanges }>({ action: "look", publicKey: wallet.publicKey, instructions: instructions.map(encodeIx) })).changes;
+
+/** Signs a site's transaction, and with it what it was shown to do. Without `seen` it is Talon's own, and only costs the network fee. */
+export async function signApp(wallet: Stored, instructions: TransactionInstruction[], seen: AppChanges | null, open: () => Promise<Uint8Array>): Promise<Signed> {
   const publicKey = fromBase64(wallet.publicKey, 897);
   const [state, validUntil, { payer }] = await Promise.all([walletState(wallet.address), expirySlot(), relay<{ payer: string }>()]);
   if (!state.nonce) throw new Error("Activate this wallet before using apps.");
   if (state.sendable === 0) throw new Error(`You need ${sol(Number(NETWORK_FEE))} SOL in your wallet for the network fee.`);
-  const prepared = prepareApp({ publicKey, nonce: state.nonce, validUntil, feePayer: payer, instructions });
+  const limits = seen ? limitsOf(seen) : { sol: String(state.sendable), tokens: [] };
+  const prepared = prepareApp({ publicKey, nonce: state.nonce, validUntil, feePayer: payer, instructions, limits });
   const secret = await open();
   let signature: Uint8Array;
   try {
@@ -96,11 +102,9 @@ export async function signApp(wallet: Stored, instructions: TransactionInstructi
   }
   return {
     digest: prepared.digest,
-    body: { action: "app", feePayer: payer, publicKey: wallet.publicKey, nonce: toBase64(state.nonce), validUntil: validUntil.toString(), instructions: instructions.map(encodeIx), falconSignature: toBase64(signature) },
+    body: { action: "app", feePayer: payer, publicKey: wallet.publicKey, nonce: toBase64(state.nonce), validUntil: validUntil.toString(), instructions: instructions.map(encodeIx), limits, falconSignature: toBase64(signature) },
   };
 }
-
-export const checkApp = async (signed: Signed) => (await relay<{ changes: AppChanges }>({ ...signed.body, preview: true })).changes;
 
 /** Sites the owner let connect, on this device. Connecting only shares the address. */
 const KEY = "quantum-wallet/sites";

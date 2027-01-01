@@ -1,0 +1,100 @@
+/**
+ * What the relayer gives away, with two servers that share one fee key and
+ * know nothing of each other. Solana keeps the count, so they agree.
+ *
+ *   APP_URL, and two more that pay with the key in SPENT_FILE: ONE_URL, TWO_URL.
+ *   RPC_URL and PAYER_FILE as in tests/app.mjs. Run with bun.
+ */
+import { readFileSync } from "node:fs";
+import { Connection, Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction, type TransactionInstruction } from "@solana/web3.js";
+import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
+import { ACCOUNT_SIZE, NETWORK_FEE, VALID_SLOTS, falconAccount } from "../lib/account";
+import { FREE_PER_HOUR } from "../lib/budget";
+import { toBase64 } from "../lib/encoding";
+import { VAULT_SIZE, readVault } from "../lib/guard";
+import { prepareVault, program, readOp, type VaultOp } from "../lib/vault-ops";
+import { fetchVectorAccount } from "../lib/vector/index";
+
+const MAIN = process.env.APP_URL!, ONE = process.env.ONE_URL!, TWO = process.env.TWO_URL!, connection = new Connection(process.env.RPC_URL!, "confirmed");
+const keyIn = (name: string) => Keypair.fromSeed(Uint8Array.from(JSON.parse(readFileSync(process.env[name]!, "utf8"))).slice(0, 32));
+const payer = await keyIn("PAYER_FILE"), shared = await keyIn("SPENT_FILE");
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const check = (ok: boolean, what: string) => { if (!ok) throw new Error(`FAILED: ${what}`); console.log(`ok    ${what}`); };
+const until = async (done: () => Promise<boolean>, what: string) => { for (let i = 0; i < 60; i++) { if (await done()) return; await sleep(700); } throw new Error(`FAILED: ${what} took too long`); };
+const balance = async (key: PublicKey) => BigInt(await connection.getBalance(key));
+async function send(instructions: TransactionInstruction[], from = payer) {
+  const { blockhash } = await connection.getLatestBlockhash();
+  const tx = new VersionedTransaction(new TransactionMessage({ payerKey: from.publicKey, recentBlockhash: blockhash, instructions }).compileToV0Message());
+  await tx.sign([from]);
+  const id = await connection.sendTransaction(tx);
+  await until(async () => ["confirmed", "finalized"].includes((await connection.getSignatureStatuses([id])).value[0]?.confirmationStatus ?? ""), "a transaction of the test's own");
+}
+const relay = async (app: string, body?: object) => {
+  const response = await fetch(`${app}/api/relay`, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
+  return { status: response.status, ...(await response.json()) } as any;
+};
+const wallet = async (lamports: number) => {
+  const keys = falcon.keygen(crypto.getRandomValues(new Uint8Array(48))), account = falconAccount(keys.publicKey);
+  await send([SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: account.address, lamports })]);
+  return { ...keys, account, address: account.address.toBase58() };
+};
+type Wallet = Awaited<ReturnType<typeof wallet>>;
+const turnOn = (app: string, w: Wallet) => relay(app, { action: "activate", publicKey: toBase64(w.publicKey) });
+const isOn = (w: Wallet) => until(async () => (await connection.getAccountInfo(w.account.address))?.data.length === ACCOUNT_SIZE, "turning a wallet on");
+/** Signs an operation of a vault and hands it to a relayer, as Talon does. */
+async function operate(app: string, op: VaultOp, ...signers: Wallet[]) {
+  const { payer: feePayer } = await relay(app), validUntil = BigInt(await connection.getSlot()) + BigInt(VALID_SLOTS);
+  const nonces = await Promise.all(signers.map(async (w) => (await fetchVectorAccount(connection, w.account.address)).nonce));
+  const { messages } = prepareVault(readOp(op), signers.map((w, i) => ({ publicKey: w.publicKey, nonce: nonces[i] })), validUntil, feePayer);
+  return relay(app, { action: "vault", feePayer, op, validUntil: String(validUntil), signers: signers.map((w, i) => ({ publicKey: toBase64(w.publicKey), nonce: toBase64(nonces[i]), falconSignature: toBase64(falcon.sign(messages[i], w.secretKey)) })) });
+}
+
+const rent = async (size: number) => Number(await connection.getMinimumBalanceForRentExemption(size)), deposit = await rent(ACCOUNT_SIZE);
+check((await relay(ONE)).payer === shared.publicKey.toBase58() && (await relay(TWO)).payer === shared.publicKey.toBase58(), "two servers pay with one key");
+const first = await wallet(deposit);
+check((await turnOn(ONE, first)).status === 200, "a free step while there is budget");
+await isOn(first);
+
+// A vault, with everything through the main server. Its recovery key is turned on as well.
+const owner = await wallet(60_000_000), safe = await wallet(deposit), other = await wallet(deposit + 50_000);
+for (const w of [owner, safe, other]) { const { status, error } = await turnOn(MAIN, w); check(status === 200, `a wallet for the test is on  (${error ?? "sent"})`); await isOn(w); }
+const vault = program.address(owner.account.address).toBase58(), state = async () => readVault((await connection.getAccountInfo(new PublicKey(vault)))!.data);
+const made = await operate(MAIN, { type: "create", recovery: safe.address, limit: "1000000", delay: 60, rent: String(await rent(VAULT_SIZE)), deposit: "0" }, owner);
+await until(async () => !!(await connection.getAccountInfo(new PublicKey(vault))), `a vault for the test (${made.error ?? "sent"})`);
+
+// An hour's share goes, by way of servers that these two never hear of.
+await send([SystemProgram.transfer({ fromPubkey: shared.publicKey, toPubkey: payer.publicKey, lamports: Number(FREE_PER_HOUR) })], shared);
+const second = await wallet(deposit), held = await balance(shared.publicKey);
+for (const [app, which] of [[ONE, "the server that was asked before"], [TWO, "one that was never asked"]]) {
+  const { status, error } = await turnOn(app, second);
+  check(status === 429 && /busy/.test(error), `the hour's share is spent: ${which} says so  (${error})`);
+}
+check((await balance(shared.publicKey)) === held, "and nothing more was spent");
+
+// An emergency doesn't wait for it.
+const asked = await operate(MAIN, { type: "requestTransfer", vault, to: other.address, amount: "5000000" }, owner);
+await until(async () => (await state()).waiting !== null, `something that waits (${asked.error ?? "sent"})`);
+const freeze = await operate(ONE, { type: "freeze", vault, frozen: true }, safe);
+check(freeze.status === 200, `the recovery key still freezes a vault  (${freeze.error ?? "sent"})`);
+await until(async () => (await state()).frozen, "the freeze");
+check((await state()).waiting === null && (await balance(shared.publicKey)) === held - NETWORK_FEE, "what waited is gone, for one network fee of the relayer's");
+const again = await operate(ONE, { type: "freeze", vault, frozen: true }, safe);
+check(again.status === 400 && /frozen already/.test(again.error), `but not again and again at its cost  (${again.error})`);
+
+// Whatever could be repeated, a wallet signs too, and repays.
+const alone = await operate(ONE, { type: "freeze", vault, frozen: false }, safe).catch((e) => ({ status: 400, error: e.message }));
+check(alone.status === 400, "the recovery key can't thaw a vault at the relayer's cost");
+const thaw = await operate(ONE, { type: "freeze", vault, frozen: false }, safe, other);
+check(thaw.status === 200, `with a wallet that repays, it does  (${thaw.error ?? "sent"})`);
+await until(async () => !(await state()).frozen, "the thaw");
+const moved = await operate(ONE, { type: "recover", vault }, safe, other);
+check(moved.status === 200, `and it moves the vault to that wallet  (${moved.error ?? "sent"})`);
+await until(async () => (await state()).owner === other.address, "the move");
+check((await balance(shared.publicKey)) === held - NETWORK_FEE, "both fees came back: the relayer paid for the freeze alone");
+
+// The last word is Solana's: a free transaction says what must be left, and fails if it isn't.
+const all = await balance(payer.publicKey);
+const fails = await send([SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: payer.publicKey, lamports: Number(all) })]).then(() => "", (e) => String(e.message));
+check(/0x1|insufficient/i.test(fails), "Solana refuses a transaction that says more must be left than there is");
+console.log("One budget, however many servers.");
+process.exit(0);

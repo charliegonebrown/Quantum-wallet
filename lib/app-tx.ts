@@ -11,13 +11,17 @@
  * - Limits on size, so the relayer can't be made to send something huge.
  *
  * What it would do to the wallet is shown from Solana's own simulation before
- * the owner approves (effects.ts), and the Falcon signature covers every instruction.
+ * anything is signed (effects.ts). But a program that a site brings along can do
+ * one thing in a simulation and another when it counts. So what was shown is
+ * signed too, as the transaction's last instructions (Limits): if the wallet
+ * isn't left with what it was told, Solana undoes all of it.
  */
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
-import { FALCON512, PROGRAM_ID, falconAccount, prepareSigned } from "./account";
+import { FALCON512, NETWORK_FEE, PROGRAM_ID, falconAccount, isAddress, prepareSigned } from "./account";
 import { SYSTEM, TOKEN, TOKEN_2022 } from "./effects";
 import { toBase64 } from "./encoding";
 import { GUARD } from "./guard";
+import { createWithdrawInstruction } from "./vector/index";
 
 type AppIx = { programId: string; keys: { pubkey: string; isSigner: boolean; isWritable: boolean }[]; data: string };
 
@@ -91,16 +95,69 @@ export function readAppIxs(raw: unknown, publicKey: Uint8Array, relayer: string)
   });
 }
 
-/** The app's instructions, with the network fee repaid first, as for everything else the wallet signs. */
-export function prepareApp(p: { publicKey: Uint8Array; nonce: Uint8Array; validUntil: bigint; feePayer: string; instructions: TransactionInstruction[] }) {
-  const account = falconAccount(p.publicKey);
-  return prepareSigned({ signers: [{ account, nonce: p.nonce }], feePayer: p.feePayer, validUntil: p.validUntil, instructions: p.instructions, repaidBy: account });
-}
-
-/** What Solana says an app's transaction does to the wallet. `allows`: who may spend its tokens from then on. */
+/**
+ * What Solana says an app's transaction does to the wallet. `left` is the SOL it could still spend after it,
+ * `held` its token accounts that the transaction can reach, and `allows` who may spend its tokens from then on.
+ */
 export type AppChanges = {
   sol: string;
+  left: string;
   tokens: { mint: string; change: string; decimals: number }[];
+  held: { account: string; mint: string; program: string; decimals: number; before: string; after: string; frozen: boolean; unspendable: boolean; unclosable: boolean }[];
   allows: { mint: string; to: string; amount: string; decimals: number }[];
   warnings: string[];
 };
+
+/** What the wallet must be left with. `unspendable`, `unclosable`: nobody else may spend from that account, or close it. */
+export type Limits = {
+  sol: string;
+  tokens: { account: string; mint: string; program: string; decimals: number; least: string; unspendable: boolean; unclosable: boolean }[];
+};
+/** Prices move a little between looking and sending. What goes may be a twentieth more than shown, and what comes a twentieth less. */
+const SLACK = 20n;
+const least = (after: bigint, change: bigint) => { const value = after - (change < 0n ? -change : change) / SLACK; return String(value > 0n ? value : 0n); };
+export const limitsOf = ({ sol, left, held }: AppChanges): Limits => ({
+  sol: least(BigInt(left), BigInt(sol) + NETWORK_FEE),
+  // The Token program does nothing with a frozen account, so nothing can be asked of it there.
+  tokens: held.filter((t) => !t.frozen).map(({ account, mint, program, decimals, before, after, unspendable, unclosable }) => ({ account, mint, program, decimals, least: least(BigInt(after), BigInt(after) - BigInt(before)), unspendable, unclosable })),
+});
+
+/** The limits in a request, with nothing else in them. Throws if they aren't. */
+export function readLimits(raw: unknown): Limits {
+  const bad = () => new Error("Bad limits."), amount = (v: unknown) => { if (typeof v !== "string" || !/^\d{1,20}$/.test(v) || BigInt(v) >> 64n) throw bad(); return v; };
+  const { sol, tokens } = (raw ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(tokens) || tokens.length > 40) throw bad();
+  return {
+    sol: amount(sol),
+    tokens: tokens.map((t: any) => {
+      if (![t?.account, t?.mint].every((a) => typeof a === "string" && isAddress(a)) || ![TOKEN, TOKEN_2022].includes(t.program) || !Number.isInteger(t.decimals) || t.decimals < 0 || t.decimals > 255 || typeof t.unspendable !== "boolean" || typeof t.unclosable !== "boolean") throw bad();
+      return { account: t.account, mint: t.mint, program: t.program, decimals: t.decimals, least: amount(t.least), unspendable: t.unspendable, unclosable: t.unclosable };
+    }),
+  };
+}
+
+/** The limits as instructions. Each is something that only the wallet can do, and that fails if its account isn't as it must be. */
+function holdTo(me: PublicKey, { sol, tokens }: Limits): TransactionInstruction[] {
+  const owner = { pubkey: me, isSigner: true, isWritable: false };
+  return [
+    // From the wallet to itself, which moves nothing, but needs so much to be there.
+    createWithdrawInstruction(me, me, BigInt(sol)),
+    ...tokens.flatMap((t) => {
+      const account = { pubkey: new PublicKey(t.account), isSigner: false, isWritable: true }, mint = { pubkey: new PublicKey(t.mint), isSigner: false, isWritable: false };
+      const token = (data: number[], ...keys: TransactionInstruction["keys"]) => new TransactionInstruction({ programId: new PublicKey(t.program), keys, data: Buffer.from(data) });
+      const amount = new Uint8Array(8);
+      new DataView(amount.buffer).setBigUint64(0, BigInt(t.least), true);
+      return [
+        ...(t.unspendable ? [token([5], account, owner)] : []), // Revoke: whoever was let in meanwhile is out again.
+        ...(t.unclosable ? [token([6, 3, 0], account, owner)] : []), // SetAuthority: nobody else may close it. Fails if somebody else may by now.
+        t.program === TOKEN ? token([3, ...amount], account, account, owner) : token([12, ...amount, t.decimals], account, mint, account, owner), // Transfer, to itself.
+      ];
+    }),
+  ];
+}
+
+/** The app's instructions, with the network fee repaid first, as for everything else the wallet signs, and then what must be left. */
+export function prepareApp(p: { publicKey: Uint8Array; nonce: Uint8Array; validUntil: bigint; feePayer: string; instructions: TransactionInstruction[]; limits: Limits }) {
+  const account = falconAccount(p.publicKey);
+  return prepareSigned({ signers: [{ account, nonce: p.nonce }], feePayer: p.feePayer, validUntil: p.validUntil, instructions: [...p.instructions, ...holdTo(account.address, p.limits)], repaidBy: account });
+}

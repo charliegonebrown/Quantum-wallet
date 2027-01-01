@@ -4,6 +4,7 @@
  */
 import { PublicKey } from "@solana/web3.js";
 import { PROGRAM_ID } from "../lib/account";
+import { limitsOf, readLimits, type AppChanges } from "../lib/app-tx";
 import { SYSTEM, TOKEN, TOKEN_2022, effects, type State, type Watched } from "../lib/effects";
 
 let checks = 0;
@@ -88,6 +89,25 @@ check(quiet(at(held(VECTOR), held(VECTOR))) && quiet(at(held(VECTOR), held(VECTO
 check(quiet(me(vector(9n, 1), vector(9n, 2))), "its nonce moves with every transaction");
 check(/wallet's key/.test(of(me(vector(9n), vector(9n, 9, 4))).refusal ?? "") && !!of(me(vector(9n), null)).refusal, "a change of its key, or its end, is refused");
 check(!!of({ address: wallet.system, before: null, after: { lamports: 1n, owner: text(THIEF), data: new Uint8Array() } }).refusal, "its other address handed to a program is refused");
+
+// Token accounts that the transaction reaches, for what must be left in them.
+const reach = (before: Account | null, after: Account | null) => of(at(before && token(before), after && token(after))).held[0];
+check(reach({}, {}).unspendable && reach({}, {}).unclosable && reach({}, {}).after === 100n, "one that stays as it is, and is the wallet's alone");
+check(!reach({}, { delegate: THIEF, delegated: 1n }).unspendable && !reach({}, { closer: THIEF }).unclosable && reach({ delegate: FRIEND }, {}).unspendable, "one that somebody else is let into, or out of");
+check(reach({}, null) === undefined && reach({ owner: FRIEND }, { owner: FRIEND }) === undefined && reach({ state: 2 }, { state: 2 }).frozen, "not one that is gone, or someone else's");
+
+// What must be left: as shown, or a twentieth of the change worse.
+const shown = (sol: string, left: string, before: string, after: string, frozen = false): AppChanges => ({ sol, left, tokens: [], allows: [], warnings: [], held: [{ account: text(THIEF), mint: text(MINT), program: TOKEN, decimals: 6, before, after, frozen, unspendable: true, unclosable: false }] });
+const must = (c: AppChanges) => { const l = limitsOf(c); return [l.sol, l.tokens[0]?.least].join(); };
+check(must(shown("-5000", "900", "70", "70")) === "900,70", "nothing but the network fee: exactly that");
+check(must(shown("-1005000", "9000000", "0", "2000")) === "8950000,1900", "a swap: a twentieth either way");
+check(must(shown("-5000", "0", "2000", "1000")) === "0,950" && must(shown("-2000005000", "10", "1", "0")) === "0,0", "never less than nothing");
+check(limitsOf(shown("0", "0", "1", "1", true)).tokens.length === 0, "nothing of an account that is frozen");
+const good = limitsOf(shown("-5000", "900", "70", "70"));
+check(JSON.stringify(readLimits(JSON.parse(JSON.stringify({ ...good, more: 1 })))) === JSON.stringify(good), "limits are read as they were written, and nothing with them");
+const not = (raw: unknown) => { try { readLimits(raw); return false; } catch { return true; } };
+const but = (change: object) => ({ ...good, tokens: [{ ...good.tokens[0], ...change }] });
+check([null, {}, { sol: "1" }, { sol: 1, tokens: [] }, { sol: "-1", tokens: [] }, { sol: "18446744073709551616", tokens: [] }, { sol: "1", tokens: Array(41).fill(good.tokens[0]) }, but({ program: SYSTEM }), but({ account: "x" }), but({ mint: 5 }), but({ decimals: 1.5 }), but({ decimals: 256 }), but({ least: "1e3" }), but({ unspendable: 1 }), but({ unclosable: undefined })].every(not), "anything else isn't limits");
 
 // Whatever a program writes, reading it can't fail.
 let seed = 0x2545f491;

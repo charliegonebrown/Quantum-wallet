@@ -17,12 +17,15 @@ export type Watched = { address: string; before: State; after: State };
 
 /** A token account of the wallet that changes. Opened ones start with nothing, closed ones end with it. */
 export type Moved = { account: string; mint: string; before: bigint; after: bigint };
+/** A token account of the wallet that is there afterwards, changed or not, and whether nobody else may spend from it, or close it. */
+export type Held = { account: string; mint: string; program: string; before: bigint; after: bigint; frozen: boolean; unspendable: boolean; unclosable: boolean };
 /** Someone who may spend the wallet's tokens from now on, without asking. */
 export type Allowed = { mint: string; to: string; amount: bigint };
 export type Effects = {
   /** Lamports: what the wallet has more, or less. */
   sol: bigint;
   tokens: Moved[];
+  held: Held[];
   allows: Allowed[];
   /** Why this may not be signed at all, in a sentence. */
   refusal: string | null;
@@ -67,7 +70,7 @@ const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && names(a,
 /** `vector` holds the wallet's SOL and tokens. `system` is the address it uses where Solana wants an ordinary one. */
 export function effects(watched: Watched[], wallet: { vector: string; system: string }): Effects {
   const mine = new Set([wallet.vector, wallet.system]), keys = [...mine].map((a) => new PublicKey(a).toBytes());
-  const tokens: Moved[] = [], allows: Allowed[] = [], warnings = new Set<string>();
+  const tokens: Moved[] = [], held: Held[] = [], allows: Allowed[] = [], warnings = new Set<string>();
   let sol = 0n, closed = 0n, refusal: string | null = null;
   const refuse = (why: string) => { refusal ??= why; };
   for (const { address, before, after } of watched) {
@@ -92,6 +95,7 @@ export function effects(watched: Watched[], wallet: { vector: string; system: st
       if (had && !a) closed += before!.lamports;
       if (!has) continue;
       const was = had ? b : null;
+      held.push({ ...moved, program: after!.owner, frozen: a.frozen || !!was?.frozen, unspendable: !a.delegate, unclosable: !a.closer });
       if (a.delegate && !mine.has(a.delegate) && (a.delegate !== was?.delegate || a.delegated > was.delegated)) allows.push({ mint: a.mint, to: a.delegate, amount: a.delegated });
       if (a.closer && !mine.has(a.closer) && a.closer !== was?.closer) warnings.add(`It lets someone else (${short(a.closer)}) close one of your token accounts, and keep the SOL in it.`);
       if (a.frozen && was && !was.frozen) warnings.add("It freezes one of your token accounts, so you couldn't send what is in it.");
@@ -113,5 +117,5 @@ export function effects(watched: Watched[], wallet: { vector: string; system: st
   }
   // A deposit that comes back shows as SOL. One that may not is worth a word.
   if (closed > 0n && sol + NETWORK_FEE < closed) warnings.add("It closes a token account of yours. Solana holds a deposit in it, which may go to someone else.");
-  return { sol, tokens, allows, refusal, warnings: [...warnings] };
+  return { sol, tokens, held, allows, refusal, warnings: [...warnings] };
 }
