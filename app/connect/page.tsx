@@ -7,7 +7,7 @@ import { Sign } from "@/components/sign";
 import { Behind, useOpenLock } from "@/components/lock";
 import { Mark } from "@/components/mark";
 import { Avatar, Btn, Icon, Notice } from "@/components/ui";
-import { addSite, importTransaction, isConnected, lookAt, signApp } from "@/lib/app-client";
+import { Changed, addSite, importTransaction, isConnected, lookAt, signApp } from "@/lib/app-client";
 import type { AppChanges } from "@/lib/app-tx";
 import { NETWORK } from "@/lib/network";
 import { KNOWN } from "@/lib/token";
@@ -233,7 +233,7 @@ function Review({ wallet, ixs, answer, signed: tell, refuse, no }: { wallet: Sto
   if (sent) return <p role="status" className="flex items-center gap-2 font-display text-2xl font-semibold"><Icon n="check" />Sent</p>;
   if (!changes) return <p className="px-1 text-mute" aria-busy="true">Asking Solana what this does…</p>;
   const approve = async (open: () => Promise<Uint8Array>) => {
-    const signed = await signApp(wallet, ixs, changes, open);
+    const signed = await signApp(wallet, ixs, changes, open).catch((e) => { if (e instanceof Changed) setChanges(e.now); throw e; });
     unlock(); tell();
     const signature = await deliver(signed.body, wallet.address, signed.digest);
     if (!signature) throw new Error("It was sent, but Talon lost the receipt. Check your activity.");

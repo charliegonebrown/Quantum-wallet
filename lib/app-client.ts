@@ -8,7 +8,7 @@
 import { Connection, type MessageAddressTableLookup, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { NETWORK_FEE, falconAccount } from "./account";
-import { COMPUTE_BUDGET, encodeIx, limitsOf, prepareApp, readAppIxs, type AppChanges } from "./app-tx";
+import { COMPUTE_BUDGET, encodeIx, isWorse, limitsOf, prepareApp, readAppIxs, type AppChanges } from "./app-tx";
 import { expirySlot, walletState } from "./chain";
 import { SYSTEM } from "./effects";
 import { fromBase64, toBase64 } from "./encoding";
@@ -85,13 +85,22 @@ export async function importTransaction(wallet: Stored, bytes: Uint8Array, origi
 export const lookAt = async (wallet: Stored, instructions: TransactionInstruction[]) =>
   (await relay<{ changes: AppChanges }>({ action: "look", publicKey: wallet.publicKey, instructions: instructions.map(encodeIx) })).changes;
 
-/** Signs a site's transaction, and with it what it was shown to do. Without `seen` it is Talon's own, and only costs the network fee. */
-export async function signApp(wallet: Stored, instructions: TransactionInstruction[], seen: AppChanges | null, open: () => Promise<Uint8Array>): Promise<Signed> {
+/** What a site's transaction would do now is worse than what its owner has read. */
+export class Changed extends Error {
+  constructor(readonly now: AppChanges) { super("It has changed meanwhile. This is what it does now."); }
+}
+
+/**
+ * Signs a site's transaction, and with it what it was shown to do. Without `read` it is Talon's own, and only costs the network fee.
+ * Reading takes a while, in which prices move, and something may arrive that the limits don't know of. So Talon looks once more.
+ */
+export async function signApp(wallet: Stored, instructions: TransactionInstruction[], read: AppChanges | null, open: () => Promise<Uint8Array>): Promise<Signed> {
   const publicKey = fromBase64(wallet.publicKey, 897);
-  const [state, validUntil, { payer }] = await Promise.all([walletState(wallet.address), expirySlot(), relay<{ payer: string }>()]);
+  const [state, validUntil, { payer }, now] = await Promise.all([walletState(wallet.address), expirySlot(), relay<{ payer: string }>(), read && lookAt(wallet, instructions)]);
   if (!state.nonce) throw new Error("Activate this wallet before using apps.");
   if (state.sendable === 0) throw new Error(`You need ${sol(Number(NETWORK_FEE))} SOL in your wallet for the network fee.`);
-  const limits = seen ? limitsOf(seen) : { sol: String(state.sendable), tokens: [] };
+  if (read && now && isWorse(now, read)) throw new Changed(now);
+  const limits = now ? limitsOf(now) : { sol: String(state.sendable), tokens: [] };
   const prepared = prepareApp({ publicKey, nonce: state.nonce, validUntil, feePayer: payer, instructions, limits });
   const secret = await open();
   let signature: Uint8Array;

@@ -661,7 +661,20 @@ try {
   check(Number(await connection.getBalance(friend)) === friendBefore, "Solana shows what the site's transaction does, before any password");
   await shot("24-app-check", popup);
   const relayerBeforeApp = Number(await connection.getBalance(relayer));
+  // It gets worse while its owner is reading, as prices do. Here the relayer's second answer is changed on the way.
+  let worse = true;
+  await popup.route("**/api/relay", async (route) => {
+    if (!worse || !route.request().postData()?.includes('"look"')) return route.fallback();
+    worse = false;
+    const response = await route.fetch(), { changes } = await response.json();
+    return route.fulfill({ response, json: { changes: { ...changes, sol: "-900005000" } } });
+  });
   await withPassword(popup, "Approve");
+  await popup.getByText("It has changed meanwhile").waitFor({ timeout: 60_000 });
+  await shot("24b-app-changed", popup);
+  check((await popup.getByText("−0.900005 SOL").isVisible()) && Number(await connection.getBalance(friend)) === friendBefore, "if it got worse while its owner was reading, Talon shows that, and signs nothing");
+  await popup.getByLabel("Wallet password").fill(PASSWORD);
+  await popup.getByRole("button", { name: "Approve", exact: true }).click();
   await site.locator("#sig", { hasText: "signature 64" }).waitFor({ timeout: 120_000 });
   for (let i = 0; i < 10 && Number(await connection.getBalance(relayer)) !== relayerBeforeApp; i++) await sleep(1500);
   check(Number(await connection.getBalance(relayer)) === relayerBeforeApp, "a site's transaction repays its fee too: the relayer ends where it began");

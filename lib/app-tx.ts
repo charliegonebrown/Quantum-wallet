@@ -3,8 +3,9 @@
  * these are instructions someone else wrote, so the browser and the relayer
  * both check them here, the same way, before anyone signs:
  *
- * - Only this wallet may sign them, as its address or its system address.
- *   The relayer's key may not appear at all, so it pays the fee and nothing else.
+ * - Only this wallet may sign them. The relayer's key may not appear at all, so
+ *   it pays the fee and nothing else. And the wallet's second address, which
+ *   Solana's own programs take deposits from, signs for those only.
  * - Nothing that could take the wallet away: no Vector, Falcon verifier, vault or
  *   stake program calls, no program upgrades, no handing over of accounts. Nor may
  *   any of those programs be passed to another, which could then call it as this wallet.
@@ -21,6 +22,7 @@ import { FALCON512, NETWORK_FEE, PROGRAM_ID, falconAccount, isAddress, prepareSi
 import { SYSTEM, TOKEN, TOKEN_2022 } from "./effects";
 import { toBase64 } from "./encoding";
 import { GUARD } from "./guard";
+import { MEMOS } from "./sign-in";
 import { createWithdrawInstruction } from "./vector/index";
 
 type AppIx = { programId: string; keys: { pubkey: string; isSigner: boolean; isWritable: boolean }[]; data: string };
@@ -37,6 +39,10 @@ const FORBIDDEN: Record<string, string> = {
   LoaderV411111111111111111111111111111111111: "It tries to change a program.",
   [COMPUTE_BUDGET]: "It sets its own fees.",
 };
+/** Programs that always do what an instruction says, whoever looks. */
+const PLAIN = new Set([SYSTEM, TOKEN, TOKEN_2022, "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", ...MEMOS]);
+/** Programs that keep what people own in a form that names nobody, so that no account shows it. */
+const UNSEEN: Record<string, string> = { BGUMAp9Gq7iTEuizy4pqaxsTyUCBK68MDfK752saRPUY: "compressed NFTs" };
 const MAX_IXS = 12, MAX_KEYS = 32, MAX_DATA = 3000;
 
 export const encodeIx = (ix: TransactionInstruction): AppIx => ({
@@ -57,6 +63,8 @@ export function refusal(ix: TransactionInstruction, mine: Set<string>, relayer: 
   const other = ix.keys.find((k) => k.isSigner && !mine.has(k.pubkey.toBase58()));
   if (other) return "It needs a signature from another key as well. Talon can't do that yet.";
   const signs = ix.keys.some((k) => k.isSigner && mine.has(k.pubkey.toBase58()));
+  // What is at the second address is only passing through, and nothing at the end checks it.
+  if (!PLAIN.has(program) && ix.keys.some((k) => k.isSigner && k.pubkey.toBase58() !== address)) return "It uses an address of your wallet that is only for deposits.";
   const kind = ix.data.length >= 4 ? new DataView(ix.data.buffer, ix.data.byteOffset).getUint32(0, true) : -1;
   // Assign and Allocate (with or without a seed) hand an account to a program.
   if (program === SYSTEM && signs && [1, 8, 9, 10].includes(kind)) return "It tries to hand one of your accounts to a program.";
@@ -103,15 +111,17 @@ export type AppChanges = {
   sol: string;
   left: string;
   tokens: { mint: string; change: string; decimals: number }[];
-  held: { account: string; mint: string; program: string; decimals: number; before: string; after: string; frozen: boolean; unspendable: boolean; unclosable: boolean }[];
+  held: { account: string; mint: string; program: string; decimals: number; before: string; after: string; frozen: boolean; spender: Spender; unclosable: boolean }[];
   allows: { mint: string; to: string; amount: string; decimals: number }[];
   warnings: string[];
 };
 
-/** What the wallet must be left with. `unspendable`, `unclosable`: nobody else may spend from that account, or close it. */
+/** Who may spend from a token account without its owner, and how much. */
+type Spender = { to: string; amount: string } | null;
+/** What the wallet must be left with. `spender` is the only one who may spend from that account besides it. With `unclosable`, nobody else may close it. */
 export type Limits = {
   sol: string;
-  tokens: { account: string; mint: string; program: string; decimals: number; least: string; unspendable: boolean; unclosable: boolean }[];
+  tokens: { account: string; mint: string; program: string; decimals: number; least: string; spender: Spender; unclosable: boolean }[];
 };
 /** Prices move a little between looking and sending. What goes may be a twentieth more than shown, and what comes a twentieth less. */
 const SLACK = 20n;
@@ -119,7 +129,7 @@ const least = (after: bigint, change: bigint) => { const value = after - (change
 export const limitsOf = ({ sol, left, held }: AppChanges): Limits => ({
   sol: least(BigInt(left), BigInt(sol) + NETWORK_FEE),
   // The Token program does nothing with a frozen account, so nothing can be asked of it there.
-  tokens: held.filter((t) => !t.frozen).map(({ account, mint, program, decimals, before, after, unspendable, unclosable }) => ({ account, mint, program, decimals, least: least(BigInt(after), BigInt(after) - BigInt(before)), unspendable, unclosable })),
+  tokens: held.filter((t) => !t.frozen).map(({ account, mint, program, decimals, before, after, spender, unclosable }) => ({ account, mint, program, decimals, least: least(BigInt(after), BigInt(after) - BigInt(before)), spender, unclosable })),
 });
 
 /** The limits in a request, with nothing else in them. Throws if they aren't. */
@@ -130,8 +140,8 @@ export function readLimits(raw: unknown): Limits {
   return {
     sol: amount(sol),
     tokens: tokens.map((t: any) => {
-      if (![t?.account, t?.mint].every((a) => typeof a === "string" && isAddress(a)) || ![TOKEN, TOKEN_2022].includes(t.program) || !Number.isInteger(t.decimals) || t.decimals < 0 || t.decimals > 255 || typeof t.unspendable !== "boolean" || typeof t.unclosable !== "boolean") throw bad();
-      return { account: t.account, mint: t.mint, program: t.program, decimals: t.decimals, least: amount(t.least), unspendable: t.unspendable, unclosable: t.unclosable };
+      if (![t?.account, t?.mint].every((a) => typeof a === "string" && isAddress(a)) || ![TOKEN, TOKEN_2022].includes(t.program) || !Number.isInteger(t.decimals) || t.decimals < 0 || t.decimals > 255 || typeof t.unclosable !== "boolean" || t.spender === undefined || (t.spender && !(typeof t.spender.to === "string" && isAddress(t.spender.to)))) throw bad();
+      return { account: t.account, mint: t.mint, program: t.program, decimals: t.decimals, least: amount(t.least), spender: t.spender ? { to: t.spender.to, amount: amount(t.spender.amount) } : null, unclosable: t.unclosable };
     }),
   };
 }
@@ -145,15 +155,29 @@ function holdTo(me: PublicKey, { sol, tokens }: Limits): TransactionInstruction[
     ...tokens.flatMap((t) => {
       const account = { pubkey: new PublicKey(t.account), isSigner: false, isWritable: true }, mint = { pubkey: new PublicKey(t.mint), isSigner: false, isWritable: false };
       const token = (data: number[], ...keys: TransactionInstruction["keys"]) => new TransactionInstruction({ programId: new PublicKey(t.program), keys, data: Buffer.from(data) });
-      const amount = new Uint8Array(8);
-      new DataView(amount.buffer).setBigUint64(0, BigInt(t.least), true);
+      const u64 = (value: string) => { const bytes = new Uint8Array(8); new DataView(bytes.buffer).setBigUint64(0, BigInt(value), true); return bytes; }, amount = u64(t.least);
       return [
-        ...(t.unspendable ? [token([5], account, owner)] : []), // Revoke: whoever was let in meanwhile is out again.
+        // Approve, or Revoke: whoever else was let in meanwhile is out again, and the one who was shown may spend what was shown.
+        t.spender ? token([4, ...u64(t.spender.amount)], account, { pubkey: new PublicKey(t.spender.to), isSigner: false, isWritable: false }, owner) : token([5], account, owner),
         ...(t.unclosable ? [token([6, 3, 0], account, owner)] : []), // SetAuthority: nobody else may close it. Fails if somebody else may by now.
         t.program === TOKEN ? token([3, ...amount], account, account, owner) : token([12, ...amount, t.decimals], account, mint, account, owner), // Transfer, to itself.
       ];
     }),
   ];
+}
+
+/** What the instructions could do that no account would show. */
+export const unseen = (instructions: TransactionInstruction[]) =>
+  [...new Set(instructions.flatMap((ix) => [ix.programId, ...ix.keys.map((k) => k.pubkey)]).flatMap((a) => UNSEEN[a.toBase58()] ?? []))].map((what) => `It could move ${what} of yours, which Talon can't show.`);
+
+/** Whether it does worse now than what its owner has read: more goes, less comes, someone else is let in, or there is more to say. */
+export function isWorse(now: AppChanges, read: AppChanges): boolean {
+  const was = new Map(read.tokens.map((t) => [t.mint, BigInt(t.change)])), is = new Map(now.tokens.map((t) => [t.mint, BigInt(t.change)]));
+  const less = (after: bigint, before: bigint) => after < before - (before < 0n ? -before : before) / SLACK;
+  return less(BigInt(now.sol) + NETWORK_FEE, BigInt(read.sol) + NETWORK_FEE)
+    || [...new Set([...was.keys(), ...is.keys()])].some((mint) => less(is.get(mint) ?? 0n, was.get(mint) ?? 0n))
+    || now.allows.some((a) => !read.allows.some((b) => a.mint === b.mint && a.to === b.to && BigInt(a.amount) <= BigInt(b.amount)))
+    || now.warnings.some((w) => !read.warnings.includes(w));
 }
 
 /** The app's instructions, with the network fee repaid first, as for everything else the wallet signs, and then what must be left. */

@@ -2,9 +2,9 @@
  * What Talon says a transaction does to a wallet (lib/effects.ts), from made-up
  * accounts: no Solana needed. Run with bun, or node with type stripping.
  */
-import { PublicKey } from "@solana/web3.js";
+import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { PROGRAM_ID } from "../lib/account";
-import { limitsOf, readLimits, type AppChanges } from "../lib/app-tx";
+import { isWorse, limitsOf, readLimits, unseen, type AppChanges } from "../lib/app-tx";
 import { SYSTEM, TOKEN, TOKEN_2022, effects, type State, type Watched } from "../lib/effects";
 
 let checks = 0;
@@ -55,12 +55,16 @@ check(!allows({ delegate: FRIEND, delegated: 50n }, { delegate: FRIEND, delegate
 check(!allows({ delegate: FRIEND, delegated: 50n }, {}).length && !allows({}, { delegate: SYS, delegated: 9n }).length, "a delegate taken away, or that is the wallet itself");
 check(of(at(null, token({ delegate: THIEF, delegated: 1n }))).allows.length === 1, "a delegate on an account that is opened");
 const warns = (before: State, after: State, what: RegExp) => of(at(before, after)).warnings.some((w) => what.test(w));
-check(warns(token(), token({ closer: THIEF }), /close one of your/), "a new close authority");
-check(warns(token({ closer: FRIEND }), token({ closer: THIEF }), /close one of your/), "a close authority swapped for another");
+const refuses = (before: State, after: State, what: RegExp) => what.test(of(at(before, after)).refusal ?? "");
+check(refuses(token(), token({ closer: THIEF }), /close one of your/) && refuses(null, token({ closer: THIEF }), /close one of your/), "a new close authority");
+check(refuses(token({ closer: FRIEND }), token({ closer: THIEF }), /close one of your/), "a close authority swapped for another");
 check(quiet(at(token({ closer: FRIEND }), token({ closer: FRIEND }))) && quiet(at(token({ closer: FRIEND }), token())), "one that stays, or goes");
 check(/hands one of your token accounts/.test(of(at(token(), token({ owner: THIEF }))).refusal ?? ""), "a token account given away is refused");
 check(of(at(token(), token({ owner: THIEF }))).tokens[0].after === 0n, "and what was in it counts as gone");
-check(warns(token(), token({ state: 2 }), /freezes/) && quiet(at(token({ state: 2 }), token({ state: 2 }))), "a token account that is frozen");
+check(warns(token(), token({ state: 2 }), /freezes/), "a token account that is frozen");
+check(warns(token({ state: 2 }), token({ state: 2 }), /locked token/) && warns(token({ state: 2 }), token({ state: 2, amount: 0n }), /locked token/), "a locked one within reach, which nothing at the end can check");
+check(warns(null, token({ state: 2, amount: 1n }), /make sure that it arrives/), "and one that is to come");
+check(warns(token({ lamports: RENT + 9n }), token(), /takes SOL out/) && quiet(at(token({ lamports: RENT + 9n, mint: new PublicKey("So11111111111111111111111111111111111111112").toBytes() }), token({ amount: 91n, mint: new PublicKey("So11111111111111111111111111111111111111112").toBytes() }))), "SOL that was sent to a token account by mistake, and is taken");
 
 // Deposits of accounts that close.
 check(warns(token({ amount: 0n }), null, /deposit/), "a closed account whose deposit goes elsewhere");
@@ -77,27 +81,32 @@ check(!!of(at(bigMint, { ...bigMint, data: Uint8Array.from([...option(THIEF), ..
 // Tokens that the wallet made.
 check(/control of a token/.test(of(at(mint(VECTOR), mint(THIEF))).refusal ?? "") && !!of(at(mint(FRIEND, 1n, VECTOR), mint(FRIEND, 1n, null))).refusal, "a token's authority given away is refused");
 check(warns(mint(VECTOR, 5n), mint(VECTOR, 6n), /makes more/), "more made of a token that the wallet controls");
-check(quiet(at(mint(FRIEND, 5n), mint(FRIEND, 6n))), "more made of somebody else's");
+check(quiet(at(mint(FRIEND, 5n), mint(FRIEND, 6n))) && warns(mint(VECTOR), mint(VECTOR), /could also change a token/), "more made of somebody else's, and one of its own within reach");
 
 // What other programs keep for the wallet.
 check(warns(held(VECTOR), held(THIEF), /gives away/) && warns(held(VECTOR), null, /gives away/) && warns(held(SYS), held(null), /gives away/), "something held elsewhere that is closed or given away");
 check(warns(held(VECTOR), { ...held(VECTOR)!, owner: text(THIEF) }, /gives away/), "or that changes its program");
 check(warns(held(VECTOR), held(VECTOR, 10n, 9), /can't read/) && warns(held(VECTOR), held(VECTOR, 9n), /can't read/), "something held elsewhere that changes, or loses SOL");
-check(quiet(at(held(VECTOR), held(VECTOR))) && quiet(at(held(VECTOR), held(VECTOR, 11n))) && quiet(at(held(FRIEND), held(THIEF))), "and nothing said when it doesn't, or isn't the wallet's");
+check(warns(held(VECTOR), held(VECTOR), /could also change something/) && warns(held(VECTOR), held(VECTOR, 11n), /could also change something/), "or is only within reach: another time it may");
+check(quiet(at(held(FRIEND), held(THIEF))), "and nothing said of what isn't the wallet's");
+const calls = (...a: Uint8Array[]) => unseen([new TransactionInstruction({ programId: new PublicKey(OTHER_PROGRAM), keys: a.map((k) => ({ pubkey: new PublicKey(k), isSigner: false, isWritable: false })), data: Buffer.from([]) })]);
+check(calls(THIEF).length === 0 && /compressed NFTs/.test(calls(THIEF, new PublicKey("BGUMAp9Gq7iTEuizy4pqaxsTyUCBK68MDfK752saRPUY").toBytes()).join()), "what no account shows");
 
 // The wallet itself.
 check(quiet(me(vector(9n, 1), vector(9n, 2))), "its nonce moves with every transaction");
 check(/wallet's key/.test(of(me(vector(9n), vector(9n, 9, 4))).refusal ?? "") && !!of(me(vector(9n), null)).refusal, "a change of its key, or its end, is refused");
 check(!!of({ address: wallet.system, before: null, after: { lamports: 1n, owner: text(THIEF), data: new Uint8Array() } }).refusal, "its other address handed to a program is refused");
+check(/doesn't show it/.test(of(me(vector(9n), vector(4n)), { address: wallet.system, before: null, after: plain(5n) }).refusal ?? "") && quiet(me(vector(9n), vector(9n)), { address: wallet.system, before: plain(5n), after: plain(5n) }), "and so is SOL that stays there, where no balance shows it");
 
 // Token accounts that the transaction reaches, for what must be left in them.
 const reach = (before: Account | null, after: Account | null) => of(at(before && token(before), after && token(after))).held[0];
-check(reach({}, {}).unspendable && reach({}, {}).unclosable && reach({}, {}).after === 100n, "one that stays as it is, and is the wallet's alone");
-check(!reach({}, { delegate: THIEF, delegated: 1n }).unspendable && !reach({}, { closer: THIEF }).unclosable && reach({ delegate: FRIEND }, {}).unspendable, "one that somebody else is let into, or out of");
+check(reach({}, {}).spender === null && reach({}, {}).unclosable && reach({}, {}).after === 100n, "one that stays as it is, and is the wallet's alone");
+const into = reach({}, { delegate: FRIEND, delegated: 7n }).spender;
+check(into?.to === text(FRIEND) && into.amount === 7n && !reach({ closer: FRIEND }, { closer: FRIEND }).unclosable && reach({ delegate: FRIEND }, {}).spender === null, "one that somebody else is let into, or out of");
 check(reach({}, null) === undefined && reach({ owner: FRIEND }, { owner: FRIEND }) === undefined && reach({ state: 2 }, { state: 2 }).frozen, "not one that is gone, or someone else's");
 
 // What must be left: as shown, or a twentieth of the change worse.
-const shown = (sol: string, left: string, before: string, after: string, frozen = false): AppChanges => ({ sol, left, tokens: [], allows: [], warnings: [], held: [{ account: text(THIEF), mint: text(MINT), program: TOKEN, decimals: 6, before, after, frozen, unspendable: true, unclosable: false }] });
+const shown = (sol: string, left: string, before: string, after: string, frozen = false): AppChanges => ({ sol, left, tokens: [], allows: [], warnings: [], held: [{ account: text(THIEF), mint: text(MINT), program: TOKEN, decimals: 6, before, after, frozen, spender: null, unclosable: false }] });
 const must = (c: AppChanges) => { const l = limitsOf(c); return [l.sol, l.tokens[0]?.least].join(); };
 check(must(shown("-5000", "900", "70", "70")) === "900,70", "nothing but the network fee: exactly that");
 check(must(shown("-1005000", "9000000", "0", "2000")) === "8950000,1900", "a swap: a twentieth either way");
@@ -107,7 +116,17 @@ const good = limitsOf(shown("-5000", "900", "70", "70"));
 check(JSON.stringify(readLimits(JSON.parse(JSON.stringify({ ...good, more: 1 })))) === JSON.stringify(good), "limits are read as they were written, and nothing with them");
 const not = (raw: unknown) => { try { readLimits(raw); return false; } catch { return true; } };
 const but = (change: object) => ({ ...good, tokens: [{ ...good.tokens[0], ...change }] });
-check([null, {}, { sol: "1" }, { sol: 1, tokens: [] }, { sol: "-1", tokens: [] }, { sol: "18446744073709551616", tokens: [] }, { sol: "1", tokens: Array(41).fill(good.tokens[0]) }, but({ program: SYSTEM }), but({ account: "x" }), but({ mint: 5 }), but({ decimals: 1.5 }), but({ decimals: 256 }), but({ least: "1e3" }), but({ unspendable: 1 }), but({ unclosable: undefined })].every(not), "anything else isn't limits");
+check([null, {}, { sol: "1" }, { sol: 1, tokens: [] }, { sol: "-1", tokens: [] }, { sol: "18446744073709551616", tokens: [] }, { sol: "1", tokens: Array(41).fill(good.tokens[0]) }, but({ program: SYSTEM }), but({ account: "x" }), but({ mint: 5 }), but({ decimals: 1.5 }), but({ decimals: 256 }), but({ least: "1e3" }), but({ spender: undefined }), but({ spender: 1 }), but({ spender: { to: "x", amount: "1" } }), but({ spender: { to: text(FRIEND), amount: 1 } }), but({ unclosable: undefined })].every(not), "anything else isn't limits");
+
+check(readLimits(but({ spender: { to: text(FRIEND), amount: "7", more: 1 } })).tokens[0].spender?.amount === "7", "someone who may spend, and how much");
+
+// Looked at once more, when its owner has read it and says yes.
+const read = (sol: string, change: string | null, allows: AppChanges["allows"] = [], warnings: string[] = []): AppChanges => ({ sol, left: "0", held: [], tokens: change === null ? [] : [{ mint: text(MINT), change, decimals: 6 }], allows, warnings });
+const friend = (amount: string) => [{ mint: text(MINT), to: text(FRIEND), amount, decimals: 6 }];
+check(!isWorse(read("-5000", "100"), read("-5000", "100")) && !isWorse(read("-5000", "95"), read("-5000", "100")) && !isWorse(read("-4000", "900"), read("-1005000", "100")), "the same, a little worse, or better");
+check(isWorse(read("-5000", "94"), read("-5000", "100")) && isWorse(read("-1106000", "100"), read("-1005000", "100")) && isWorse(read("-5000", null), read("-5000", "100")) && isWorse(read("-5000", "-1"), read("-5000", null)), "much less comes, more goes, it doesn't come at all, or something else goes");
+check(isWorse(read("-5000", null, friend("2")), read("-5000", null)) && isWorse(read("-5000", null, friend("2")), read("-5000", null, friend("1"))) && !isWorse(read("-5000", null, friend("1")), read("-5000", null, friend("2"))), "someone is let in, or may spend more");
+check(isWorse(read("-5000", null, [], ["a"]), read("-5000", null, [], ["b"])) && !isWorse(read("-5000", null), read("-5000", null, [], ["b"])), "or there is more to say");
 
 // Whatever a program writes, reading it can't fail.
 let seed = 0x2545f491;

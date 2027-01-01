@@ -16,7 +16,7 @@ import { GUARD, GUARD_ERRORS, readVault } from "@/lib/guard";
 import { RPC_URL } from "@/lib/rpc";
 import { MEMOS, isSignIn, signInsIn } from "@/lib/sign-in";
 import { tokenAccount } from "@/lib/token";
-import { prepareApp, readAppIxs, readLimits, type AppChanges } from "@/lib/app-tx";
+import { prepareApp, readAppIxs, readLimits, unseen, type AppChanges } from "@/lib/app-tx";
 import { effects } from "@/lib/effects";
 import { prepareVault, program, readOp } from "@/lib/vault-ops";
 import { createV1Transaction } from "@/lib/vector/index";
@@ -204,10 +204,10 @@ async function appChanges(key: Keypair, instructions: TransactionInstruction[], 
   return {
     sol: String(sol),
     left: String(BigInt(after[0]?.lamports ?? 0) - BigInt(rent)),
-    held: held.map(({ before, after, ...t }) => ({ ...t, before: String(before), after: String(after), decimals: decimals(t.mint) })),
+    held: held.map(({ before, after, spender, ...t }) => ({ ...t, before: String(before), after: String(after), spender: spender && { to: spender.to, amount: String(spender.amount) }, decimals: decimals(t.mint) })),
     tokens: [...moved].filter(([, change]) => change !== 0n).map(([mint, change]) => ({ mint, change: String(change), decimals: decimals(mint) })),
     allows: allows.map(({ mint, to, amount }) => ({ mint, to, amount: String(amount), decimals: decimals(mint) })),
-    warnings,
+    warnings: [...warnings, ...unseen(instructions)],
   };
 }
 
