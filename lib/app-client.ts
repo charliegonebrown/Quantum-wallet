@@ -64,9 +64,11 @@ export async function importTransaction(wallet: Stored, bytes: Uint8Array, origi
     }
     // A token account paid for by the wallet: the system address pays, with SOL moved there first.
     if (program === ATA && ix.keys[0]?.pubkey.toBase58() === me && (ix.data.length === 0 || ix.data[0] <= 1)) {
-      const exists = ix.data[0] === 1 && (await connection.getAccountInfo(ix.keys[1].pubkey)) !== null;
-      if (exists) continue;
-      out.push(createWithdrawInstruction(account.address, system, BigInt(await connection.getMinimumBalanceForRentExemption(TOKEN_ACCOUNT_SIZE))));
+      const there = await connection.getAccountInfo(ix.keys[1].pubkey);
+      if (ix.data[0] === 1 && there?.data.length) continue;
+      // Less what somebody sent to that address already: the rest is all that Solana takes.
+      const deposit = BigInt(await connection.getMinimumBalanceForRentExemption(TOKEN_ACCOUNT_SIZE)) - BigInt(there?.lamports ?? 0);
+      if (deposit > 0n) out.push(createWithdrawInstruction(account.address, system, deposit));
       out.push(new TransactionInstruction({ programId: ix.programId, data: ix.data, keys: [{ ...ix.keys[0], pubkey: system }, ...ix.keys.slice(1)] }));
       continue;
     }
