@@ -92,8 +92,10 @@ Talon's own. If one of them fails, Solana undoes all of it:
   it, for what arrives later.
 
 So a program that behaves while it is looked at, and steals when it counts, gets nothing. Nor does one that gets
-no signature, but hides what a site's own instructions do beside it. Talon looks once more when its owner says yes,
-and shows it again if it got worse meanwhile.
+no signature, but hides what a site's own instructions do beside it, or one that a token's maker has called at each
+transfer (Token-2022). Talon looks once more when its owner says yes, and shows it again if it got worse meanwhile.
+Right before sending, the relayer sees whether the wallet has another token account within reach by then. What is
+left is an account for a token that the transaction doesn't name, which somebody opens in the second after that.
 
 That covers SOL and ordinary tokens, as they were at that last look. It doesn't cover what Solana keeps in a token
 account as its deposit: a program with the wallet's signature could take what is above today's, about a thousandth of a
@@ -124,7 +126,7 @@ sign them; the relayer's key may not appear at all; no Vector, Falcon verifier, 
 loader calls, except a plain withdrawal from this wallet, and none of those programs handed to
 another one, which could call it; no staking calls; no handing accounts or token authority away, nor
 letting somebody else close one, and no closing one with its deposit going elsewhere. The wallet's second
-address, which Solana's own programs take deposits from, signs for those programs only, and may not be left with more than it had.
+address, which two of Solana's own programs take deposits from, signs for those two only, and may not be left with more than it had.
 Nor may tokens arrive in an account of the wallet's where Talon doesn't look for them, or the account where people send it a
 token be opened for somebody else.
 
