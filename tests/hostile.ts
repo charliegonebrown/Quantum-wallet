@@ -240,7 +240,7 @@ if (process.env.HOSTILE) {
     t22([7, ...u64(2n)], [badge.publicKey, false, true], [worn, false, true], [payer.publicKey, true, false]),
   ], [badge]);
   const itself = await look([t22([12, ...u64(1n), 0], [worn, false, true], [badge.publicKey, false, false], [worn, false, true], [me, true, false])]), off = [t22([8, ...u64(1n)], [worn, false, true], [badge.publicKey, false, true], [me, true, false])], sees = await look(off);
-  check(itself.status !== 200 && sees.changes?.tokens?.[0]?.change === "-1" && sees.changes.held[0].locked, `a badge can't be sent, and can be thrown away  (${itself.error})`);
+  check(itself.status === 400 && /would fail/.test(itself.error) && sees.changes?.tokens?.[0]?.change === "-1" && sees.changes.held[0].locked, `a badge can't be sent, and can be thrown away  (${itself.error})`);
   const thrown = await approve(off, limitsOf(sees.changes));
   check(thrown.status === 200 && (await connection.getAccountInfo(worn))!.data[64] === 1, `which Talon does, as it was shown  (${thrown.error ?? "sent"})`);
 

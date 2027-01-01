@@ -159,7 +159,7 @@ function lost(before: World, end: World, shown: AppChanges): string {
   }
   for (const [address, a] of end) {
     const was = before.get(address), t = isToken(a) ? token(a) : null, old = isToken(was) ? token(was) : null;
-    if (old?.owner === id(me) && t && t.owner !== id(me)) wrong.push(`${address.slice(0, 5)} belongs to someone else`);
+    if (t && t.owner !== id(me) && (old?.owner === id(me) || (!old && address === id(tokenAccount(me, new PublicKey(t.mint)))))) wrong.push(`${address.slice(0, 5)} belongs to someone else`);
     if (!t || !own(address, a)) continue;
     // Said: nothing can prove that an account at such a place is closed. Nobody sends anything there either.
     if (open && address !== id(tokenAccount(me, new PublicKey(t.mint))) && !shown.held.some((h) => h.account === address)) continue;
@@ -188,6 +188,8 @@ await trick("the wallet itself may close an account, and then the thief may", (_
 await trick("the wallet itself may spend, and then the thief may", (_, sign) => sign(allow(mine, me, MAX)), (_, sign) => sign(allow(mine, THIEF, MAX)));
 await trick("one who was shown may spend a little, and then the thief may spend all", (_, sign) => sign(allow(mine, POOL, 5n)), (_, sign) => sign(allow(mine, THIEF, MAX)));
 await trick("it opens an account that wasn't there, and lets the thief into it", nothing, (w, sign) => { open(w, LATER); sign(allow(later, THIEF, MAX)); });
+await trick("it opens an account that wasn't there, and gives it away", nothing, (w, sign) => { open(w, LATER); sign(give(later, THIEF)); });
+await trick("the same in plain sight", (w, sign) => { open(w, LATER); sign(give(later, THIEF)); }, (w, sign) => { open(w, LATER); sign(give(later, THIEF)); }, [all], /hands it to someone else/);
 await trick("an account is closed, and it opens that again with the thief in it", nothing, (w, sign) => { open(w, EMPTY); sign(allow(empty, THIEF, MAX)); }, [new TransactionInstruction({ programId: new PublicKey(TOKEN), data: Buffer.from([9]), keys: [[empty, false, true], [me, false, true], [me, true, false]].map(([pubkey, isSigner, isWritable]) => ({ pubkey, isSigner, isWritable }) as any) }), all]);
 const given = (w: World) => { w.get(id(EVIL))!.lamports -= RENT; w.get(id(me))!.lamports += RENT; };
 await trick("an account seems to be closed, and is still there with the thief in it", (_, sign) => sign(close(empty, me)), (w, sign) => { given(w); sign(allow(empty, THIEF, MAX)); }, [bare(all)]);
@@ -220,13 +222,16 @@ await honest("one that opens an account for what comes", [all], (w) => { open(w,
   check(a === b && BigInt(a) === usdc - 1_050_000n, `but not a twentieth on top of that  (${a}, ${b})`);
 }
 
-// Whatever comes to mind: a program that does a few things at random while Talon looks, and when it counts others, or the same with a twist.
+// Whatever comes to mind: a program that does a few things at random while Talon looks, and when it counts others, or the same with a twist. Or just the same: then all must have been in plain sight.
 let seed = +(process.argv[3] ?? 0) * 7919 + 0x1f2e3d4c | 0;
 const random = (below: number) => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) % below; }, pick = <X>(of: readonly X[]) => of[random(of.length)];
 type Act = { kind: number; on: PublicKey; to: PublicKey; who: PublicKey; n: bigint; mint: PublicKey };
+/** Each program has an account that it does most with, as harm takes more than one step. */
+const FAVOURITES = [[mine, USDC], [OTHER, USDC], [wrapped, WSOL], [empty, EMPTY], [later, LATER], [OPENED, FAKE]] as const;
+let favourite: readonly [PublicKey, PublicKey] = FAVOURITES[0];
 const FIELDS = {
-  kind: () => random(10), on: () => pick([mine, mine, OTHER, wrapped, empty, later, OPENED]), to: () => pick([theirs, mine, OTHER, wrapped, empty, later, OPENED, OPENED]), who: () => pick([THIEF, THIEF, me, POOL, system]),
-  n: () => pick([50_000_000n, 950_000_000n, usdc, usdc, 5_000_000_000n, MAX]), mint: () => pick([USDC, USDC, FAKE, WSOL, EMPTY, LATER]),
+  kind: () => random(10), on: () => random(2) ? favourite[0] : pick([mine, mine, OTHER, wrapped, empty, later, OPENED]), to: () => pick([theirs, mine, OTHER, wrapped, empty, later, OPENED, OPENED]), who: () => pick([THIEF, THIEF, me, POOL, system]),
+  n: () => pick([50_000_000n, 950_000_000n, usdc, usdc, 5_000_000_000n, MAX]), mint: () => random(2) ? favourite[1] : pick([USDC, USDC, FAKE, WSOL, EMPTY, LATER]),
 };
 const act = (): Act => Object.fromEntries(Object.entries(FIELDS).map(([field, make]) => [field, make()])) as Act;
 const perform = ({ kind, on, to, who, n, mint }: Act, w: World, sign: (c: Call) => void, opens: boolean) => {
@@ -253,8 +258,10 @@ const BASES = [
 const twist = (one: Act) => Object.fromEntries(Object.entries(one).map(([field, value]) => [field, random(4) ? value : FIELDS[field as keyof typeof FIELDS]()])) as Act;
 const count = +(process.argv[2] ?? 9000), came = { refused: 0, undone: 0, landed: 0, moved: 0 };
 for (let i = 0; i < count; i++) {
-  const before = world(), at = seed, opens = random(3) > 0, acts = random(3) ? pick(BASES) : Array.from({ length: random(5) }, act), more = Array.from({ length: random(3) }, () => (random(2) ? act() : { ...act(), kind: KINDS.move, to: theirs }));
-  const other = random(6) ? [...acts.map(twist), ...more] : Array.from({ length: random(5) }, act);
+  const before = world(), at = seed, opens = random(3) > 0, plain = !random(3);
+  favourite = pick(FAVOURITES);
+  const acts = plain ? Array.from({ length: 1 + random(6) }, act) : random(3) ? pick(BASES) : Array.from({ length: random(5) }, act), more = Array.from({ length: random(3) }, () => (random(2) ? act() : { ...act(), kind: KINDS.move, to: theirs }));
+  const other = plain ? acts : random(6) ? [...acts.map(twist), ...more] : Array.from({ length: random(5) }, act);
   const { shown, refused, end } = await approve(before, [opens ? all : bare(all)], (w, sign, landing) => plan(landing ? other : acts, opens)(w, sign));
   if (refused) { came.refused++; continue; }
   if (!end) { came.undone++; continue; }

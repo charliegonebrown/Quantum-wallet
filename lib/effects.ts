@@ -11,6 +11,7 @@
  */
 import { PublicKey } from "@solana/web3.js";
 import { NETWORK_FEE, PROGRAM_ID } from "./account";
+import { tokenAccount } from "./token";
 
 export const SYSTEM = "11111111111111111111111111111111";
 export const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
@@ -121,6 +122,8 @@ export function effects(watched: Watched[], wallet: { vector: string; system: st
       if (had && a.mint !== WRAPPED && after!.lamports < before!.lamports) warnings.add("It takes SOL out of one of your token accounts.");
       continue;
     }
+    // Each token has one place where people send it to this wallet. Once it is open, it can be somebody else's.
+    if (a && !b && address === tokenAccount(new PublicKey(wallet.vector), new PublicKey(a.mint), new PublicKey(after!.owner)).toBase58()) refuse("It opens one of your token accounts and hands it to someone else.");
     // Someone else's token account: what it gains or loses is theirs.
     if (b || a) continue;
     if (!before) continue;

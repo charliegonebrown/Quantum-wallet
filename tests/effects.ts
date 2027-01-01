@@ -6,6 +6,7 @@ import { PublicKey } from "@solana/web3.js";
 import { PROGRAM_ID } from "../lib/account";
 import { isWorse, limitsOf, readLimits, type AppChanges } from "../lib/app-tx";
 import { SYSTEM, TOKEN, TOKEN_2022, effects, type State, type Watched } from "../lib/effects";
+import { tokenAccount } from "../lib/token";
 
 let checks = 0;
 const check = (ok: boolean, what: string) => { if (!ok) throw new Error(`FAILED: ${what}`); checks++; };
@@ -62,6 +63,9 @@ check(refuses(token({ closer: FRIEND }), token({ closer: THIEF }), /close one of
 check(quiet(at(token({ closer: FRIEND }), token({ closer: FRIEND }))) && quiet(at(token({ closer: FRIEND }), token())), "one that stays, or goes");
 check(/hands one of your token accounts/.test(of(at(token(), token({ owner: THIEF }))).refusal ?? ""), "a token account given away is refused");
 check(of(at(token(), token({ owner: THIEF }))).tokens[0].after === 0n, "and what was in it counts as gone");
+const PLACE = tokenAccount(new PublicKey(VECTOR), new PublicKey(MINT)).toBase58(), place = (before: State, after: State) => of({ address: PLACE, before, after }).refusal;
+check(/opens one of your token accounts/.test(place(null, token({ owner: THIEF })) ?? "") && !!place(plain(1n), token({ owner: THIEF })), "the place where people send a token to this wallet, opened for someone else");
+check(!place(null, token()) && !place(token({ owner: THIEF }), token({ owner: THIEF })) && !of(at(null, token({ owner: THIEF }))).refusal, "but not if it is the wallet's, was theirs before, or is another address");
 check(warns(token(), token({ state: 2 }), /freezes/), "a token account that is frozen");
 check(warns(token({ state: 2 }), token({ state: 2 }), /locked token/) && warns(token({ state: 2 }), token({ state: 2, amount: 0n }), /locked token/), "a locked one within reach, which nothing at the end can check");
 check(warns(null, token({ state: 2, amount: 1n }), /make sure that it arrives/), "and one that is to come");

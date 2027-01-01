@@ -148,6 +148,10 @@ async function send(instructions: TransactionInstruction[], key: Keypair) {
   return connection.sendTransaction(tx);
 }
 
+/** In plain text. Solana's answers have numbers that JSON doesn't know. */
+const plain = (value: unknown) => JSON.stringify(value, (_, v) => (typeof v === "bigint" ? `${v}` : v));
+const failed = ({ err, logs }: { err: unknown; logs: string[] | null }) => Object.assign(new Error(`simulation failed: ${plain(err)}`), { logs: logs ?? [] });
+
 /**
  * What a signed transfer would change, from Solana itself, without sending it.
  * The same signature still works afterwards: nothing was used up.
@@ -161,7 +165,7 @@ async function simulate(key: Keypair, instructions: TransactionInstruction[], wa
     connection.getMultipleAccountsInfo(addresses, "confirmed"),
     connection.simulateTransaction(tx, { sigVerify: true, commitment: "confirmed", accounts: { encoding: "base64", addresses: addresses.map(String) } }),
   ]);
-  if (value.err) throw Object.assign(new Error(`simulation failed: ${JSON.stringify(value.err)}`), { logs: value.logs ?? [] });
+  if (value.err) throw failed(value);
   const units = (data?: Uint8Array | null) => (data && data.length >= 72 ? Buffer.from(data).readBigUInt64LE(64) : 0n);
   let i = 0;
   return watch.map(({ who, token }) => {
@@ -191,7 +195,7 @@ async function appChanges(key: Keypair, instructions: TransactionInstruction[], 
   const tx = createV1Transaction({ feePayer: key.publicKey, instructions: built, recentBlockhash: blockhash });
   // From the same block as what was read, or a later one.
   const { value } = await connection.simulateTransaction(tx, { sigVerify: false, commitment: "confirmed", minContextSlot: context.slot, accounts: { encoding: "base64", addresses: watch } });
-  if (value.err) throw Object.assign(new Error(`simulation failed: ${JSON.stringify(value.err)}`), { logs: value.logs ?? [] });
+  if (value.err) throw failed(value);
   if (before.length !== watch.length || value.accounts?.length !== watch.length) throw new Refused("Solana didn't say what this does to every account. Try again.", 502);
   // A program that a site brought along could write a note with the wallet's signature. The browser checks only the ones it can see.
   const seen = instructions.filter((ix) => MEMOS.has(ix.programId.toBase58()) && isSignIn(new TextDecoder().decode(ix.data))).length;
@@ -366,7 +370,7 @@ const respond = async (work: () => Promise<object>) => {
     const message = String((error as Error)?.message ?? error);
     console.error("relay:", message.slice(0, 500));
     // Our vault program says which rule it was. A program it called may have failed first, with numbers of its own.
-    const logs = [message, ...((error as any)?.logs ?? (error as any)?.transactionLogs ?? []), JSON.stringify((error as any)?.cause ?? (error as any)?.context ?? {}, (_, v) => (typeof v === "bigint" ? `${v}` : v))].join(" ");
+    const logs = [message, ...((error as any)?.logs ?? (error as any)?.transactionLogs ?? []), plain((error as any)?.cause ?? (error as any)?.context ?? {})].join(" ");
     const rule = /Program (\w+) failed: custom program error: 0x([0-9a-f]+)/.exec(logs);
     if (rule?.[1] === GUARD.toBase58() && GUARD_ERRORS[parseInt(rule[2], 16)]) return Response.json({ error: GUARD_ERRORS[parseInt(rule[2], 16)] }, { status: 400 });
     if (/simulation|instruction|custom program/i.test(message)) {
