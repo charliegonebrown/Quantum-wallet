@@ -4,10 +4,9 @@
  * transaction change no other account, so nothing it does is outside them.
  * What can't be read is said, not skipped.
  *
- * SOL and ordinary tokens can be held to what is shown here (app-tx.ts). What
- * the wallet has in other programs can't be. If a stranger's program is given
- * the wallet's signature, it is worth a word that such a thing is only within
- * reach, and left alone in the simulation.
+ * SOL and ordinary tokens can be held to what is shown here (app-tx.ts). Some
+ * things can't be, and a stranger's program may leave them alone in the
+ * simulation only. Then it is worth a word that they are within reach.
  */
 import { PublicKey } from "@solana/web3.js";
 import { NETWORK_FEE, PROGRAM_ID } from "./account";
@@ -82,8 +81,12 @@ function places(data: Uint8Array, key: Uint8Array): number[] {
 }
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && names(a, b, 0);
 
-/** `vector` holds the wallet's SOL and tokens. `system` is the address it uses where Solana wants an ordinary one. With `strange`, a program that Talon can't read signs for it too. */
-export function effects(watched: Watched[], wallet: { vector: string; system: string }, strange: boolean): Effects {
+/** A program that Talon can't read: whether there is one in the transaction, and whether one gets the wallet's signature too. */
+export type Strange = { there: boolean; signs: boolean };
+/** `vector` holds the wallet's SOL and tokens. `system` is the address it uses where Solana wants an ordinary one. */
+export function effects(watched: Watched[], wallet: { vector: string; system: string }, strange: Strange): Effects {
+  /** The one place where people send a token to this wallet, and where Talon looks for it. */
+  const usual = (address: string, mint: string, program: string) => address === tokenAccount(new PublicKey(wallet.vector), new PublicKey(mint), new PublicKey(program)).toBase58();
   const mine = new Set([wallet.vector, wallet.system]), keys = [...mine].map((a) => new PublicKey(a).toBytes());
   const tokens: Moved[] = [], held: Held[] = [], gone: Effects["gone"] = [], allows: Allowed[] = [], warnings = new Set<string>();
   let sol = 0n, closed = 0n, refusal: string | null = null;
@@ -111,19 +114,20 @@ export function effects(watched: Watched[], wallet: { vector: string; system: st
       // What an account holds for Solana, its deposit, is its owner's too.
       if (had && !a) { closed += before!.lamports; gone.push({ account: address, mint: b.mint }); }
       if (!has) continue;
+      if (moved.after > moved.before && !usual(address, a.mint, after!.owner)) refuse("It leaves tokens where your wallet doesn't show them.");
       const was = had ? b : null;
       held.push({ ...moved, program: after!.owner, locked: a.locked || !!was?.locked, spender: a.delegate ? { to: a.delegate, amount: a.delegated } : null, unclosable: !a.closer || mine.has(a.closer) });
       if (a.delegate && !mine.has(a.delegate) && (a.delegate !== was?.delegate || a.delegated > was.delegated)) allows.push({ mint: a.mint, to: a.delegate, amount: a.delegated });
       if (a.closer && !mine.has(a.closer) && a.closer !== was?.closer) refuse("It lets someone else close one of your token accounts, and keep the SOL in it.");
       if (a.locked && was && !was.locked) warnings.add("It freezes one of your token accounts, so you couldn't send what is in it.");
-      if (strange && was?.locked) warnings.add(`It could also move a locked token of yours, such as some NFTs. ${BEYOND}`);
-      else if (strange && a.locked && moved.after > moved.before) warnings.add("What it gives you is locked, as some NFTs are. Talon can't make sure that it arrives.");
-      // All but what is wrapped. There the SOL is the amount.
-      if (had && a.mint !== WRAPPED && after!.lamports < before!.lamports) warnings.add("It takes SOL out of one of your token accounts.");
+      if (strange.there && was?.locked) warnings.add(`It could also move a locked token of yours, such as some NFTs. ${BEYOND}`);
+      else if (strange.there && a.locked && moved.after > moved.before) warnings.add("What it gives you is locked, as some NFTs are. Talon can't make sure that it arrives.");
+      // Where SOL is wrapped, it is the amount, and only what comes on top of that.
+      const other = (state: State, amount: bigint) => state!.lamports - (a.mint === WRAPPED ? amount : 0n);
+      if (had && after!.lamports < before!.lamports && other(after, a.amount) < other(before, b.amount)) warnings.add("It takes SOL out of one of your token accounts.");
       continue;
     }
-    // Each token has one place where people send it to this wallet. Once it is open, it can be somebody else's.
-    if (a && !b && address === tokenAccount(new PublicKey(wallet.vector), new PublicKey(a.mint), new PublicKey(after!.owner)).toBase58()) refuse("It opens one of your token accounts and hands it to someone else.");
+    if (a && !b && usual(address, a.mint, after!.owner)) refuse("It opens one of your token accounts and hands it to someone else.");
     // Someone else's token account: what it gains or loses is theirs.
     if (b || a) continue;
     if (!before) continue;
@@ -135,10 +139,10 @@ export function effects(watched: Watched[], wallet: { vector: string; system: st
       if (!kept) refuse("It hands over control of a token that you control.");
       else if (kind(after) === "mint" && number(after.data, 36) > number(before.data, 36)) warnings.add("It makes more of a token that you control.");
       else if (!same(after.data, before.data)) warnings.add("It changes a token that you control.");
-      else if (strange) warnings.add(`It could also change a token that you control. ${BEYOND}`);
+      else if (strange.there) warnings.add(`It could also change a token that you control. ${BEYOND}`);
     } else if (!kept) warnings.add(`It closes or gives away something that you hold in another program (${short(before.owner)}).`);
     else if (after.lamports < before.lamports || !same(after.data, before.data)) warnings.add(`It changes something that you hold in another program (${short(before.owner)}), which Talon can't read.`);
-    else if (strange) warnings.add(`It could also change something that you hold in another program (${short(before.owner)}). ${BEYOND}`);
+    else if (strange.signs) warnings.add(`It could also change something that you hold in another program (${short(before.owner)}). ${BEYOND}`);
   }
   // A deposit that comes back shows as SOL. One that may not is worth a word.
   if (closed > 0n && sol + NETWORK_FEE < closed) warnings.add("It closes a token account of yours. Solana holds a deposit in it, which may go to someone else.");

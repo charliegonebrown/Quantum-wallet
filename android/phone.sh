@@ -13,7 +13,8 @@ printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nDPkg::Lock::Timeout
 sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list; sudo apt-get update -qq
 sudo apt-get install -y -qq libpulse0 libnss3 libxkbfile1 libxcb-cursor0 libx11-xcb1 > /dev/null
 (yes || true) | sdkmanager --licenses > /dev/null 2>&1 || true
-sdkmanager --install emulator platform-tools "$image" > /dev/null 2>&1
+# Google's servers break off a download now and then.
+for try in 1 2 3 4; do sdkmanager --install emulator platform-tools "$image" > sdk.log 2>&1 && break; tail -n 3 sdk.log; [ $try -lt 4 ]; sleep 20; done
 export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
 echo no | avdmanager create avd -n phone -k "$image" -d pixel_7 --force | tail -2
 emulator -version | head -1; emulator -accel-check || true; emulator -list-avds; df -h / | tail -1

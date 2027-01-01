@@ -110,8 +110,8 @@ export function readAppIxs(raw: unknown, publicKey: Uint8Array, relayer: string)
 /**
  * What Solana says an app's transaction does to the wallet. `left` is the SOL it could still spend after it,
  * `held` its token accounts that the transaction can reach, and `allows` who may spend its tokens from then on.
- * `strangers` are programs that Talon can't read, and that get the wallet's signature. They could leave a token
- * account of its own open that wasn't shown, and let somebody into it: `shut` has those, with the deposit for one.
+ * A program that Talon can't read could leave a token account of the wallet's open that wasn't shown, with somebody
+ * let into it: `shut` has those, with the deposit for one. `strangers` are such programs that get its signature as well.
  */
 export type AppChanges = {
   sol: string;
@@ -134,6 +134,13 @@ const strangersIn = (instructions: TransactionInstruction[], mine: Set<string>) 
   return !PLAIN.has(program) || ((program === TOKEN || program === TOKEN_2022) && OWNER_AT[ix.data[0]] !== at);
 }).map((ix) => ix.programId.toBase58()))];
 
+/**
+ * Whether there is any other program in it. Without the wallet's signature it can still do one thing while somebody looks,
+ * and another when it counts, and so hide what the instructions beside it do. While Talon looks it has that signature too,
+ * because Solana gives a whole transaction the signatures that one of its instructions needs.
+ */
+const strangeIn = (instructions: TransactionInstruction[]) => instructions.some(({ programId }) => !PLAIN.has(programId.toBase58()) && !programId.equals(PROGRAM_ID));
+
 /** Every account that a transaction can write to: Solana lets it change no other. All of them, however many. What isn't looked at can't be shown. The wallet's two come first. */
 export const reached = (instructions: TransactionInstruction[], { address, systemAddress }: Account, feePayer: string) =>
   [...new Set([address, systemAddress, ...instructions.flatMap((ix) => ix.keys.filter((k) => k.isWritable).map((k) => k.pubkey))].map(String))].filter((a) => a !== feePayer);
@@ -149,7 +156,8 @@ export class Wont extends Error {
  */
 export async function changesOf(watched: Watched[], instructions: TransactionInstruction[], account: Account, deposits: { wallet: bigint; token: bigint }, read: (mints: string[]) => Promise<({ data: Uint8Array } | null | undefined)[]>): Promise<AppChanges> {
   const me = account.address, wallet = { vector: me.toBase58(), system: account.systemAddress.toBase58() };
-  const strangers = strangersIn(instructions, new Set([wallet.vector, wallet.system])), { sol, tokens, held, gone, allows, refusal, warnings } = effects(watched, wallet, strangers.length > 0);
+  const strangers = strangersIn(instructions, new Set([wallet.vector, wallet.system])), strange = { signs: strangers.length > 0, there: strangers.length > 0 || strangeIn(instructions) };
+  const { sol, tokens, held, gone, allows, refusal, warnings } = effects(watched, wallet, strange);
   if (refusal) throw new Wont(refusal);
   const moved = new Map<string, bigint>();
   for (const t of tokens) moved.set(t.mint, (moved.get(t.mint) ?? 0n) + t.after - t.before);
@@ -157,9 +165,9 @@ export async function changesOf(watched: Watched[], instructions: TransactionIns
   const mints = [...new Set([...moved.keys(), ...held.map((t) => t.mint)])], there = await read(mints);
   const decimals = (mint: string) => (watched.find((w) => w.address === mint)?.after ?? there[mints.indexOf(mint)])?.data[44] ?? 0;
   const left = (watched[0].after?.lamports ?? 0n) - deposits.wallet, said = new Set(warnings), shut: Shut[] = [];
-  if (strangers.length) {
+  if (strange.there) {
     const named = [...new Map(instructions.flatMap((ix) => [ix.programId, ...ix.keys.map((k) => k.pubkey)]).map((a) => [a.toBase58(), a])).values()];
-    for (const a of named) if (UNSEEN[a.toBase58()]) said.add(`It could also move ${UNSEEN[a.toBase58()]} of yours, which Talon can't show. ${BEYOND}`);
+    if (strange.signs) for (const a of named) if (UNSEEN[a.toBase58()]) said.add(`It could also move ${UNSEEN[a.toBase58()]} of yours, which Talon can't show. ${BEYOND}`);
     // A token account that isn't there at the end could be, with someone let into it. Either the program never closes it. Or it has it opened, by the one program of Solana's that does that, and which needs the token's address.
     const at = (mint: PublicKey, program?: PublicKey) => tokenAccount(me, mint, program).toBase58(), open = new Set(gone.map((t) => t.account));
     const empty = new Map(watched.slice(2).filter(({ after }) => !after || (after.owner === SYSTEM && !after.data.length)).map(({ address, after }) => [address, after?.lamports ?? 0n]));
@@ -195,13 +203,16 @@ export type Limits = {
   tokens: { account: string; mint: string; program: string; decimals: number; least: string; spender: Spender; unclosable: boolean }[];
   shut: Shut[];
 };
-/** Prices move a little between looking and sending. What goes may be a twentieth more than its owner has read, and what comes a twentieth less. */
-const SLACK = 20n;
-const atWorst = (change: bigint) => change - (change < 0n ? -change : change) / SLACK;
+/**
+ * Prices move a little between looking and sending. What goes may be a twentieth more than its owner has read, and what comes
+ * a twentieth less. Crumbs needn't come at all: a few units of a token that divides into millions, left over on the way to another.
+ */
+const SLACK = 20n, CRUMBS = 100n;
+const atWorst = (change: bigint, decimals = 0) => (decimals >= 6 && change > 0n && change <= CRUMBS ? 0n : change - (change < 0n ? -change : change) / SLACK);
 const changeOf = ({ tokens }: AppChanges, mint: string) => BigInt(tokens.find((t) => t.mint === mint)?.change ?? 0);
 /** From what it does `now`, and what its owner has `read` of it. */
 export function limitsOf(now: AppChanges, read = now): Limits {
-  const less = (from: string, by: bigint) => String(BigInt(from) > by ? BigInt(from) - by : 0n), room = (is: bigint, was: bigint) => (is > atWorst(was) ? is - atWorst(was) : 0n);
+  const less = (from: string, by: bigint) => String(BigInt(from) > by ? BigInt(from) - by : 0n), room = (is: bigint, was: bigint, decimals?: number) => (is > atWorst(was, decimals) ? is - atWorst(was, decimals) : 0n);
   const size = (t: AppChanges["held"][number]) => { const change = BigInt(t.after) - BigInt(t.before); return change < 0n ? -change : change; };
   // The room there is for a token goes to the account that moves most of it. What only passes between accounts of the wallet shows as no change, so nothing of it may go missing.
   const most = new Map<string, AppChanges["held"][number]>();
@@ -209,7 +220,7 @@ export function limitsOf(now: AppChanges, read = now): Limits {
   return {
     sol: less(now.left, room(BigInt(now.sol) + NETWORK_FEE, BigInt(read.sol) + NETWORK_FEE)),
     // From a locked one nothing can be sent, also not to itself, so nothing can be asked of it.
-    tokens: now.held.filter((t) => !t.locked).map((t) => ({ account: t.account, mint: t.mint, program: t.program, decimals: t.decimals, least: less(t.after, most.get(t.mint) === t ? room(changeOf(now, t.mint), changeOf(read, t.mint)) : 0n), spender: t.spender, unclosable: t.unclosable })),
+    tokens: now.held.filter((t) => !t.locked).map((t) => ({ account: t.account, mint: t.mint, program: t.program, decimals: t.decimals, least: less(t.after, most.get(t.mint) === t ? room(changeOf(now, t.mint), changeOf(read, t.mint), t.decimals) : 0n), spender: t.spender, unclosable: t.unclosable })),
     shut: now.shut,
   };
 }
@@ -259,7 +270,7 @@ function holdTo({ address: me, systemAddress }: Account, { sol, tokens, shut }: 
 /** Whether it does worse now than what its owner has read: more goes, less comes, someone else is let in, or there is more to say. */
 export function isWorse(now: AppChanges, read: AppChanges): boolean {
   return BigInt(now.sol) + NETWORK_FEE < atWorst(BigInt(read.sol) + NETWORK_FEE)
-    || [...now.tokens, ...read.tokens].some(({ mint }) => changeOf(now, mint) < atWorst(changeOf(read, mint)))
+    || [...now.tokens, ...read.tokens].some(({ mint, decimals }) => changeOf(now, mint) < atWorst(changeOf(read, mint), decimals))
     || now.allows.some((a) => !read.allows.some((b) => a.mint === b.mint && a.to === b.to && BigInt(a.amount) <= BigInt(b.amount)))
     || now.warnings.some((w) => !read.warnings.includes(w));
 }

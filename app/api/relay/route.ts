@@ -10,8 +10,8 @@
 import { Connection, Keypair, PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { ACCOUNT_SIZE, PROGRAM_ID, VALID_SLOTS, falconAccount, isAddress, prepareTransfer, repay } from "@/lib/account";
-import { fromBase58, fromBase64 } from "@/lib/encoding";
-import { LOST_IN_ALL, LOST_TO_SITES, Spent, free, heed } from "@/lib/budget";
+import { fromBase58, fromBase64, toBase64 } from "@/lib/encoding";
+import { Spent, free, mayGo } from "@/lib/budget";
 import { GUARD, GUARD_ERRORS, readVault } from "@/lib/guard";
 import { RPC_URL } from "@/lib/rpc";
 import { MEMOS, isSignIn, signInsIn } from "@/lib/sign-in";
@@ -98,12 +98,9 @@ function limit(request: Request, action: string, most: number) {
 
 /** Before something is sent that repays its fee: too many of those that failed have cost the relayer theirs. */
 async function afford(key: Keypair, site = false) {
-  try {
-    await heed(key.publicKey, site ? LOST_TO_SITES : LOST_IN_ALL);
-  } catch (e) {
-    if (e instanceof Spent) throw new Refused(site ? "Talon can't send anything for sites right now. Try again in an hour. Your own payments still work." : "Talon can't send anything right now. Try again in an hour. Nothing left your wallet.", 429);
-    throw e;
-  }
+  const may = await mayGo(key.publicKey);
+  if (may === "nothing") throw new Refused("Talon can't send anything right now. Try again later. Nothing left your wallet.", 429);
+  if (may === "payments" && site) throw new Refused("Talon can't send anything for sites right now. Try again in an hour. Your own payments still work.", 429);
 }
 
 /**
@@ -115,6 +112,7 @@ async function afford(key: Keypair, site = false) {
  *   SOL (isFree). They have no budget, because someone else could use it up.
  *   They need none: each undoes something that its vault's owner paid for, so
  *   nobody can make the relayer spend more here than they spend themselves.
+ *   The same one sent many times at once doesn't count (once).
  */
 async function sendFree(instructions: TransactionInstruction[]) {
   const key = await current();
@@ -124,6 +122,18 @@ async function sendFree(instructions: TransactionInstruction[]) {
     if (e instanceof Spent) throw new Refused("Talon's free actions are busy right now. Try again in an hour.", 429);
     throw e;
   }
+}
+
+/** What has just gone out, by who signed it and the nonce that it used up. Only one of each can go through, and Solana tells the next one so after a moment. */
+const going = new Map<string, { digest: string; signature: Promise<string> }>();
+function once(id: string, digest: string, work: () => Promise<string>) {
+  const other = going.get(id);
+  if (other && other.digest !== digest) throw new Refused("Another step is on its way. Try again in a moment.", 429);
+  if (other) return other.signature;
+  const signature = work(), end = () => void going.delete(id);
+  going.set(id, { digest, signature });
+  signature.then(() => setTimeout(end, 5_000), end);
+  return signature;
 }
 
 /** A request, before anything in it is trusted: every field is read through `text` or checked by type. */
@@ -304,9 +314,11 @@ async function vaultOp(body: Body, request: Request) {
     const vault = await connection.getAccountInfo(new PublicKey(op.vault));
     if (vault?.owner.equals(GUARD) && readVault(vault.data).frozen) throw new Refused("The vault is frozen already.");
   }
+  const go = () => send(prepared.finish(signatures), key);
   // An emergency waits for nothing.
-  if (!isFree(op)) await afford(key);
-  return { signature: await send(prepared.finish(signatures), key) };
+  if (isFree(op)) return { signature: await once(signers.map((s) => toBase64(s.nonce)).join(), toBase64(prepared.digest), go) };
+  await afford(key);
+  return { signature: await go() };
 }
 
 /** What has waited needs no signature: its owner signed when they asked. */
