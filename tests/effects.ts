@@ -5,7 +5,7 @@
 import { PublicKey } from "@solana/web3.js";
 import { PROGRAM_ID } from "../lib/account";
 import { isWorse, limitsOf, readLimits, type AppChanges } from "../lib/app-tx";
-import { SYSTEM, TOKEN, TOKEN_2022, effects, type State, type Watched } from "../lib/effects";
+import { SYSTEM, TOKEN, TOKEN_2022, effects, isOwn, type State, type Watched } from "../lib/effects";
 import { tokenAccount } from "../lib/token";
 
 let checks = 0;
@@ -97,7 +97,9 @@ check(quiet(at(mint(FRIEND, 5n), mint(FRIEND, 6n))) && warns(mint(VECTOR), mint(
 
 // What others let the wallet spend.
 const lent = (amount: bigint) => token({ owner: FRIEND, delegate: VECTOR, delegated: 50n, amount });
-check(warns(lent(90n), lent(40n), /spends tokens that someone else lets you/) && warns(lent(90n), lent(90n), /could also spend tokens that someone else/) && !unsigned(at(lent(90n), lent(90n))).length, "tokens of someone else that the wallet may spend");
+check(warns(lent(90n), lent(40n), /spends tokens that someone else lets you/) && unsigned(at(lent(90n), lent(90n))).some((w) => /could also spend tokens that someone else/.test(w)) && !known(at(lent(90n), lent(90n))).length, "tokens of someone else that the wallet may spend");
+const ours = new Set([wallet.vector, wallet.system]);
+check(isOwn(token(), ours) && isOwn(token({ owner: SYS }), ours) && !isOwn(token({ owner: FRIEND }), ours) && !isOwn(token({ state: 2 }), ours) && !isOwn(mint(VECTOR), ours) && !isOwn(null, ours), "a token account of the wallet's is known as one");
 
 // What other programs keep for the wallet.
 check(warns(held(VECTOR), held(THIEF), /gives away/) && warns(held(VECTOR), null, /gives away/) && warns(held(SYS), held(null), /gives away/), "something held elsewhere that is closed or given away");
@@ -122,7 +124,7 @@ check(into?.to === text(FRIEND) && into.amount === 7n && !reach({ closer: FRIEND
 check(reach({}, null) === undefined && reach({ owner: FRIEND }, { owner: FRIEND }) === undefined && reach({ state: 2 }, { state: 2 }).locked, "not one that is gone, or someone else's");
 
 // What must be left: as shown, or a twentieth of the change worse.
-const shown = (sol: string, left: string, before: string, after: string, locked = false): AppChanges => ({ sol, left, tokens: before === after ? [] : [{ mint: text(MINT), change: String(BigInt(after) - BigInt(before)), decimals: 6 }], allows: [], warnings: [], strangers: [], shut: [], held: [{ account: text(THIEF), mint: text(MINT), program: TOKEN, decimals: 6, before, after, locked, spender: null, unclosable: false }] });
+const shown = (sol: string, left: string, before: string, after: string, locked = false): AppChanges => ({ sol, left, tokens: before === after ? [] : [{ mint: text(MINT), change: String(BigInt(after) - BigInt(before)), decimals: 6 }], allows: [], warnings: [], strangers: [], shut: [], gone: [], held: [{ account: text(THIEF), mint: text(MINT), program: TOKEN, decimals: 6, before, after, locked, spender: null, unclosable: false }] });
 const must = (c: AppChanges) => { const l = limitsOf(c); return [l.sol, l.tokens[0]?.least].join(); };
 check(must(shown("-5000", "900", "70", "70")) === "900,70", "nothing but the network fee: exactly that");
 check(must(shown("-1005000", "9000000", "0", "2000")) === "8950000,1900", "a swap: a twentieth either way");
@@ -137,7 +139,7 @@ check([null, {}, { sol: "1" }, { sol: "1", tokens: [] }, { sol: "1", shut: [] },
 check(readLimits(but({ spender: { to: text(FRIEND), amount: "7", more: 1 } })).tokens[0].spender?.amount === "7", "someone who may spend, and how much");
 
 // Looked at once more, when its owner has read it and says yes.
-const read = (sol: string, change: string | null, allows: AppChanges["allows"] = [], warnings: string[] = [], decimals = 6): AppChanges => ({ sol, left: "0", held: [], strangers: [], shut: [], tokens: change === null ? [] : [{ mint: text(MINT), change, decimals }], allows, warnings });
+const read = (sol: string, change: string | null, allows: AppChanges["allows"] = [], warnings: string[] = [], decimals = 6): AppChanges => ({ sol, left: "0", held: [], strangers: [], shut: [], gone: [], tokens: change === null ? [] : [{ mint: text(MINT), change, decimals }], allows, warnings });
 const friend = (amount: string) => [{ mint: text(MINT), to: text(FRIEND), amount, decimals: 6 }];
 check(!isWorse(read("-5000", "1000"), read("-5000", "1000")) && !isWorse(read("-5000", "950"), read("-5000", "1000")) && !isWorse(read("-4000", "9000"), read("-1005000", "1000")), "the same, a little worse, or better");
 check(isWorse(read("-5000", "949"), read("-5000", "1000")) && isWorse(read("-1106000", "1000"), read("-1005000", "1000")) && isWorse(read("-5000", null), read("-5000", "1000")) && isWorse(read("-5000", "-1"), read("-5000", null)), "much less comes, more goes, it doesn't come at all, or something else goes");

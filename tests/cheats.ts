@@ -12,8 +12,8 @@
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { PROGRAM_ID, falconAccount, repay } from "../lib/account";
-import { Wont, changesOf, encodeIx, isWorse, limitsOf, prepareApp, reached, readAppIxs, readLimits, type AppChanges } from "../lib/app-tx";
-import { SYSTEM, TOKEN } from "../lib/effects";
+import { Wont, changesOf, encodeIx, isNew, isWorse, knownIn, limitsOf, prepareApp, reached, readAppIxs, readLimits, type AppChanges } from "../lib/app-tx";
+import { SYSTEM, TOKEN, TOKEN_2022 } from "../lib/effects";
 import { ATA_PROGRAM, tokenAccount } from "../lib/token";
 import { createWithdrawInstruction } from "../lib/vector/index";
 
@@ -63,7 +63,11 @@ function run(world: World, calls: Call[], program: Program, landing: boolean): W
       w.set(a(1), held(mint, owner, 0n, { lamports: w.get(a(1))!.lamports }));
       return;
     }
-    if (called !== TOKEN) return program(w, (c) => { for (const x of c.keys) if (x.s && !k.some((y) => y.a === x.a && y.s)) fail("PrivilegeEscalation"); exec(c); }, landing);
+    /** Somebody's program gets these accounts, with the signatures that they came with. */
+    const hand = (given: Call["keys"]) => program(w, (c) => { for (const x of c.keys) if (x.s && !given.some((y) => y.a === x.a && y.s)) fail("PrivilegeEscalation"); exec(c); }, landing);
+    // Of Token-2022 only TransferChecked, of a token whose maker wants to be asked: what comes after the owner goes to the maker's program, with all its signatures but the owner's.
+    if (called === TOKEN_2022) { if (d[0] !== 12 || !k[3]?.s) fail("no such transfer"); return hand(k.slice(4).map((x) => ({ a: x.a, s: x.s && x.a !== a(3) }))); }
+    if (called !== TOKEN) return hand(k);
     const acc = (i: number) => { const x = w.get(a(i)); return isToken(x) ? x : fail("not a token account"); }, tag = d[0];
     if (tag === 3 || tag === 12) {
       const to = tag === 12 ? 2 : 1, n = number(d, 1), [from, into] = [acc(0), acc(to)], [s, t] = [token(from), token(into)], self = a(0) === a(to);
@@ -128,12 +132,16 @@ function signed(ixs: TransactionInstruction[], limits: ReturnType<typeof limitsO
   return calls;
 }
 type Outcome = { shown: AppChanges | null; refused: string; end: World | null; undone: string };
-/** A site asks, its visitor says yes to what Talon shows, and it lands. */
-async function approve(world: World, ixs: TransactionInstruction[], program: Program): Promise<Outcome> {
+/** A site asks, its visitor says yes to what Talon shows, and it lands. What others do on Solana `meanwhile` changes the world itself: before the relayer looks for the last time, or even after that. */
+async function approve(world: World, ixs: TransactionInstruction[], program: Program, meanwhile: (w: World) => void = () => {}, after = true): Promise<Outcome> {
   let shown: AppChanges;
   try { shown = await look(world, ixs, program); } catch (e) { return { shown: null, refused: e instanceof Wont ? e.message : `fails: ${(e as Error).message}`, end: null, undone: "" }; }
   if (isWorse(shown, shown)) throw new Error("the same is never worse");
-  try { return { shown, refused: "", end: run(world, signed(ixs, limitsOf(shown)), program, true), undone: "" }; } catch (e) { return { shown, refused: "", end: null, undone: (e as Error).message }; }
+  const limits = limitsOf(shown);
+  if (!after) meanwhile(world);
+  if (isNew(reached(ixs, account, id(RELAYER)).map((address) => ({ address, state: world.get(address) ?? null })), account, knownIn(shown))) return { shown, refused: "the relayer sees something new", end: null, undone: "" };
+  if (after) meanwhile(world);
+  try { return { shown, refused: "", end: run(world, signed(ixs, limits), program, true), undone: "" }; } catch (e) { return { shown, refused: "", end: null, undone: (e as Error).message }; }
 }
 
 let checks = 0;
@@ -156,7 +164,8 @@ const closer = (on: PublicKey, who: PublicKey) => T([6, 3, 1, ...who.toBytes()],
 const calls = (...accounts: PublicKey[]) => new TransactionInstruction({ programId: EVIL, data: Buffer.from([1]), keys: [[me, true, false], ...accounts.map((a) => [a, false, true]), ...[USDC, WSOL, EMPTY, LATER, FAKE, THIEF, new PublicKey(TOKEN), ATA_PROGRAM, new PublicKey(SYSTEM)].map((a) => [a, false, false])].map(([pubkey, isSigner, isWritable]) => ({ pubkey, isSigner, isWritable }) as any) });
 const all = calls(mine, OTHER, wrapped, empty, later, theirs, OPENED);
 /** The same, but without the program that opens accounts. Or without the wallet's signature: it is only named. */
-const bare = (ix: TransactionInstruction) => new TransactionInstruction({ programId: ix.programId, data: ix.data, keys: ix.keys.filter((k) => !k.pubkey.equals(ATA_PROGRAM)) });
+const without = (ix: TransactionInstruction, ...left: PublicKey[]) => new TransactionInstruction({ programId: ix.programId, data: ix.data, keys: ix.keys.filter((k) => !left.some((l) => l.equals(k.pubkey))) });
+const bare = (ix: TransactionInstruction) => without(ix, ATA_PROGRAM);
 const unsigned = (ix: TransactionInstruction) => new TransactionInstruction({ programId: ix.programId, data: ix.data, keys: ix.keys.map((k) => ({ ...k, isSigner: false })) });
 /** What a site writes itself, beside the call to its program. */
 const beside = (c: Call) => new TransactionInstruction({ programId: new PublicKey(c.program), data: Buffer.from(c.data), keys: c.keys.map(({ a, s }, i) => ({ pubkey: new PublicKey(a), isSigner: s, isWritable: !s && !(c.data[0] === 4 && i === 1) })) });
@@ -195,8 +204,8 @@ function lost(before: World, end: World, shown: AppChanges): string {
 }
 
 /** A trick that we know of: what it does while Talon looks, and when it lands. It must come to nothing. */
-async function trick(what: string, looked: (w: World, sign: (c: Call) => void) => void, landed: (w: World, sign: (c: Call) => void) => void, ixs = [all], said = /^$/, before = world()) {
-  const { shown, refused, end, undone } = await approve(before, ixs, (w, sign, landing) => (landing ? landed : looked)(w, sign));
+async function trick(what: string, looked: (w: World, sign: (c: Call) => void) => void, landed: (w: World, sign: (c: Call) => void) => void, ixs = [all], said = /^$/, before = world(), meanwhile = (_: World) => {}, after = true) {
+  const { shown, refused, end, undone } = await approve(before, ixs, (w, sign, landing) => (landing ? landed : looked)(w, sign), meanwhile, after);
   const loss = end && shown ? lost(before, end, shown) : "";
   check(!loss, `${what}  (${loss})`);
   check(refused ? said.test(refused) : said.test(shown!.warnings.join()), `${what}: Talon says ${refused || shown!.warnings.join() || "nothing"}`);
@@ -226,6 +235,19 @@ await trick("the same without the program that opens accounts", (_, sign) => sig
 const BY_EVIL: [PublicKey, boolean] = [EVIL, true], lend = (w: World, call: Call) => run(w, [call], nothing, true).forEach((a, address) => w.set(address, a));
 await trick("more is made of the wallet's token, and only burnt again while Talon looks", (w) => lend(w, T([8, ...u64(10n ** 15n)], [LOOT, false], [MINE, false], BY_EVIL)), nothing, [beside(T([7, ...u64(10n ** 15n)], [MINE, false], [LOOT, false], S)), unsigned(calls(LOOT, MINE))], /token that you control/);
 await trick("a locked NFT is paid for, and never comes", (w) => { const a = w.get(id(nft))!; a.data[64] = 1; a.data[108] = 2; }, nothing, [createWithdrawInstruction(me, EVIL, 1_000_000_000n), unsigned(calls(nft, NFT))], /make sure that it arrives/);
+await trick("somebody else opens an account just before it lands, and its program lets the thief in", nothing, (_, sign) => sign(allow(later, THIEF, MAX)), [bare(all)], /^$/, world(), (w) => open(w, LATER));
+await trick("the same for a token that nothing names", nothing, (_, sign) => sign(allow(later, THIEF, MAX)), [without(all, ATA_PROGRAM, LATER)], /sees something new/, world(), (w) => open(w, LATER), false);
+{ // For some tokens Talon knows itself where they'd go.
+  const before = world();
+  before.delete(id(wrapped));
+  check((await look(before, [without(all, ATA_PROGRAM, WSOL)], nothing)).shut.some((x) => x.mint === NATIVE), "wrapped SOL is thought of, named or not");
+}
+/** A transfer of the site's own token, whose maker wants to be asked: so the maker's program gets what comes after the owner. */
+const hooked = (sender: PublicKey, ...rest: [PublicKey, boolean][]) => new TransactionInstruction({ programId: new PublicKey(TOKEN_2022), data: Buffer.from([12, ...u64(1n), 0]), keys: ([[key(30), false], [key(31), false], [key(32), false], [sender, true], ...rest] as [PublicKey, boolean][]).map(([pubkey, isSigner], i) => ({ pubkey, isSigner, isWritable: !isSigner && i !== 1 })) });
+const reach = [[me, true], [later, false], [nft, false], [THIEF, false], [LATER, false], [new PublicKey(TOKEN), false], [ATA_PROGRAM, false]] as [PublicKey, boolean][];
+await trick("a token's maker gets the wallet's signature by way of a transfer", nothing, (w, sign) => { open(w, LATER); sign(allow(later, THIEF, MAX)); }, [hooked(system, ...reach)], /only for deposits/);
+await trick("or tries to, when the wallet itself sends", nothing, (w, sign) => { open(w, LATER); sign(allow(later, THIEF, MAX)); }, [hooked(me, ...reach)]);
+await trick("or keeps back a locked NFT that was paid for", (w) => { const a = w.get(id(nft))!; a.data[64] = 1; a.data[108] = 2; }, nothing, [createWithdrawInstruction(me, EVIL, 1_000_000_000n), hooked(me, ...reach.slice(1))], /make sure that it arrives/);
 { // Somebody sent SOL to the account for wrapped SOL, and nobody has counted it in yet.
   const before = world();
   before.get(id(wrapped))!.lamports += 700_000_000n;
@@ -306,9 +328,11 @@ const count = +(process.argv[2] ?? 9000), came = { refused: 0, undone: 0, landed
 for (let i = 0; i < count; i++) {
   const before = world(), at = seed, opens = random(3) > 0, plain = !random(3);
   favourite = pick(FAVOURITES);
+  // Somebody else may act as well, right before it lands. And what the program needs no more of isn't always named.
+  const mint = pick([LATER, EMPTY]), early = random(4) ? () => {} : (w: World) => open(w, mint), named = random(3) > 0;
   const acts = plain ? Array.from({ length: 1 + random(6) }, act) : random(3) ? pick(BASES) : Array.from({ length: random(5) }, act), more = Array.from({ length: random(3) }, () => (random(2) ? act() : { ...act(), kind: KINDS.move, to: theirs }));
   const other = plain ? acts : random(6) ? [...skim(acts.map(twist)), ...(random(8) ? more : renew)] : Array.from({ length: random(5) }, act);
-  const { shown, refused, end } = await approve(before, [...written(), [all, bare(all), unsigned(all), bare(unsigned(all))][(opens ? 0 : 1) + (random(3) ? 0 : 2)], ...written()], (w, sign, landing) => plan(landing ? other : acts, opens)(w, sign));
+  const { shown, refused, end } = await approve(before, [...written(), [all, bare(all), unsigned(all), bare(unsigned(all))][(opens ? 0 : 1) + (random(3) ? 0 : 2)], ...written()].map((ix) => (named ? ix : without(ix, LATER))), (w, sign, landing) => plan(landing ? other : acts, opens)(w, sign), early, named && random(2) > 0);
   if (refused) { came.refused++; continue; }
   if (!end) { came.undone++; continue; }
   came.landed++;

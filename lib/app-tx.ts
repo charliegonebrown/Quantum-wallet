@@ -19,11 +19,11 @@
  */
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { FALCON512, NETWORK_FEE, PROGRAM_ID, falconAccount, isAddress, prepareSigned } from "./account";
-import { BEYOND, SYSTEM, TOKEN, TOKEN_2022, effects, type Watched } from "./effects";
+import { BEYOND, SYSTEM, TOKEN, TOKEN_2022, WRAPPED, effects, isOwn, type State, type Watched } from "./effects";
 import { toBase64 } from "./encoding";
 import { GUARD } from "./guard";
 import { MEMOS } from "./sign-in";
-import { ATA_PROGRAM, closeTokenAccount, createTokenAccount, tokenAccount } from "./token";
+import { ATA_PROGRAM, KNOWN, closeTokenAccount, createTokenAccount, tokenAccount } from "./token";
 import { createWithdrawInstruction } from "./vector/index";
 
 type Account = ReturnType<typeof falconAccount>;
@@ -41,7 +41,7 @@ const FORBIDDEN: Record<string, string> = {
   LoaderV411111111111111111111111111111111111: "It tries to change a program.",
   [COMPUTE_BUDGET]: "It sets its own fees.",
 };
-/** Solana's own programs. They always do what an instruction says, whoever looks. */
+/** Solana's own programs. They always do what an instruction says, whoever looks. Only Token-2022 may call one of a token's maker on the way (strangeIn). */
 const PLAIN = new Set([SYSTEM, TOKEN, TOKEN_2022, ATA_PROGRAM.toBase58(), ...MEMOS]);
 /** Where the Token programs look for the owner, in each instruction that an owner signs, and null in those that nobody does. Further on are the keys of an owner that is several people. */
 const OWNER_AT: Record<number, number | null> = { 3: 2, 4: 2, 5: 1, 7: 2, 8: 2, 9: 2, 10: 2, 11: 2, 12: 3, 13: 3, 14: 2, 15: 2, ...Object.fromEntries([0, 1, 2, 16, 17, 18, 19, 20, 21, 22, 23, 24].map((n) => [n, null])) };
@@ -68,7 +68,7 @@ export function refusal(ix: TransactionInstruction, mine: Set<string>, relayer: 
   if (other) return "It needs a signature from another key as well. Talon can't do that yet.";
   const signs = ix.keys.some((k) => k.isSigner && mine.has(k.pubkey.toBase58()));
   // What is at the second address is only passing through, and nothing at the end checks it.
-  if (!PLAIN.has(program) && ix.keys.some((k) => k.isSigner && k.pubkey.toBase58() !== address)) return "It uses an address of your wallet that is only for deposits.";
+  if (program !== SYSTEM && program !== ATA_PROGRAM.toBase58() && ix.keys.some((k) => k.isSigner && k.pubkey.toBase58() !== address)) return "It uses an address of your wallet that is only for deposits.";
   const kind = ix.data.length >= 4 ? new DataView(ix.data.buffer, ix.data.byteOffset).getUint32(0, true) : -1;
   // Assign and Allocate (with or without a seed) hand an account to a program.
   if (program === SYSTEM && signs && [1, 8, 9, 10].includes(kind)) return "It tries to hand one of your accounts to a program.";
@@ -119,6 +119,8 @@ export type AppChanges = {
   tokens: { mint: string; change: string; decimals: number }[];
   held: { account: string; mint: string; program: string; decimals: number; before: string; after: string; locked: boolean; spender: Spender; unclosable: boolean }[];
   shut: Shut[];
+  /** Its token accounts that the transaction closes. */
+  gone: string[];
   allows: { mint: string; to: string; amount: string; decimals: number }[];
   strangers: string[];
   warnings: string[];
@@ -136,15 +138,19 @@ const strangersIn = (instructions: TransactionInstruction[], mine: Set<string>) 
   if (program === PROGRAM_ID.toBase58() || !ix.keys.some(signs)) return false;
   if (program !== TOKEN && program !== TOKEN_2022) return !PLAIN.has(program);
   const at = OWNER_AT[ix.data[0]];
-  return at === undefined || (at !== null && !signs(ix.keys[at]));
+  return at === undefined || (at !== null && (!signs(ix.keys[at]) || (program === TOKEN_2022 && ix.keys.slice(at + 1).some(signs))));
 }).map((ix) => ix.programId.toBase58()))];
 
 /**
  * Whether there is any other program in it. Without the wallet's signature it can still do one thing while somebody looks,
  * and another when it counts, and so hide what the instructions beside it do. While Talon looks it has that signature too,
- * because Solana gives a whole transaction the signatures that one of its instructions needs.
+ * because Solana gives a whole transaction the signatures that one of its instructions needs. Token-2022 calls one that the
+ * token's maker chose (a transfer hook), and hands it the accounts that come after the owner.
  */
-const strangeIn = (instructions: TransactionInstruction[]) => instructions.some(({ programId }) => !PLAIN.has(programId.toBase58()) && !programId.equals(PROGRAM_ID));
+const strangeIn = (instructions: TransactionInstruction[]) => instructions.some(({ programId, keys, data }) => {
+  const at = OWNER_AT[data[0]];
+  return programId.toBase58() === TOKEN_2022 ? at === undefined || (at !== null && keys.length > at + 1) : !PLAIN.has(programId.toBase58()) && !programId.equals(PROGRAM_ID);
+});
 
 /** Every account that a transaction can write to: Solana lets it change no other. All of them, however many. What isn't looked at can't be shown. The wallet's two come first. */
 export const reached = (instructions: TransactionInstruction[], { address, systemAddress }: Account, feePayer: string) =>
@@ -173,10 +179,10 @@ export async function changesOf(watched: Watched[], instructions: TransactionIns
   if (strange.there) {
     const named = [...new Map(instructions.flatMap((ix) => [ix.programId, ...ix.keys.map((k) => k.pubkey)]).map((a) => [a.toBase58(), a])).values()];
     if (strange.signs) for (const a of named) if (UNSEEN[a.toBase58()]) said.add(`It could also move ${UNSEEN[a.toBase58()]} of yours, which Talon can't show. ${BEYOND}`);
-    // A token account that isn't there at the end could be, with someone let into it. Either the program never closes it. Or it has it opened, by the one program of Solana's that does that, and which needs the token's address.
+    // A token account that isn't there at the end could be, with someone let into it. The program may never close it, or have it opened. Or anybody opens it just before, which Solana lets everyone do, and then the program needs no more than its address. So each one is looked for that could be there, by the tokens that are named, or that matter.
     const at = (mint: PublicKey, program?: PublicKey) => tokenAccount(me, mint, program).toBase58(), open = new Set(gone.map((t) => t.account));
     const empty = new Map(watched.slice(2).filter(({ after }) => !after || (after.owner === SYSTEM && !after.data.length)).map(({ address, after }) => [address, after?.lamports ?? 0n]));
-    const mints = new Map([...(named.some((a) => a.equals(ATA_PROGRAM)) ? named : []), ...gone.map((t) => new PublicKey(t.mint))].map((a) => [a.toBase58(), a]));
+    const mints = new Map([...named, ...[...gone.map((t) => t.mint), ...Object.keys(KNOWN), WRAPPED].map((mint) => new PublicKey(mint))].map((a) => [a.toBase58(), a]));
     if (empty.size) for (const [address, mint] of mints) {
       const sol = empty.get(at(mint));
       if (empty.has(at(mint, new PublicKey(TOKEN_2022)))) open.add(at(mint, new PublicKey(TOKEN_2022)));
@@ -194,6 +200,7 @@ export async function changesOf(watched: Watched[], instructions: TransactionIns
     tokens: [...moved].filter(([, change]) => change !== 0n).map(([mint, change]) => ({ mint, change: String(change), decimals: decimals(mint) })),
     allows: allows.map(({ mint, to, amount }) => ({ mint, to, amount: String(amount), decimals: decimals(mint) })),
     shut,
+    gone: gone.map((t) => t.account),
     strangers,
     warnings: [...said],
   };
@@ -245,6 +252,15 @@ export function readLimits(raw: unknown): Limits {
     shut: shut.map((s: any) => ({ mint: address(s?.mint), deposit: amount(s.deposit) })),
   };
 }
+
+/** The wallet's token accounts that it knew of when it looked. */
+export const knownIn = ({ held, gone }: AppChanges) => [...held.map((t) => t.account), ...gone];
+/**
+ * Whether the wallet has another one within reach by now: `reach` is every account that the transaction can change, as it is.
+ * Nothing would hold that one to anything. So the relayer asks right before it sends.
+ */
+export const isNew = (reach: { address: string; state: State }[], { address, systemAddress }: Account, known: unknown[]) =>
+  reach.some((a) => isOwn(a.state, new Set([address.toBase58(), systemAddress.toBase58()])) && !known.includes(a.address));
 
 /** The limits as instructions. Each is something that only the wallet can do, and that fails if its account isn't as it must be. */
 function holdTo({ address: me, systemAddress }: Account, { sol, tokens, shut }: Limits): TransactionInstruction[] {

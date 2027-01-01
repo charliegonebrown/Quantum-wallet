@@ -43,9 +43,9 @@ type Wallet = Awaited<ReturnType<typeof wallet>>;
 const turnOn = (app: string, w: Wallet) => relay(app, { action: "activate", publicKey: toBase64(w.publicKey) });
 const isOn = (w: Wallet) => until(async () => (await connection.getAccountInfo(w.account.address))?.data.length === ACCOUNT_SIZE, "turning a wallet on");
 /** An operation of a vault, signed as Talon does it, for that relayer. */
-async function signed(app: string, op: VaultOp, ...signers: Wallet[]) {
+async function signed(app: string, op: VaultOp, ...signers: (Wallet & { nonce?: Uint8Array })[]) {
   const { payer: feePayer } = await relay(app), validUntil = BigInt(await connection.getSlot()) + BigInt(VALID_SLOTS);
-  const nonces = await Promise.all(signers.map(async (w) => (await fetchVectorAccount(connection, w.account.address)).nonce));
+  const nonces = await Promise.all(signers.map(async (w) => w.nonce ?? (await fetchVectorAccount(connection, w.account.address)).nonce));
   const { messages } = prepareVault(readOp(op), signers.map((w, i) => ({ publicKey: w.publicKey, nonce: nonces[i] })), validUntil, feePayer);
   return { action: "vault", feePayer, op, validUntil: String(validUntil), signers: signers.map((w, i) => ({ publicKey: toBase64(w.publicKey), nonce: toBase64(nonces[i]), falconSignature: toBase64(falcon.sign(messages[i], w.secretKey)) })) };
 }
@@ -55,7 +55,7 @@ async function forSite(app: string, w: Wallet) {
   const { payer: feePayer } = await relay(app), validUntil = BigInt(await connection.getSlot()) + BigInt(VALID_SLOTS), { nonce } = await fetchVectorAccount(connection, w.account.address);
   const instructions = [new TransactionInstruction({ programId: new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"), keys: [], data: Buffer.from("From a site") })], limits = { sol: "0", tokens: [], shut: [] };
   const { messages } = prepareApp({ publicKey: w.publicKey, nonce, validUntil, feePayer, instructions, limits });
-  const answer = await relay(app, { action: "app", feePayer, publicKey: toBase64(w.publicKey), nonce: toBase64(nonce), validUntil: String(validUntil), instructions: instructions.map(encodeIx), limits, falconSignature: toBase64(falcon.sign(messages[0], w.secretKey)) });
+  const answer = await relay(app, { action: "app", feePayer, publicKey: toBase64(w.publicKey), nonce: toBase64(nonce), validUntil: String(validUntil), instructions: instructions.map(encodeIx), limits, known: [], falconSignature: toBase64(falcon.sign(messages[0], w.secretKey)) });
   if (answer.signature) await until(async () => toBase64((await fetchVectorAccount(connection, w.account.address)).nonce) !== toBase64(nonce), "a transaction for a site");
   return answer;
 }
@@ -90,7 +90,10 @@ check(site.status === 200 && (await balance(shared.publicKey)) === held, `a site
 const asked = await operate(MAIN, { type: "requestTransfer", vault, to: other.address, amount: "5000000" }, owner);
 await until(async () => (await state()).waiting !== null, `something that waits (${asked.error ?? "sent"})`);
 const step = await signed(ONE, { type: "freeze", vault, frozen: true }, safe), rival = await signed(ONE, { type: "cancel", vault, id: String((await state()).waiting!.id) }, safe);
-const freeze = await relay(ONE, step);
+// Everybody can see that key's nonce. A stranger who signs something with it, and a key of their own, must not be in the way.
+const { nonce } = await fetchVectorAccount(connection, safe.account.address), stranger = await signed(ONE, { type: "freeze", vault, frozen: true }, { ...other, nonce });
+const pushed = [relay(ONE, stranger), relay(ONE, stranger)], freeze = await relay(ONE, step);
+check((await Promise.all(pushed)).every((p) => p.status !== 200), "a stranger's step for it goes nowhere");
 check(freeze.status === 200, `the recovery key still freezes a vault  (${freeze.error ?? "sent"})`);
 // Only one of these can go through. The others would fail on Solana, each for a fee.
 const beside = await relay(ONE, rival), copies = await Promise.all([0, 300, 600, 900, 1200].map(async (ms) => { await sleep(ms); return relay(ONE, step); }));

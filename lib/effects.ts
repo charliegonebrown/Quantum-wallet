@@ -41,7 +41,7 @@ export type Effects = {
 
 /** Said of what nothing at the end of a transaction can check. */
 export const BEYOND = "Talon couldn't stop that.";
-const WRAPPED = "So11111111111111111111111111111111111111112";
+export const WRAPPED = "So11111111111111111111111111111111111111112";
 const base58 = (bytes: Uint8Array) => new PublicKey(bytes).toBase58();
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const number = (data: Uint8Array, at: number) => new DataView(data.buffer, data.byteOffset, data.byteLength).getBigUint64(at, true);
@@ -67,6 +67,9 @@ const readToken = (state: State) => {
   const { data } = state;
   return { mint: base58(data.slice(0, 32)), owner: base58(data.slice(32, 64)), amount: number(data, 64), delegate: optional(data, 72), locked: locked(state), delegated: number(data, 121), closer: optional(data, 129) };
 };
+
+/** Whether this is a token account of one of `mine`, and not a locked one. */
+export const isOwn = (state: State, mine: Set<string>) => { const t = readToken(state); return !!t && !t.locked && mine.has(t.owner); };
 
 function names(data: Uint8Array, key: Uint8Array, at: number): boolean {
   if (at + key.length > data.length) return false;
@@ -131,7 +134,7 @@ export function effects(watched: Watched[], wallet: { vector: string; system: st
     // Someone else's token account: what it gains or loses is theirs. But this wallet may be let into it.
     if (b?.delegate && mine.has(b.delegate)) {
       if (!a || a.amount < b.amount) warnings.add("It spends tokens that someone else lets you spend.");
-      else if (strange.signs) warnings.add(`It could also spend tokens that someone else lets you spend. ${BEYOND}`);
+      else if (strange.there) warnings.add(`It could also spend tokens that someone else lets you spend. ${BEYOND}`);
     }
     if (b || a) continue;
     if (!before) continue;

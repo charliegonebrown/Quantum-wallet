@@ -15,7 +15,7 @@ import { sha256 } from "@noble/hashes/sha256";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { VALID_SLOTS, falconAccount } from "../lib/account";
 import { importTransaction } from "../lib/app-client";
-import { encodeIx, limitsOf, prepareApp, type Limits } from "../lib/app-tx";
+import { encodeIx, knownIn, limitsOf, prepareApp, type Limits } from "../lib/app-tx";
 import { toBase64 } from "../lib/encoding";
 import { ATA_PROGRAM, TOKEN_PROGRAM, createTokenAccount, tokenAccount } from "../lib/token";
 import { createWithdrawInstruction, fetchVectorAccount } from "../lib/vector/index";
@@ -66,13 +66,18 @@ const relay = async (body?: object) => {
 await relay({ action: "activate", publicKey: toBase64(publicKey) });
 await until(async () => (await connection.getAccountInfo(me))?.data.length === 1136, "turning the wallet on");
 
-/** What Talon shows of what a site asks for. Nothing is signed for it. */
-const look = (instructions: TransactionInstruction[]) => relay({ action: "look", publicKey: toBase64(publicKey), instructions: instructions.map(encodeIx) });
+/** What Talon shows of what a site asks for. Nothing is signed for it. It remembers the accounts that it saw. */
+let known: string[] = [];
+const look = async (instructions: TransactionInstruction[]) => {
+  const answer = await relay({ action: "look", publicKey: toBase64(publicKey), instructions: instructions.map(encodeIx) });
+  if (answer.changes) known = knownIn(answer.changes);
+  return answer;
+};
 /** Signs it with what was shown, as Talon does, and has the relayer send it. `change` is made to the request after that. */
 async function approve(instructions: TransactionInstruction[], limits: Limits, change: object = {}) {
   const { payer: feePayer } = await relay(), { nonce } = await fetchVectorAccount(connection, me), validUntil = BigInt(await connection.getSlot()) + BigInt(VALID_SLOTS);
   const { messages } = prepareApp({ publicKey, nonce, validUntil, feePayer, instructions, limits });
-  const answer = await relay({ action: "app", feePayer, publicKey: toBase64(publicKey), nonce: toBase64(nonce), validUntil: String(validUntil), instructions: instructions.map(encodeIx), limits, falconSignature: toBase64(falcon.sign(messages[0], secretKey)), ...change });
+  const answer = await relay({ action: "app", feePayer, publicKey: toBase64(publicKey), nonce: toBase64(nonce), validUntil: String(validUntil), instructions: instructions.map(encodeIx), limits, known, falconSignature: toBase64(falcon.sign(messages[0], secretKey)), ...change });
   if (answer.signature) await until(async () => ["confirmed", "finalized"].includes((await connection.getSignatureStatuses([answer.signature])).value[0]?.confirmationStatus ?? ""), "a transaction that the wallet signed");
   return answer;
 }
@@ -134,6 +139,7 @@ await refused("the staking program", [new TransactionInstruction({ programId: ST
 await refused("a program that is handed the staking program", [token(Uint8Array.of(21), [mint.publicKey, false, false], [STAKE, false, false])], /staked SOL/);
 const { systemAddress } = account, aside = createWithdrawInstruction(me, systemAddress, 10_000_000n);
 await refused("SOL moved to where the wallet doesn't show it", [aside], /doesn't show it/);
+await refused("that address, sending tokens", [new TransactionInstruction({ programId: TOKEN_PROGRAM, keys: [[mine, false, true], [mint.publicKey, false, false], [theirs, false, true], [systemAddress, true, false]].map(([pubkey, isSigner, isWritable]) => ({ pubkey, isSigner, isWritable }) as any), data: Buffer.from([12, ...u64(1n), 6]) })], /only for deposits/);
 await refused("the address for deposits, signing for a site's program", [aside, new TransactionInstruction({ programId: await someone(), keys: [{ pubkey: systemAddress, isSigner: true, isWritable: true }], data: Buffer.from([]) })], /only for deposits/);
 const makes = await look([token(Uint8Array.of(7, ...u64(9n)), [own.publicKey, false, true], [tokenAccount(thief, own.publicKey), false, true], [me, true, false])]);
 check(/makes more of a token/.test(makes.changes?.warnings?.join() ?? ""), "making more of a token that the wallet controls is said");
@@ -272,6 +278,15 @@ if (process.env.HOSTILE) {
   const thrown = await approve(off, limitsOf(sees.changes));
   check(thrown.status === 200 && (await connection.getAccountInfo(worn))!.data[64] === 1, `which Talon does, as it was shown  (${thrown.error ?? "sent"})`);
 
+  // Solana lets anyone open an account for anyone. So somebody may do that after Talon looked, and a program that has the wallet's signature lets the thief into it.
+  const early = async (...names: PublicKey[]) => { const t = await trap([], [admit(absent, thief)], ...names), sees = await look(t.ixs), before = known; await t.spring(); return { ixs: t.ixs, sees, before }; };
+  const unnamed = await early(), byName = await early(later.publicKey);
+  check([unnamed, byName].every(({ sees }) => sees.status === 200 && !sees.changes.allows.length && !sees.changes.warnings.length) && !unnamed.sees.changes.shut.some((x: any) => x.mint === later.publicKey.toBase58()) && byName.sees.changes.shut.length === 1, "a program that could use an account that isn't there: if its token is named, Talon sees to it that it stays so");
+  await send([createTokenAccount(payer.publicKey, me, later.publicKey)]);
+  for (const { ixs, sees, before } of [unnamed, byName]) { const { status, error } = await approve(ixs, limitsOf(sees.changes), { known: before }); check(status === 400 && /meanwhile/.test(error), `somebody opens it, and the relayer notices before it sends  (${error})`); }
+  const held2 = await approve(byName.ixs, limitsOf(byName.sees.changes), { known: [...byName.before, absent.toBase58()] });
+  check(held2.status === 400 && /Solana refused/.test(held2.error) && /nobody\/nobody$/.test(await state(absent)), `if it didn't notice, Solana would  (${held2.error})`);
+
   // What no check at the end could cover is said as soon as it is within reach, even if nothing happens to it.
   const says = async (...reach: PublicKey[]) => { const { changes, error } = await look((await trap([], [], ...reach)).ixs); return changes?.warnings?.join() ?? error; }, yours = await tableOf(me);
   await send([yours.create]);
@@ -281,6 +296,7 @@ if (process.env.HOSTILE) {
 
   // That it isn't the program that fails: signed without what was shown, the same transaction empties the wallet.
   const { ixs, spring } = await trap([], [pay(theirs, ALL - 9n)]);
+  await look(ixs);
   await spring();
   await approve(ixs, { sol: "0", tokens: [], shut: [] });
   check((await left()) === 0n, "without what Talon signs along, the tokens would be gone");
