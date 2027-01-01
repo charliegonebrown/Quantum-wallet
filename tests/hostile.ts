@@ -233,7 +233,7 @@ if (process.env.HOSTILE) {
 
   // So does one that gives away what nobody can send on, as badges are. Solana won't even send it from an account to itself, which is how Talon checks the others.
   const T22 = new PublicKey("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"), badge = await Keypair.generate(), worn = tokenAccount(me, badge.publicKey, T22);
-  const t22 = (data: number[], ...keys: [PublicKey, boolean, boolean][]) => new TransactionInstruction({ ...token(Uint8Array.from(data), ...keys), programId: T22 });
+  const t22 = (data: number[], ...keys: [PublicKey, boolean, boolean][]) => new TransactionInstruction({ programId: T22, keys: token(new Uint8Array(), ...keys).keys, data: Buffer.from(data) });
   await send([
     SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: badge.publicKey, space: 170, lamports: await rent(170), programId: T22 }), t22([32], [badge.publicKey, false, true]), t22([20, 0, ...payer.publicKey.toBytes(), 0], [badge.publicKey, false, true]),
     new TransactionInstruction({ programId: ATA_PROGRAM, data: Buffer.from([0]), keys: [[payer.publicKey, true, true], [worn, false, true], [me, false, false], [badge.publicKey, false, false], [SYSTEM, false, false], [T22, false, false]].map(([pubkey, isSigner, isWritable]) => ({ pubkey, isSigner, isWritable }) as any) }),
