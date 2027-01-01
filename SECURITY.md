@@ -81,8 +81,13 @@ on, and any note that it writes. Only then can its owner approve it.
 What was shown is signed as well (`lib/app-tx.ts`, `Limits`). The transaction ends with instructions
 of Talon's own. They fail if more has left the wallet than was shown, give or take 5%, or if one of its
 token accounts has another owner by then, or somebody new who may close it. Solana then undoes all of
-it. Somebody new who may spend from one is put out again. So a program that behaves while it is looked
-at, and steals when it counts, gets nothing (`tests/hostile/` is one).
+it. And they set who else may spend from an account, and how much, to what was shown. So a program that
+behaves while it is looked at, and steals when it counts, gets nothing (`tests/hostile/` is one). Talon looks
+once more when its owner says yes, and shows it again if it got worse meanwhile.
+
+That covers SOL and ordinary tokens, as they were when Talon looked last. Nothing like it is possible for what a
+wallet holds in other programs, for locked tokens, as some NFTs are, and for compressed NFTs. So Talon says
+when a transaction could reach one of those, even if nothing happened to it while Solana tried.
 
 Who asks is what the browser says, never what the message says. A site that loads
 `/connect.js` opens the window itself, and is known by `event.origin`. With the extension
@@ -105,8 +110,9 @@ These are the only instructions Talon signs that it didn't write, so they are ch
 the same way in the browser and in the relayer (`lib/app-tx.ts`): only this wallet may
 sign them; the relayer's key may not appear at all; no Vector, Falcon verifier, vault or
 loader calls, except a plain withdrawal from this wallet, and none of those programs handed to
-another one, which could call it; no staking calls; no handing accounts or token authority away, and
-no closing one with its deposit going elsewhere.
+another one, which could call it; no staking calls; no handing accounts or token authority away, nor
+letting somebody else close one, and no closing one with its deposit going elsewhere. The wallet's second
+address, which Solana's own programs take deposits from, signs for those programs only, and may not be left with more than it had.
 
 What Solana says is read from every account that the transaction can change, and if one can't be
 read, nothing is signed (`lib/effects.ts`). Addresses that a site keeps in a table on Solana are
@@ -180,7 +186,9 @@ devnet after a deploy.
 - The preview of a site's transaction read its first 40 accounts only. With enough accounts in front, a transfer of
   all of a wallet's tokens was shown as costing nothing but the fee. It did work, in a test. So did swapping one
   delegate for another unseen, taking over stake accounts, and closing a token account with its deposit to someone else.
-- A program could behave in the preview and steal afterwards. What was shown is signed as well now.
+- A program could behave in the preview and steal afterwards. What was shown is signed as well now. A first version
+  of that left two ways: SOL parked at the wallet's second address, and swapping somebody who may spend tokens
+  for somebody else. Neither was ever live.
 - The server that fetches NFT pictures checked the name in a link, not where that name leads.
 - The budget for free transactions was counted on each server alone. It is read from Solana now.
 - Switching to another wallet, or adding one, could lose the one that was in use, if the page was closed between
