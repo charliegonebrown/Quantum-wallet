@@ -43,7 +43,7 @@ export async function importTransaction(wallet: Stored, bytes: Uint8Array, origi
   const lookups = await Promise.all(
     ("addressTableLookups" in tx.message ? tx.message.addressTableLookups : []).map(async (l: MessageAddressTableLookup) => {
       const table = (await connection.getAddressLookupTable(l.accountKey)).value;
-      if (!table) throw new Error("The app's transaction uses an address table that devnet doesn't have.");
+      if (!table) throw new Error("The app's transaction uses an address table that isn't there.");
       return table;
     })
   );

@@ -98,7 +98,7 @@ export function FingerprintLock({ wallet }: { wallet: Stored }) {
       {state === "ask" && <form className="mt-5" onSubmit={(e) => { e.preventDefault(); if (pw && !busy) void add(); }}>
         <Field label="Your wallet password" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setFail(""); }} />
         <Fault>{fail}</Fault>
-        <p className="mb-4 mt-3 text-sm text-mute">Anyone who can unlock this phone will be able to send.</p>
+        <p className="mb-4 mt-3 text-sm text-mute">Anyone who can unlock this phone will be able to send. It only works on Talon&apos;s own address, but it can&apos;t tell if somebody has changed the site there.</p>
         <Btn disabled={busy || !pw} submit>{busy ? "Setting up…" : `Turn on ${biometric()}`}</Btn></form>}
     </section>
   );

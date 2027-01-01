@@ -10,7 +10,7 @@ Public beta on Solana devnet, with test SOL only. It hasn't been audited yet, so
 
 - **Send and receive** SOL, tokens and NFTs, to an address, a contact or a `.sol` name. Solana previews every transfer first, and Talon stops if the answer isn't what you approved.
 - **A vault** with a daily limit, a waiting period and a recovery key, enforced on chain (`programs/guard`). It holds SOL and tokens, each with a daily limit of its own.
-- **Every Solana site.** On a computer, the browser extension puts Talon in its wallet list. On an Android phone, Talon's app answers sites and other apps the way that Solana set for phones. A site can also add one line itself (`public/connect.js`), and sign people in with a note on Solana.
+- **Every Solana site.** Talon shows what a site's transaction would do before anything is signed, and Solana holds the site to it. On a computer, the browser extension puts Talon in its wallet list. On an Android phone, Talon's app answers sites and other apps the way that Solana set for phones. A site can also add one line itself (`public/connect.js`), and sign people in with a note on Solana.
 - **Staking**, and signed messages.
 - **An encrypted backup file** that is tested before it counts, fingerprint or Face ID signing, and an app lock.
 - Installs on a phone's home screen, or as an Android app, and opens without a connection.
@@ -86,13 +86,18 @@ from their backup file, and a new version of this app.
 
 | Where | What it proves |
 |---|---|
-| `.github/workflows/app.yml` | The whole app in a browser, the browser extension on sites that never heard of Talon, the first steps again on an iPhone's browser engine, then a load test. On every push, on a private copy of Solana, so it needs no secret and no test SOL. By hand, on live devnet |
+| `.github/workflows/app.yml` | The whole app in a browser, the browser extension on sites that never heard of Talon, the first steps again on an iPhone's browser engine, then a load test. On a private copy of Solana, so it needs no secret and no test SOL. By hand, on live devnet |
 | `.github/workflows/android.yml` | The Android app is built, signed, put over the released one on an emulated phone, and used there. Sites and apps ask it for a wallet, and pay with it, on a private copy of Solana. A new version on `main` is then released |
 | `.github/workflows/programs.yml` | Attacks on the programs, every vault rule, and an update approved by a wallet, on a local validator |
+| `.github/workflows/falcon-test.yml` | Talon's Falcon-512 agrees with the code of Falcon's designers, and a key survives damaged files and interrupted saving |
 | `.github/workflows/verify.yml` | That devnet runs exactly this source, and who can upgrade it. Weekly |
+| `.github/workflows/site.yml` | That the live site serves exactly what this source builds. Twice a day, and after every change |
+| `.github/workflows/dependencies.yml` | No known holes in what the app and the programs are made of. Daily |
+| `.github/workflows/gate.yml` | Every change to `main` has passed all of the above that it touches |
 | `.github/workflows/devnet.yml` | Builds and tests the programs, then deploys them, or uploads them for their owner to approve. Started by hand |
 
-What to do when something breaks is in [docs/RUNBOOK.md](docs/RUNBOOK.md).
+What to do when something breaks is in [docs/RUNBOOK.md](docs/RUNBOOK.md), and what comes before mainnet in
+[docs/MAINNET.md](docs/MAINNET.md).
 
 ## Run it
 
@@ -115,4 +120,4 @@ show which coin is meant. They belong to the Solana Foundation and Circle, which
 
 - [ ] Independent audit
 - [ ] Lock the programs, once Vector's audit is finished: their owner's wallet gives up its power to change them. It can't be undone, and Talon has no button for it yet
-- [ ] Mainnet
+- [ ] [Mainnet](docs/MAINNET.md)

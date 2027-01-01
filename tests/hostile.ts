@@ -9,12 +9,15 @@
  */
 import { readFileSync } from "node:fs";
 import { Connection, Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { sha256 } from "@noble/hashes/sha256";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { VALID_SLOTS, falconAccount } from "../lib/account";
+import { importTransaction } from "../lib/app-client";
 import { encodeIx, limitsOf, prepareApp, type Limits } from "../lib/app-tx";
 import { toBase64 } from "../lib/encoding";
 import { TOKEN_PROGRAM, createTokenAccount, tokenAccount } from "../lib/token";
 import { fetchVectorAccount } from "../lib/vector/index";
+import type { Stored } from "../lib/vault";
 
 const APP = process.env.APP_URL ?? "http://localhost:3000", RPC = process.env.RPC_URL ?? "http://localhost:8899";
 if (!/localhost|devnet/.test(RPC)) throw new Error("Devnet or a local validator only.");
@@ -82,6 +85,26 @@ const hidden = [await noise(25), await noise(20), take(1_000_000_000n)];
 const shown = await look(hidden);
 check(change(shown) === "-1000000000", "tokens that leave are shown, however many other accounts come first");
 check(change(await look([take(5n), await noise(25), await noise(20)])) === "-5", "and wherever in the transaction they are");
+
+// Hidden in another way: a transaction can name its accounts by their place in a table on Solana.
+const TABLES = new PublicKey("AddressLookupTab1e1111111111111111111111111"), slot = BigInt(await connection.getSlot("finalized"));
+const place = (bump: number) => sha256(Buffer.concat([payer.publicKey.toBytes(), u64(slot), Uint8Array.of(bump), TABLES.toBytes(), Buffer.from("ProgramDerivedAddress")]));
+let bump = 255;
+while (PublicKey.isOnCurve(place(bump))) bump--;
+const table = new PublicKey(place(bump)), tables = (...data: number[]) => new TransactionInstruction({ programId: TABLES, data: Buffer.from(data), keys: [[table, false, true], [payer.publicKey, true, false], [payer.publicKey, true, true], [SystemProgram.programId, false, false]].map(([pubkey, isSigner, isWritable]) => ({ pubkey, isSigner, isWritable }) as any) });
+const held = [mine, theirs, ...(await Promise.all(Array.from({ length: 16 }, someone)))];
+await send([tables(0, 0, 0, 0, ...u64(slot), bump), tables(2, 0, 0, 0, ...u64(BigInt(held.length)), ...held.flatMap((a) => [...a.toBytes()]))]);
+await until(async () => { const t = (await connection.getAddressLookupTable(table)).value; return !!t && (await connection.getSlot()) > t.state.lastExtendedSlot + 1; }, "a table of addresses");
+// As Talon's page does it. There the relayer is on the same site.
+const real = globalThis.fetch;
+globalThis.fetch = ((to: any, how: any) => real(to === "/api/relay" ? `${APP}${to}` : to, how)) as typeof fetch;
+const bring = (bytes: Uint8Array) => importTransaction({ address: me.toBase58(), publicKey: toBase64(publicKey) } as Stored, bytes, "https://site.example");
+const short = new TransactionMessage({ payerKey: me, recentBlockhash: (await connection.getLatestBlockhash()).blockhash, instructions: [take(7n)] }).compileToV0Message([(await connection.getAddressLookupTable(table)).value!]);
+check(!short.staticAccountKeys.some((k) => k.equals(mine) || k.equals(theirs)), "a site names the wallet's tokens, and who gets them, by their place in a table only");
+const written = await bring(new VersionedTransaction(short).serialize());
+check(change(await look(written)) === "-7" && written[0].keys[0].pubkey.equals(mine) && written[0].keys[1].pubkey.equals(theirs), "Talon reads the table, shows what leaves, and signs the addresses themselves");
+short.addressTableLookups[0].accountKey = await someone();
+check(await bring(new VersionedTransaction(short).serialize()).then(() => false, (e) => /address table/.test(e.message)), "and refuses a table that isn't there");
 
 // Who may spend the wallet's tokens.
 const allow = (to: PublicKey, amount: bigint) => token(Uint8Array.of(4, ...u64(amount)), [mine, false, true], [to, false, false], [me, true, false]);

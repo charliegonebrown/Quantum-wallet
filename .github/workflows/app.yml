@@ -98,6 +98,7 @@ jobs:
         env:
           APP_URL: http://localhost:3000
           RPC_URL: http://localhost:8899
+          NEXT_PUBLIC_RPC_URL: http://localhost:8899
           PAYER_FILE: test-keypair.json
       # Two servers with one fee key, as on Vercel, where each request may meet another one.
       - name: What the relayer gives away, over all servers
