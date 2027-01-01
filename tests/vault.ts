@@ -78,6 +78,18 @@ for (const junk of ["", "{", "null", "[]", "5", '"x"', "[null,1,{}]", "{\"app\":
   three(); device.kept.set("quantum-wallet/v1", junk); check(readWallets().length === 2, "a damaged record leaves the others");
   three(); device.kept.set("quantum-wallet/others", junk); check(readWallets().length === 1, "and damaged others leave the one in use");
 }
+// What can't be read may be a key that something else can read: another version of Talon, or a person. It is never written over.
+const later = JSON.stringify({ ...a, version: 2 }), aside = (): unknown[] => JSON.parse(device.kept.get("quantum-wallet/unread") ?? "[]");
+for (const text of [later, file.slice(0, 900)]) {
+  three(); device.kept.set("quantum-wallet/v1", text); addWallet(a);
+  check(aside().join() === text && readWallets().length === 2, "one in use that can't be read is kept when another takes its place");
+  three(); device.kept.set("quantum-wallet/others", `[${later},${JSON.stringify(b)}]`); renameWallet(c.address, "New"); renameWallet(c.address, "Newer");
+  check(aside().join() === later && readWallets().length === 2, "so is one beside it, once");
+}
+three(); device.kept.set("quantum-wallet/others", later.slice(0, 50)); renameWallet(c.address, "New");
+check(aside().join() === later.slice(0, 50) && readWallets().length === 1, "and a list that was cut off");
+for (let writes = 0; writes < 9; writes++) { three(); device.kept.set("quantum-wallet/v1", later); device.left = writes; addWallet(b); check([...device.kept.values()].some((v) => v.includes(JSON.stringify(a.data))|| v.includes(JSON.stringify(a.data).slice(1, -1))), `also when stopped after ${writes} writes`); }
+three(); renameWallet(c.address, "New"); check(aside().length === 0, "and nothing is put aside that can be read");
 
 // The recovery file of a vault.
 device = new Store(); addWallet(a);
@@ -88,8 +100,11 @@ check((await fails(() => openRecovery(text, PASSWORD), /Wrong password/)) && (aw
 
 // Passwords.
 const { sixWords } = await import("../lib/words");
-for (const weak of ["", "short", "elevenchars", "123456789012", "111111111111", "abcabcabcabc", "abcdefghijklmnop", "password1234", "Password123!", "P@ssw0rd2026!", "qwertyuiop12", "iloveyou12345", "Talonwallet2026", "charlie19990101", "2026-01-01-2027", "solana solana 1", "zyxwvutsrqponm", "aaaaaaaaaaaab", "letmein-letmein-1"]) check(weakness(weak) !== "", `"${weak}" is too weak`);
-for (const good of [PASSWORD, OTHER, "x7Kp2mQ9vLt4", "orbit lens river maple tunnel cactus", "mangoes-by-the-third-gate", "Ẹ káàárọ̀ ẹ̀yin ará mi"]) check(weakness(good) === "", `"${good}" will do`);
+for (const weak of ["", "short", "elevenchars", "123456789012", "111111111111", "abcabcabcabc", "abcdefghijklmnop", "password1234", "Password123!", "P@ssw0rd2026!", "qwertyuiop12", "iloveyou12345", "Talonwallet2026", "charlie19990101", "2026-01-01-2027", "solana solana 1", "zyxwvutsrqponm", "aaaaaaaaaaaab", "letmein-letmein-1", "1q2w3e4r5t6y", "1qaz2wsx3edc", "qazwsxedcrfv", "congratulations", "internationalization", "qwe123asd456", "MyStrongPassword2024", "Manchester1999", "zaq12wsxcde3", "asdfghjkl;123", "poiuytrewq09"]) check(weakness(weak) !== "", `"${weak}" is too weak`);
+for (const good of [PASSWORD, OTHER, "x7Kp2mQ9vLt4", "kQzVbnWtRpLsYxDf", "tRvkWfgZ1jqXmNbp", "orbit lens river maple tunnel cactus", "mangoes-by-the-third-gate", "Ẹ káàárọ̀ ẹ̀yin ará mi"]) check(weakness(good) === "", `"${good}" will do`);
+// What password managers make up is fine, but for one in a hundred that looks like a walk over the keyboard.
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789", manager = Array.from({ length: 2000 }, () => Array.from(crypto.getRandomValues(new Uint8Array(14)), (n) => LETTERS[n % 62]).join("")), no = manager.filter((p) => weakness(p));
+check(no.length < 20, `${no.length} of 2000 random passwords refused: ${no.slice(0, 5)}`);
 const made = new Set(Array.from({ length: 2000 }, sixWords));
 check(made.size === 2000 && [...made].every((w) => /^[a-z]+( [a-z]+){5}$/.test(w) && weakness(w) === ""), "six random words are always strong enough, and never the same");
 console.log(`ok    the key survives damage, interruptions and full devices  (${checks} checks)`);

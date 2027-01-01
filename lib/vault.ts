@@ -47,26 +47,30 @@ async function passwordKey(password: string, salt: Uint8Array<ArrayBuffer>) {
   );
 }
 
-/** What people who guess try first, also with 0 for o and the like. Each counts for one character, however long it is. */
-const GUESSED = /pass(word|wort|code|phrase)?|qwert[yz]?|azerty|uiop|asdf(gh|ghjkl)?|zxcv(bnm?)?|iloveyou|love|letmein|welcome|admin|login|master|secret|monkey|dragon|football|baseball|sunshine|princess|superman|batman|shadow|michael|jessica|charlie|jordan|liverpool|chelsea|arsenal|barcelona|madrid|jesus|blessed|nigeria|lagos|america|london|bitcoin|ethereum|solana|crypto|wallet|talon|falcon|quantum|money/g;
+/** What people who guess try first, also with 0 for o and the like. */
+const GUESSED = /pass(word|wort|code|phrase)?|iloveyou|love|letmein|welcome|admin|login|master|secret|monkey|dragon|football|baseball|sunshine|princess|superman|batman|shadow|michael|jessica|charlie|jordan|liverpool|chelsea|arsenal|barcelona|madrid|jesus|blessed|nigeria|lagos|america|london|bitcoin|ethereum|solana|crypto|wallet|talon|falcon|quantum|money/g;
 const SWAPPED: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", $: "s", "!": "i" };
-/** How long a password is to someone who guesses: words they know, dates and runs like abcd or 4321 hardly count. */
+/** Where the keys are on a keyboard: how far to the right, and in which row. */
+const KEYS = new Map(["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"].flatMap((row, y) => [...row].map((c, x) => [c, [x + [0, 0.5, 0.75, 1.25][y], y]] as const)));
+/** Whether a key is the next one: on the keyboard in any direction, in the alphabet, in counting, or the same again. */
+function isNext(a: string, b: string) {
+  const [p, q] = [KEYS.get(a), KEYS.get(b)];
+  return Math.abs(a.charCodeAt(0) - b.charCodeAt(0)) <= 1 || (!!p && !!q && Math.abs(p[0] - q[0]) <= 1 && Math.abs(p[1] - q[1]) <= 1);
+}
+/** How many characters a password is worth to someone who guesses. In a word or a number each counts for less, and one of the first guesses or a walk over the keyboard counts as one in all. */
 function strength(password: string): number {
-  const text = password.toLowerCase(), plain = text.replace(/[013457@$!]/g, (c) => SWAPPED[c]);
-  const known = [...plain.matchAll(GUESSED)].reduce((sum, [word]) => sum + word.length - 1, 0);
-  let length = text.length - known;
-  for (const [digits] of text.matchAll(/\d{3,}/g)) length -= Math.floor(digits.length / 2);
-  for (let i = 2, run = 0; i < text.length; i++) {
-    const step = text.charCodeAt(i) - text.charCodeAt(i - 1);
-    run = Math.abs(step) <= 1 && step === text.charCodeAt(i - 1) - text.charCodeAt(i - 2) ? run + 1 : 0;
-    if (run) length--;
-  }
-  return length;
+  const text = password.toLowerCase(), plain = text.replace(/[013457@$!]/g, (c) => SWAPPED[c]), worth = new Array<number>(password.length).fill(1);
+  const only = (from: number, length: number, each: (i: number) => number) => { for (let i = 0; i < length; i++) worth[from + i] = Math.min(worth[from + i] ?? 0, each(i)); };
+  for (const m of password.matchAll(/\p{Lu}?\p{Ll}{5,}|\p{Lu}{6,}/gu)) only(m.index, m[0].length, (i) => (i < 8 ? 0.5 : 0.25));
+  for (const m of text.matchAll(/\d{3,}/g)) only(m.index, m[0].length, () => 0.5);
+  for (const m of plain.matchAll(GUESSED)) only(m.index, m[0].length, (i) => (i ? 0 : 1));
+  for (let i = 1, from = 0; i <= text.length; i++) if (i === text.length || !isNext(text[i - 1], text[i])) { if (i - from > 2) only(from, i - from, (n) => (!n ? 1 : i - from > 3 ? 0 : 0.5)); from = i; }
+  return worth.reduce((sum, w) => sum + w, 0);
 }
 /** What is wrong with a new password, if anything. The backup file can be guessed at offline, for years. */
 export function weakness(password: string): string {
   if (password.length < MIN_PASSWORD) return `Use at least ${MIN_PASSWORD} characters. A few random words work well.`;
-  if (new Set(password.toLowerCase()).size < 6 || /^(.{1,7})\1+$/i.test(password) || /^[\d\s!-/:-@[-`{-~]+$/.test(password) || strength(password) < 10) return "Too easy to guess. Try six random words.";
+  if (new Set(password.toLowerCase()).size < 6 || /^(.{1,7})\1+$/i.test(password) || /^[\d\s!-/:-@[-`{-~]+$/.test(password) || strength(password) < 9) return "Too easy to guess. Try six random words.";
   return "";
 }
 
@@ -189,7 +193,7 @@ export const backupText = ({ app, version, network, address, publicKey, salt, iv
 // The wallet in use is kept where it always was, and any others beside it.
 
 export type Stored = Vault & { backedUp: boolean; name?: string };
-const OTHERS = "quantum-wallet/others";
+const OTHERS = "quantum-wallet/others", UNREAD = "quantum-wallet/unread";
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
 
@@ -242,12 +246,21 @@ export function readWallets(): Stored[] {
 /** Asks the browser not to clear any of this when space runs low. One that sees Talon used often agrees, without asking anyone. */
 export const askToKeep = () => void navigator.storage?.persist?.().catch(() => {});
 
+/** What is stored here and can't be read: damaged, or written by a later version of Talon. It may hold the only copy of a key, so it is put aside before anything is written over it. */
+function putAside() {
+  const list = (text: string | null): unknown[] | null => { try { const value = JSON.parse(text ?? "[]"); return Array.isArray(value) ? value : null; } catch { return null; } };
+  const active = localStorage.getItem(STORAGE_KEY), others = localStorage.getItem(OTHERS), rest = list(others);
+  const unread = [...(active && !readStored() ? [active] : []), ...(rest ? rest.filter((w) => !parseStored(w)).map((w) => JSON.stringify(w)) : [others!])];
+  if (unread.length) localStorage.setItem(UNREAD, JSON.stringify([...new Set([...(list(localStorage.getItem(UNREAD)) ?? []), ...unread])]));
+}
+
 /**
  * The app can be stopped between any two of these lines, and a key may exist
  * nowhere else. So every wallet is beside the one in use first, that one too.
  * It may be there twice for a moment, and never be missing. Reading skips the copy.
  */
 function save(active: Stored | null, others: Stored[]) {
+  putAside();
   if (active) {
     localStorage.setItem(OTHERS, JSON.stringify([active, ...others]));
     localStorage.setItem(STORAGE_KEY, JSON.stringify(active));
