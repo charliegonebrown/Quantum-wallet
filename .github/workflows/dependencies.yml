@@ -8,10 +8,10 @@ on:
     - cron: "23 4 * * *"
   push:
     branches: [main]
-    paths: &locks ["package-lock.json", "**/Cargo.*", "programs/locks/**", "scripts/check-dependencies.mjs", ".github/workflows/dependencies.yml"]
+    paths: ["package-lock.json", "**/Cargo.*", "programs/locks/**", "scripts/check-dependencies.mjs", ".github/workflows/dependencies.yml"]
   pull_request:
     branches: [main]
-    paths: *locks
+    paths-ignore: ["docs/**", "brand/**", "*.md"]
   workflow_dispatch:
 
 permissions:

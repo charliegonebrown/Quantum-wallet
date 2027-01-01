@@ -4,10 +4,10 @@ name: Android app
 on:
   push:
     branches: [main]
-    paths: &here ["android/**", "app/connect/**", "lib/phone.ts", "lib/app-client.ts", "components/lock.tsx", "public/.well-known/assetlinks.json", ".github/workflows/android.yml", "scripts/sign-android.sh", "scripts/android-key.mjs"]
+    paths: ["android/**", "app/connect/**", "lib/phone.ts", "lib/app-client.ts", "components/lock.tsx", "public/.well-known/assetlinks.json", ".github/workflows/android.yml", "scripts/sign-android.sh", "scripts/android-key.mjs"]
   pull_request:
     branches: [main]
-    paths: *here
+    paths-ignore: ["docs/**", "brand/**", "*.md"]
   workflow_dispatch:
 
 permissions:

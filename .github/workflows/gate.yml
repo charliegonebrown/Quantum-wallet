@@ -1,9 +1,12 @@
 name: Gate
 
-# The one check that main asks of every change (.github/rulesets/main.json).
-# The others run only for what they are about, so main can't ask for them by
-# name: it would wait for ever for one that has nothing to do. This one always
-# runs. It waits for all that the change has set off, and passes if they do.
+# The one check that main asks of every change (.github/rulesets/main.json). It
+# passes once all the others have, each by its name. One that never started, was
+# skipped or cancelled hasn't. A change to nothing but what is written about Talon
+# (docs, brand and the like, as each of them says) needs only the first.
+#
+# Whoever can change these files can change what they ask. That takes a second
+# person who looks at it: no machine can do that.
 on:
   pull_request:
     branches: [main]
@@ -11,6 +14,7 @@ on:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 
 concurrency:
   group: gate-${{ github.ref }}
@@ -25,16 +29,27 @@ jobs:
       - name: Wait for every other check of this change
         run: |
           set -euo pipefail
-          # Time for the others to appear.
-          sleep 45
+          needed=("Falcon test")
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          if grep -qvE '^(docs/|brand/|[^/]+\.md$)' <<< "$files"; then needed+=("App" "Android app" "Program tests" "Dependencies"); fi
+          echo "This change needs: ${needed[*]}"
           while true; do
-            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$HEAD&event=pull_request&per_page=100" --jq '.workflow_runs[] | select(.name != "Gate") | [.name, .status, .conclusion // "-", .run_number] | @tsv' | sort -t "$(printf '\t')" -k1,1 -k4,4nr | awk -F '\t' '!seen[$1]++') || { sleep 20; continue; }
-            if ! grep -q '^Falcon test' <<< "$runs"; then echo "Waiting for the checks to start"; sleep 20; continue; fi
-            if awk -F '\t' '$2 != "completed" { left = 1 } END { exit !left }' <<< "$runs"; then sleep 30; continue; fi
-            echo "$runs"
-            if awk -F '\t' '$3 != "success" && $3 != "skipped" && $3 != "neutral" { bad = 1 } END { exit bad }' <<< "$runs"; then echo "All of them passed."; exit 0; fi
-            echo "::error::A check of this change didn't pass."; exit 1
+            # The latest run of each, if it was run again.
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$HEAD&event=pull_request&per_page=100" --jq '.workflow_runs[] | [.name, .status, .conclusion // "-", .run_number] | @tsv' | sort -t "$(printf '\t')" -k1,1 -k4,4nr | awk -F '\t' '!seen[$1]++') || { sleep 20; continue; }
+            waiting=() failed=()
+            for name in "${needed[@]}"; do
+              state=$(awk -F '\t' -v name="$name" '$1 == name { print $2 "/" $3 }' <<< "$runs")
+              case "$state" in
+                completed/success) ;;
+                completed/*) failed+=("$name (${state#completed/})") ;;
+                *) waiting+=("$name") ;;
+              esac
+            done
+            if [ ${#failed[@]} -gt 0 ]; then echo "::error::Not passed: ${failed[*]}"; exit 1; fi
+            if [ ${#waiting[@]} -eq 0 ]; then echo "All of them passed."; exit 0; fi
+            echo "Waiting for: ${waiting[*]}"; sleep 30
           done
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          NUMBER: ${{ github.event.pull_request.number }}

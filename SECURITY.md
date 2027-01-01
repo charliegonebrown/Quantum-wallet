@@ -58,8 +58,9 @@ doesn't offer to put such tokens in.
 - **Whoever serves the website** (the GitHub and Vercel accounts). A changed page could
   take a password when it is typed, or use the key that a fingerprint opens. No web wallet can rule
   this out. **Check the live site** compares what the site serves with what this source builds, every
-  file of it, twice a day and after each change (`scripts/check-site.mjs`). Anyone can run the same.
-  It finds a change that everyone gets, after the fact, and not one made for a single visitor.
+  file and header of it, twice a day and after each change (`scripts/check-site.mjs`). Anyone can run the
+  same. It finds a change that it is given itself, after the fact. It doesn't find one that is made for a single
+  visitor, or hidden from this check, nor one in what the server works out, such as the preview of a transaction.
 - **The owner's Talon wallet**, which controls all three programs: a new version goes live on its
   signature alone, at once. Whoever had that key could put a program live that takes what is in
   every wallet and every vault. Without that wallet's backup, nobody can change them again.
