@@ -473,7 +473,7 @@ try {
   const nft = await Keypair.generate(), nftHeld = await ata(me, nft.publicKey);
   const metadata = (await PublicKey.findProgramAddress([new TextEncoder().encode("metadata"), META.toBytes(), nft.publicKey.toBytes()], META))[0];
   const str = (t) => { const b = new TextEncoder().encode(t); return [...new Uint8Array(new Uint32Array([b.length]).buffer), ...b]; };
-  const uri = `https://raw.githubusercontent.com/charliegonebrown/Quantum-wallet/${process.env.GITHUB_REF_NAME ?? "main"}/public/nft-test.json`;
+  const uri = "https://raw.githubusercontent.com/charliegonebrown/Quantum-wallet/main/public/nft-test.json";
   const mintNft = new VersionedTransaction(new TransactionMessage({
     payerKey: payer.publicKey, recentBlockhash: (await connection.getLatestBlockhash()).blockhash,
     instructions: [

@@ -87,7 +87,7 @@ check(change(shown) === "-1000000000", "tokens that leave are shown, however man
 check(change(await look([take(5n), await noise(25), await noise(20)])) === "-5", "and wherever in the transaction they are");
 
 // Hidden in another way: a transaction can name its accounts by their place in a table on Solana.
-const TABLES = new PublicKey("AddressLookupTab1e1111111111111111111111111"), slot = BigInt(await connection.getSlot("finalized"));
+const TABLES = new PublicKey("AddressLookupTab1e1111111111111111111111111"), slot = BigInt(await connection.getSlot("finalized")) - 1n;
 /** A table that `owner` may change, and how to speak to its program about it. */
 const tableOf = (owner: PublicKey) => {
   const place = (bump: number) => sha256(Buffer.concat([owner.toBytes(), u64(slot), Uint8Array.of(bump), TABLES.toBytes(), Buffer.from("ProgramDerivedAddress")]));
