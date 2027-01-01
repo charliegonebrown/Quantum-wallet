@@ -172,6 +172,8 @@ function SignIn({ wallet, origin, host, nonce, answer }: { wallet: Stored; origi
   );
 }
 
+/** Sites that ask to spend without a limit ask for the largest number there is, or about half of it. */
+const NO_LIMIT = 1n << 62n;
 /** The Solana that a site is on, when it isn't Talon's. */
 const elsewhere = (chain?: string) => (chain && chain !== "solana:devnet" ? chain.replace("solana:", "") : "");
 
@@ -248,6 +250,7 @@ function Send({ wallet, request, answer, signed: tell }: { wallet: Stored; reque
         <p className="mt-3 text-sm text-mute">Includes the {formatUnits(NETWORK_FEE, 9)} SOL network fee.</p>
       </section>
       {written}
+      {changes.allows.map((a) => <Notice key={`${a.mint}/${a.to}`}>{`It lets ${short(a.to)} spend ${BigInt(a.amount) >= NO_LIMIT ? "any amount" : `up to ${formatUnits(BigInt(a.amount), a.decimals)}`} of your ${symbol(a.mint)} later, without asking you.`}</Notice>)}
       {changes.warnings.map((w) => <Notice key={w}>{w}</Notice>)}
       <Fault>{fail}</Fault>
       <Btn disabled={!!busy} onClick={approve}>{busy || "Approve"}</Btn>

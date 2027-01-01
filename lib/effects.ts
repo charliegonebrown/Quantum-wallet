@@ -1,0 +1,117 @@
+/**
+ * What a transaction does to a wallet, from every account that it can write
+ * to: as it is now, and as Solana's simulation leaves it. Solana lets a
+ * transaction change no other account, so nothing it does is outside them.
+ * What can't be read is said, not skipped.
+ */
+import { PublicKey } from "@solana/web3.js";
+import { NETWORK_FEE, PROGRAM_ID } from "./account";
+
+export const SYSTEM = "11111111111111111111111111111111";
+export const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+export const TOKEN_2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+
+/** An account of a transaction. Null where there is none, before or after. */
+export type State = { lamports: bigint; owner: string; data: Uint8Array } | null;
+export type Watched = { address: string; before: State; after: State };
+
+/** A token account of the wallet that changes. Opened ones start with nothing, closed ones end with it. */
+export type Moved = { account: string; mint: string; before: bigint; after: bigint };
+/** Someone who may spend the wallet's tokens from now on, without asking. */
+export type Allowed = { mint: string; to: string; amount: bigint };
+export type Effects = {
+  /** Lamports: what the wallet has more, or less. */
+  sol: bigint;
+  tokens: Moved[];
+  allows: Allowed[];
+  /** Why this may not be signed at all, in a sentence. */
+  refusal: string | null;
+  warnings: string[];
+};
+
+const base58 = (bytes: Uint8Array) => new PublicKey(bytes).toBase58();
+const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+const number = (data: Uint8Array, at: number) => new DataView(data.buffer, data.byteOffset, data.byteLength).getBigUint64(at, true);
+/** An optional key: four bytes that say whether it is there, then the key. */
+const optional = (data: Uint8Array, at: number) => (data[at] === 1 ? base58(data.slice(at + 4, at + 36)) : null);
+
+/** What kind of account the Token programs say this is. Token-2022 writes it after the first 165 bytes, when there is more. */
+function kind(state: State): "account" | "mint" | null {
+  if (!state || (state.owner !== TOKEN && state.owner !== TOKEN_2022)) return null;
+  const { data } = state;
+  if (data.length === 165) return data[108] === 0 ? null : "account";
+  if (data.length === 82) return "mint";
+  if (state.owner !== TOKEN_2022 || data.length === 355 || data.length < 166) return null;
+  return data[165] === 2 ? "account" : data[165] === 1 ? "mint" : null;
+}
+const FROZEN = 2;
+const readToken = (state: State) => {
+  if (kind(state) !== "account") return null;
+  const { data } = state!;
+  return { mint: base58(data.slice(0, 32)), owner: base58(data.slice(32, 64)), amount: number(data, 64), delegate: optional(data, 72), frozen: data[108] === FROZEN, delegated: number(data, 121), closer: optional(data, 129) };
+};
+
+function names(data: Uint8Array, key: Uint8Array, at: number): boolean {
+  if (at + key.length > data.length) return false;
+  for (let i = 0; i < key.length; i++) if (data[at + i] !== key[i]) return false;
+  return true;
+}
+/** Every place where `data` names `key`. */
+function places(data: Uint8Array, key: Uint8Array): number[] {
+  const found: number[] = [];
+  for (let at = data.indexOf(key[0]); at >= 0; at = data.indexOf(key[0], at + 1)) if (names(data, key, at)) found.push(at);
+  return found;
+}
+const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && names(a, b, 0);
+
+/** `vector` holds the wallet's SOL and tokens. `system` is the address it uses where Solana wants an ordinary one. */
+export function effects(watched: Watched[], wallet: { vector: string; system: string }): Effects {
+  const mine = new Set([wallet.vector, wallet.system]), keys = [...mine].map((a) => new PublicKey(a).toBytes());
+  const tokens: Moved[] = [], allows: Allowed[] = [], warnings = new Set<string>();
+  let sol = 0n, closed = 0n, refusal: string | null = null;
+  const refuse = (why: string) => { refusal ??= why; };
+  for (const { address, before, after } of watched) {
+    if (mine.has(address)) {
+      sol += (after?.lamports ?? 0n) - (before?.lamports ?? 0n);
+      if (address === wallet.system) {
+        if (after && (after.owner !== SYSTEM || after.data.length > 0)) refuse("It hands your wallet's account to a program.");
+      } else if (before?.owner === PROGRAM_ID.toBase58()) {
+        // The key and who checks it stay. Only the nonce, the first 32 bytes, moves on.
+        if (after?.owner !== before.owner || !same(after.data.subarray(32), before.data.subarray(32))) refuse("It changes your wallet's key.");
+      }
+      continue;
+    }
+    const b = readToken(before), a = readToken(after);
+    const had = !!b && mine.has(b.owner), has = !!a && mine.has(a.owner);
+    if (had || has) {
+      if (had && a && !has) refuse("It hands one of your token accounts to someone else.");
+      if (had && has && a.mint !== b.mint) refuse("It turns one of your token accounts into another.");
+      const moved = { account: address, mint: (has ? a : b!).mint, before: had ? b.amount : 0n, after: has ? a.amount : 0n };
+      if (moved.before !== moved.after) tokens.push(moved);
+      // What an account holds for Solana, its deposit, is its owner's too.
+      if (had && !a) closed += before!.lamports;
+      if (!has) continue;
+      const was = had ? b : null;
+      if (a.delegate && !mine.has(a.delegate) && (a.delegate !== was?.delegate || a.delegated > was.delegated)) allows.push({ mint: a.mint, to: a.delegate, amount: a.delegated });
+      if (a.closer && !mine.has(a.closer) && a.closer !== was?.closer) warnings.add(`It lets someone else (${short(a.closer)}) close one of your token accounts, and keep the SOL in it.`);
+      if (a.frozen && was && !was.frozen) warnings.add("It freezes one of your token accounts, so you couldn't send what is in it.");
+      continue;
+    }
+    // Someone else's token account: what it gains or loses is theirs.
+    if (b || a) continue;
+    if (!before) continue;
+    // Anything else that names this wallet is something it holds: a token it made, a name, a place in some other program.
+    const named = keys.flatMap((key) => places(before.data, key).map((at) => [key, at] as const));
+    if (!named.length) continue;
+    const kept = !!after && after.owner === before.owner && named.every(([key, at]) => names(after.data, key, at));
+    if (kind(before) === "mint") {
+      if (!kept) refuse("It hands over control of a token that you control.");
+      else if (kind(after) === "mint" && number(after.data, 36) > number(before.data, 36)) warnings.add("It makes more of a token that you control.");
+      else if (!same(after.data, before.data)) warnings.add("It changes a token that you control.");
+    } else if (!kept) warnings.add(`It closes or gives away something that you hold in another program (${short(before.owner)}).`);
+    else if (after.lamports < before.lamports || !same(after.data, before.data)) warnings.add(`It changes something that you hold in another program (${short(before.owner)}), which Talon can't read.`);
+  }
+  // A deposit that comes back shows as SOL. One that may not is worth a word.
+  if (sol + NETWORK_FEE < closed) warnings.add("It closes a token account of yours. Solana holds a deposit in it, which may go to someone else.");
+  return { sol, tokens, allows, refusal, warnings: [...warnings] };
+}

@@ -5,29 +5,28 @@
  *
  * - Only this wallet may sign them, as its address or its system address.
  *   The relayer's key may not appear at all, so it pays the fee and nothing else.
- * - Nothing that could take the wallet away: no Vector, Falcon verifier or vault
- *   program calls, no program upgrades, no handing over of accounts. Nor may any
- *   of those programs be passed to another, which could then call it as this wallet.
+ * - Nothing that could take the wallet away: no Vector, Falcon verifier, vault or
+ *   stake program calls, no program upgrades, no handing over of accounts. Nor may
+ *   any of those programs be passed to another, which could then call it as this wallet.
  * - Limits on size, so the relayer can't be made to send something huge.
  *
  * What it would do to the wallet is shown from Solana's own simulation before
- * the owner approves, and the Falcon signature covers every instruction.
+ * the owner approves (effects.ts), and the Falcon signature covers every instruction.
  */
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { FALCON512, PROGRAM_ID, falconAccount, prepareSigned } from "./account";
+import { SYSTEM, TOKEN, TOKEN_2022 } from "./effects";
 import { toBase64 } from "./encoding";
 import { GUARD } from "./guard";
 
 type AppIx = { programId: string; keys: { pubkey: string; isSigner: boolean; isWritable: boolean }[]; data: string };
 
-export const SYSTEM = "11111111111111111111111111111111";
-export const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
-export const TOKEN_2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 export const COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111";
 const FORBIDDEN: Record<string, string> = {
   [PROGRAM_ID.toBase58()]: "It tries to change your wallet's key.",
   [FALCON512.toBase58()]: "It calls the Falcon verifier directly.",
   [GUARD.toBase58()]: "It tries to change your vault. Use the Vault screen for that.",
+  Stake11111111111111111111111111111111111111: "It tries to change your staked SOL. Use the Stake screen for that.",
   BPFLoaderUpgradeab1e11111111111111111111111: "It tries to change a program.",
   BPFLoader2111111111111111111111111111111111: "It tries to change a program.",
   BPFLoader1111111111111111111111111111111111: "It tries to change a program.",
@@ -57,7 +56,11 @@ export function refusal(ix: TransactionInstruction, mine: Set<string>, relayer: 
   const kind = ix.data.length >= 4 ? new DataView(ix.data.buffer, ix.data.byteOffset).getUint32(0, true) : -1;
   // Assign and Allocate (with or without a seed) hand an account to a program.
   if (program === SYSTEM && signs && [1, 8, 9, 10].includes(kind)) return "It tries to hand one of your accounts to a program.";
-  if ((program === TOKEN || program === TOKEN_2022) && ix.data[0] === 6) return "It tries to hand over control of a token account or token.";
+  if (program === TOKEN || program === TOKEN_2022) {
+    if (ix.data[0] === 6) return "It tries to hand over control of a token account or token.";
+    // The deposit in a token account goes with it.
+    if (ix.data[0] === 9 && signs && !mine.has(ix.keys[1]?.pubkey.toBase58())) return "It tries to close one of your token accounts and give its deposit away.";
+  }
   return null;
 }
 
@@ -94,5 +97,10 @@ export function prepareApp(p: { publicKey: Uint8Array; nonce: Uint8Array; validU
   return prepareSigned({ signers: [{ account, nonce: p.nonce }], feePayer: p.feePayer, validUntil: p.validUntil, instructions: p.instructions, repaidBy: account });
 }
 
-/** What Solana says an app's transaction does to the wallet. */
-export type AppChanges = { sol: string; tokens: { mint: string; change: string; decimals: number }[]; warnings: string[] };
+/** What Solana says an app's transaction does to the wallet. `allows`: who may spend its tokens from then on. */
+export type AppChanges = {
+  sol: string;
+  tokens: { mint: string; change: string; decimals: number }[];
+  allows: { mint: string; to: string; amount: string; decimals: number }[];
+  warnings: string[];
+};

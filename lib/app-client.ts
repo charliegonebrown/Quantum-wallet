@@ -8,8 +8,9 @@
 import { Connection, type MessageAddressTableLookup, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { NETWORK_FEE, falconAccount } from "./account";
-import { COMPUTE_BUDGET, SYSTEM, encodeIx, prepareApp, readAppIxs, type AppChanges } from "./app-tx";
+import { COMPUTE_BUDGET, encodeIx, prepareApp, readAppIxs, type AppChanges } from "./app-tx";
 import { expirySlot, walletState } from "./chain";
+import { SYSTEM } from "./effects";
 import { fromBase64, toBase64 } from "./encoding";
 import { RPC_URL } from "./rpc";
 import { MEMOS, isSignIn, signInDomain } from "./sign-in";

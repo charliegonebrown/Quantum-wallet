@@ -1,0 +1,99 @@
+/**
+ * What Talon says a transaction does to a wallet (lib/effects.ts), from made-up
+ * accounts: no Solana needed. Run with bun, or node with type stripping.
+ */
+import { PublicKey } from "@solana/web3.js";
+import { PROGRAM_ID } from "../lib/account";
+import { SYSTEM, TOKEN, TOKEN_2022, effects, type State, type Watched } from "../lib/effects";
+
+let checks = 0;
+const check = (ok: boolean, what: string) => { if (!ok) throw new Error(`FAILED: ${what}`); checks++; };
+const key = (n: number) => new Uint8Array(32).map((_, i) => (i * 7 + n * 31 + 1) & 255), text = (k: Uint8Array) => new PublicKey(k).toBase58();
+const [VECTOR, SYS, FRIEND, THIEF, MINT, OTHER_PROGRAM] = [1, 2, 3, 4, 5, 6].map(key);
+const wallet = { vector: text(VECTOR), system: text(SYS) };
+const u64 = (v: bigint) => { const b = new Uint8Array(8); new DataView(b.buffer).setBigUint64(0, v, true); return b; };
+const option = (k: Uint8Array | null) => (k ? [1, 0, 0, 0, ...k] : new Array(36).fill(0));
+const RENT = 2_039_280n;
+type Account = { owner?: Uint8Array; mint?: Uint8Array; amount?: bigint; delegate?: Uint8Array | null; delegated?: bigint; closer?: Uint8Array | null; state?: number; extra?: number[]; lamports?: bigint; program?: string };
+const token = ({ owner = VECTOR, mint = MINT, amount = 100n, delegate = null, delegated = 0n, closer = null, state = 1, extra = [], lamports = RENT, program = TOKEN }: Account = {}): State =>
+  ({ lamports, owner: program, data: Uint8Array.from([...mint, ...owner, ...u64(amount), ...option(delegate), state, ...new Array(12).fill(0), ...u64(delegated), ...option(closer), ...extra]) });
+const mint = (authority: Uint8Array | null, supply = 5n, freeze: Uint8Array | null = null): State =>
+  ({ lamports: 1_461_600n, owner: TOKEN, data: Uint8Array.from([...option(authority), ...u64(supply), 6, 1, ...option(freeze)]) });
+const vector = (lamports: bigint, nonce = 9, rest = 3): State => ({ lamports, owner: PROGRAM_ID.toBase58(), data: new Uint8Array(1136).fill(rest).fill(nonce, 0, 32) });
+const plain = (lamports: bigint): State => ({ lamports, owner: SYSTEM, data: new Uint8Array() });
+const held = (k: Uint8Array | null, lamports = 10n, tail = 0): State => ({ lamports, owner: text(OTHER_PROGRAM), data: Uint8Array.from([1, 2, 3, ...(k ?? new Array(32).fill(0)), tail]) });
+let n = 0;
+/** An account of a new address, before and after. */
+const at = (before: State, after: State): Watched => ({ address: text(new Uint8Array(32).fill(200).fill(++n & 255, 0, 1).fill((n >> 8) & 255, 1, 2).fill(n >> 16, 2, 3)), before, after });
+const me = (before: State, after: State): Watched => ({ address: wallet.vector, before, after });
+const of = (...watched: Watched[]) => effects(watched, wallet);
+const quiet = (...watched: Watched[]) => { const e = of(...watched); return !e.refusal && !e.warnings.length && !e.allows.length; };
+
+check(token()!.data.length === 165 && mint(null)!.data.length === 82, "the test's accounts have the real sizes");
+
+// SOL and tokens, wherever in the transaction they are.
+check(of(me(vector(500n), vector(300n))).sol === -200n, "SOL that leaves the wallet");
+check(of({ address: wallet.system, before: plain(5n), after: null }, me(vector(1n), vector(4n))).sol === -2n, "SOL at both of its addresses");
+for (const place of [0, 1, 39, 40, 41, 63]) {
+  const all = Array.from({ length: 63 }, () => at(plain(1n), plain(1n)));
+  all.splice(place, 0, at(token({ amount: 700n }), token({ amount: 0n })));
+  const { tokens } = of(...all);
+  check(tokens.length === 1 && tokens[0].before === 700n && tokens[0].after === 0n, `tokens that leave from account ${place} of 64`);
+}
+check(of(at(token({ owner: FRIEND }), token({ owner: FRIEND, amount: 9n }))).tokens.length === 0, "someone else's tokens aren't the wallet's");
+check(of(at(null, token({ amount: 8n }))).tokens[0].after === 8n, "a token account opened for the wallet");
+check(of(at(token({ amount: 8n }), null)).tokens[0].after === 0n, "one that is emptied and closed");
+
+// Control of a token account.
+const allows = (before: Account, after: Account) => of(at(token(before), token(after))).allows;
+check(allows({}, { delegate: THIEF, delegated: 50n })[0].to === text(THIEF), "a new delegate");
+check(allows({ delegate: FRIEND, delegated: 50n }, { delegate: THIEF, delegated: 50n })[0].to === text(THIEF), "a delegate swapped for another");
+check(allows({ delegate: FRIEND, delegated: 50n }, { delegate: FRIEND, delegated: 51n })[0].amount === 51n, "the same delegate, allowed more");
+check(!allows({ delegate: FRIEND, delegated: 50n }, { delegate: FRIEND, delegated: 50n }).length, "a delegate that stays as it was");
+check(!allows({ delegate: FRIEND, delegated: 50n }, { delegate: FRIEND, delegated: 20n, amount: 70n }).length, "one that used some of what it may");
+check(!allows({ delegate: FRIEND, delegated: 50n }, {}).length && !allows({}, { delegate: SYS, delegated: 9n }).length, "a delegate taken away, or that is the wallet itself");
+check(of(at(null, token({ delegate: THIEF, delegated: 1n }))).allows.length === 1, "a delegate on an account that is opened");
+const warns = (before: State, after: State, what: RegExp) => of(at(before, after)).warnings.some((w) => what.test(w));
+check(warns(token(), token({ closer: THIEF }), /close one of your/), "a new close authority");
+check(warns(token({ closer: FRIEND }), token({ closer: THIEF }), /close one of your/), "a close authority swapped for another");
+check(quiet(at(token({ closer: FRIEND }), token({ closer: FRIEND }))) && quiet(at(token({ closer: FRIEND }), token())), "one that stays, or goes");
+check(/hands one of your token accounts/.test(of(at(token(), token({ owner: THIEF }))).refusal ?? ""), "a token account given away is refused");
+check(of(at(token(), token({ owner: THIEF }))).tokens[0].after === 0n, "and what was in it counts as gone");
+check(warns(token(), token({ state: 2 }), /freezes/) && quiet(at(token({ state: 2 }), token({ state: 2 }))), "a token account that is frozen");
+
+// Deposits of accounts that close.
+check(warns(token({ amount: 0n }), null, /deposit/), "a closed account whose deposit goes elsewhere");
+check(quiet(at(token({ amount: 0n }), null), me(vector(0n), vector(RENT - 5_000n))), "one whose deposit comes back, less the network fee");
+check(warns(token({ amount: 0n }), plain(1n), /deposit/), "a closed account that someone put a little SOL in");
+
+// Token-2022, whose accounts can be longer.
+const long = (o: Account) => token({ ...o, program: TOKEN_2022, extra: [2, 7, 0, 0, 0] });
+check(of(at(long({ amount: 3n }), long({ amount: 1n }))).tokens[0].after === 1n, "a Token-2022 account with more in it");
+const bigMint: State = { lamports: 1n, owner: TOKEN_2022, data: Uint8Array.from([...option(VECTOR), ...u64(5n), 6, 1, ...option(null), ...new Array(83).fill(0), 1, 9, 9]) };
+check(!!of(at(bigMint, { ...bigMint, data: Uint8Array.from([...option(THIEF), ...bigMint.data.slice(36)]) })).refusal, "a Token-2022 mint given away is refused");
+
+// Tokens that the wallet made.
+check(/control of a token/.test(of(at(mint(VECTOR), mint(THIEF))).refusal ?? "") && !!of(at(mint(FRIEND, 1n, VECTOR), mint(FRIEND, 1n, null))).refusal, "a token's authority given away is refused");
+check(warns(mint(VECTOR, 5n), mint(VECTOR, 6n), /makes more/), "more made of a token that the wallet controls");
+check(quiet(at(mint(FRIEND, 5n), mint(FRIEND, 6n))), "more made of somebody else's");
+
+// What other programs keep for the wallet.
+check(warns(held(VECTOR), held(THIEF), /gives away/) && warns(held(VECTOR), null, /gives away/) && warns(held(SYS), held(null), /gives away/), "something held elsewhere that is closed or given away");
+check(warns(held(VECTOR), { ...held(VECTOR)!, owner: text(THIEF) }, /gives away/), "or that changes its program");
+check(warns(held(VECTOR), held(VECTOR, 10n, 9), /can't read/) && warns(held(VECTOR), held(VECTOR, 9n), /can't read/), "something held elsewhere that changes, or loses SOL");
+check(quiet(at(held(VECTOR), held(VECTOR))) && quiet(at(held(VECTOR), held(VECTOR, 11n))) && quiet(at(held(FRIEND), held(THIEF))), "and nothing said when it doesn't, or isn't the wallet's");
+
+// The wallet itself.
+check(quiet(me(vector(9n, 1), vector(9n, 2))), "its nonce moves with every transaction");
+check(/wallet's key/.test(of(me(vector(9n), vector(9n, 9, 4))).refusal ?? "") && !!of(me(vector(9n), null)).refusal, "a change of its key, or its end, is refused");
+check(!!of({ address: wallet.system, before: null, after: { lamports: 1n, owner: text(THIEF), data: new Uint8Array() } }).refusal, "its other address handed to a program is refused");
+
+// Whatever a program writes, reading it can't fail.
+let seed = 0x2545f491;
+const random = (below: number) => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) % below; };
+for (let i = 0; i < 20_000; i++) {
+  const any = (): State => (random(5) === 0 ? null : { lamports: BigInt(random(1e6)), owner: [TOKEN, TOKEN_2022, text(OTHER_PROGRAM), SYSTEM][random(4)], data: Uint8Array.from({ length: [0, 31, 82, 164, 165, 166, 170, 355, 400][random(9)] }, () => random(3)).fill(1, 0, random(9)) });
+  const e = of(at(any(), any()), at(any(), any()), me(any(), any()));
+  check(typeof e.sol === "bigint" && Array.isArray(e.warnings), "any bytes");
+}
+console.log(`ok    what a transaction does is told as it is  (${checks} checks)`);

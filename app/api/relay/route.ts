@@ -15,7 +15,8 @@ import { GUARD, GUARD_ERRORS } from "@/lib/guard";
 import { RPC_URL } from "@/lib/rpc";
 import { MEMOS, isSignIn, signInsIn } from "@/lib/sign-in";
 import { tokenAccount } from "@/lib/token";
-import { TOKEN, TOKEN_2022, prepareApp, readAppIxs, type AppChanges } from "@/lib/app-tx";
+import { prepareApp, readAppIxs, type AppChanges } from "@/lib/app-tx";
+import { effects } from "@/lib/effects";
 import { SPONSORED, prepareVault, program, readOp } from "@/lib/vault-ops";
 import { createV1Transaction } from "@/lib/vector/index";
 
@@ -164,40 +165,37 @@ async function appChanges(key: Keypair, instructions: TransactionInstruction[], 
   const { blockhash } = await connection.getLatestBlockhash();
   const tx = createV1Transaction({ feePayer: key.publicKey, instructions: built, recentBlockhash: blockhash });
   await tx.sign([key]);
-  const mine = [account.address.toBase58(), account.systemAddress.toBase58()];
-  const watch = [...new Set([...mine, ...instructions.flatMap((ix) => ix.keys.filter((k) => k.isWritable).map((k) => k.pubkey.toBase58()))])].slice(0, 40);
-  const [before, { value }] = await Promise.all([
-    connection.getMultipleAccountsInfo(watch.map((a) => new PublicKey(a)), "confirmed"),
-    connection.simulateTransaction(tx, { sigVerify: true, commitment: "confirmed", accounts: { encoding: "base64", addresses: watch } }),
-  ]);
+  const wallet = { vector: account.address.toBase58(), system: account.systemAddress.toBase58() };
+  // Every account that it can write to: Solana lets it change no other. All of them, however many. What isn't looked at can't be shown.
+  const watch = [...new Set([wallet.vector, wallet.system, ...built.flatMap((ix) => ix.keys.filter((k) => k.isWritable).map((k) => k.pubkey.toBase58()))])].filter((a) => a !== key.publicKey.toBase58());
+  const { value: before, context } = await connection.getMultipleAccountsInfoAndContext(watch.map((a) => new PublicKey(a)), "confirmed");
+  // From the same block as what was read, or a later one.
+  const { value } = await connection.simulateTransaction(tx, { sigVerify: true, commitment: "confirmed", minContextSlot: context.slot, accounts: { encoding: "base64", addresses: watch } });
   if (value.err) throw Object.assign(new Error(`simulation failed: ${JSON.stringify(value.err)}`), { logs: value.logs ?? [] });
+  if (before.length !== watch.length || value.accounts?.length !== watch.length) throw new Refused("Solana didn't say what this does to every account. Try again.", 502);
   // A program that a site brought along could write a note with the wallet's signature. The browser checks only the ones it can see.
   const seen = instructions.filter((ix) => MEMOS.has(ix.programId.toBase58()) && isSignIn(new TextDecoder().decode(ix.data))).length;
   if (signInsIn(value.logs ?? []) > seen) throw new Refused("Talon won't sign this. A program in it writes a sign-in note.");
-  const after = (value.accounts ?? []).map((a) => a && { lamports: a.lamports, owner: a.owner, data: Buffer.from(a.data[0], "base64") });
-  let sol = 0n;
-  const tokens = new Map<string, bigint>(), warnings = new Set<string>();
-  const token = (owner: string | undefined, data: Uint8Array | undefined) =>
-    owner && (owner === TOKEN || owner === TOKEN_2022) && data && data.length >= 165 && data[108] !== 0
-      ? { mint: new PublicKey(data.subarray(0, 32)).toBase58(), owner: new PublicKey(data.subarray(32, 64)).toBase58(), amount: Buffer.from(data).readBigUInt64LE(64), delegate: Buffer.from(data).readUInt32LE(72) === 1, closer: Buffer.from(data).readUInt32LE(129) === 1 }
-      : null;
-  watch.forEach((address, i) => {
+  const after = value.accounts;
+  const { sol, tokens, allows, refusal, warnings } = effects(watch.map((address, i) => {
     const b = before[i], a = after[i];
-    if (mine.includes(address)) sol += BigInt(a?.lamports ?? 0) - BigInt(b?.lamports ?? 0);
-    const tb = token(b?.owner.toBase58(), b?.data), ta = token(a?.owner, a?.data);
-    if (tb && mine.includes(tb.owner) && ta && !mine.includes(ta.owner)) warnings.add("It hands one of your token accounts to someone else.");
-    if (ta && mine.includes(ta.owner) && ta.delegate && !tb?.delegate) warnings.add("It lets someone else spend some of your tokens later, without asking you.");
-    if (ta && mine.includes(ta.owner) && ta.closer && !tb?.closer) warnings.add("It lets someone else close one of your token accounts.");
-    if (b && a && b.owner.toBase58() !== a.owner && mine.includes(address)) warnings.add("It hands your wallet's account to a program.");
-    const mint = (ta ?? tb)?.mint, owner = (ta ?? tb)?.owner;
-    if (mint && owner && mine.includes(owner)) tokens.set(mint, (tokens.get(mint) ?? 0n) + (ta?.amount ?? 0n) - (tb?.amount ?? 0n));
-  });
-  const moved = [...tokens].filter(([, c]) => c !== 0n);
-  const mints = await connection.getMultipleAccountsInfo(moved.map(([m]) => new PublicKey(m)), "confirmed");
+    return {
+      address,
+      before: b && { lamports: BigInt(b.lamports), owner: b.owner.toBase58(), data: b.data },
+      after: a && { lamports: BigInt(a.lamports), owner: a.owner, data: Buffer.from(a.data[0], "base64") },
+    };
+  }), wallet);
+  if (refusal) throw new Refused(`Talon won't sign this. ${refusal}`);
+  const moved = new Map<string, bigint>();
+  for (const t of tokens) moved.set(t.mint, (moved.get(t.mint) ?? 0n) + t.after - t.before);
+  const mints = [...new Set([...moved.keys(), ...allows.map((a) => a.mint)])];
+  const infos = await connection.getMultipleAccountsInfo(mints.map((m) => new PublicKey(m)), "confirmed");
+  const decimals = (mint: string) => infos[mints.indexOf(mint)]?.data[44] ?? 0;
   return {
     sol: String(sol),
-    tokens: moved.map(([mint, change], i) => ({ mint, change: String(change), decimals: mints[i]?.data[44] ?? 0 })),
-    warnings: [...warnings],
+    tokens: [...moved].filter(([, change]) => change !== 0n).map(([mint, change]) => ({ mint, change: String(change), decimals: decimals(mint) })),
+    allows: allows.map(({ mint, to, amount }) => ({ mint, to, amount: String(amount), decimals: decimals(mint) })),
+    warnings,
   };
 }
 
