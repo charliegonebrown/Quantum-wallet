@@ -8,13 +8,13 @@
 import { Connection, type MessageAddressTableLookup, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { NETWORK_FEE, falconAccount } from "./account";
-import { COMPUTE_BUDGET, encodeIx, isWorse, knownIn, limitsOf, prepareApp, readAppIxs, type AppChanges } from "./app-tx";
+import { COMPUTE_BUDGET, encodeIx, isWorse, limitsOf, prepareApp, readAppIxs, type AppChanges } from "./app-tx";
 import { expirySlot, walletState } from "./chain";
-import { SYSTEM } from "./effects";
+import { SYSTEM, TOKEN_2022 } from "./effects";
 import { fromBase64, toBase64 } from "./encoding";
 import { RPC_URL } from "./rpc";
 import { MEMOS, isSignIn, signInDomain } from "./sign-in";
-import { TOKEN_ACCOUNT_SIZE } from "./token";
+import { TOKEN_ACCOUNT_SIZE, largerAccount } from "./token";
 import { createWithdrawInstruction } from "./vector/index";
 import type { Stored } from "./vault";
 import { relay, sol, type Signed } from "./wallet";
@@ -51,7 +51,7 @@ export async function importTransaction(wallet: Stored, bytes: Uint8Array, origi
   const publicKey = fromBase64(wallet.publicKey, 897);
   const account = falconAccount(publicKey);
   const me = account.address.toBase58(), system = account.systemAddress;
-  const out: TransactionInstruction[] = [];
+  const out: TransactionInstruction[] = [], opened = new Set<string>();
   for (const ix of message.instructions) {
     const program = ix.programId.toBase58();
     if (program === COMPUTE_BUDGET) continue; // Talon pays the fee, so it sets it.
@@ -64,10 +64,13 @@ export async function importTransaction(wallet: Stored, bytes: Uint8Array, origi
     }
     // A token account paid for by the wallet: the system address pays, with SOL moved there first.
     if (program === ATA && ix.keys[0]?.pubkey.toBase58() === me && (ix.data.length === 0 || ix.data[0] <= 1)) {
-      const there = await connection.getAccountInfo(ix.keys[1].pubkey);
-      if (ix.data[0] === 1 && there?.data.length) continue;
+      const at = ix.keys[1].pubkey.toBase58(), larger = ix.keys[5]?.pubkey.toBase58() === TOKEN_2022;
+      const [there, mint] = await Promise.all([connection.getAccountInfo(ix.keys[1].pubkey), larger ? connection.getAccountInfo(ix.keys[3].pubkey) : null]);
+      // If it is there already, or was asked for before.
+      if (ix.data[0] === 1 && (there?.data.length || opened.has(at))) continue;
+      opened.add(at);
       // Less what somebody sent to that address already: the rest is all that Solana takes.
-      const deposit = BigInt(await connection.getMinimumBalanceForRentExemption(TOKEN_ACCOUNT_SIZE)) - BigInt(there?.lamports ?? 0);
+      const deposit = BigInt(await connection.getMinimumBalanceForRentExemption(mint ? largerAccount(mint.data) : TOKEN_ACCOUNT_SIZE)) - BigInt(there?.lamports ?? 0);
       if (deposit > 0n) out.push(createWithdrawInstruction(account.address, system, deposit));
       out.push(new TransactionInstruction({ programId: ix.programId, data: ix.data, keys: [{ ...ix.keys[0], pubkey: system }, ...ix.keys.slice(1)] }));
       continue;
@@ -113,7 +116,7 @@ export async function signApp(wallet: Stored, instructions: TransactionInstructi
   }
   return {
     digest: prepared.digest,
-    body: { action: "app", feePayer: payer, publicKey: wallet.publicKey, nonce: toBase64(state.nonce), validUntil: validUntil.toString(), instructions: instructions.map(encodeIx), limits, known: now ? knownIn(now) : [], falconSignature: toBase64(signature) },
+    body: { action: "app", feePayer: payer, publicKey: wallet.publicKey, nonce: toBase64(state.nonce), validUntil: validUntil.toString(), instructions: instructions.map(encodeIx), limits, stock: now?.stock ?? null, falconSignature: toBase64(signature) },
   };
 }
 

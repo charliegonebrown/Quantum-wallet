@@ -16,7 +16,7 @@ import { GUARD, GUARD_ERRORS, readVault } from "@/lib/guard";
 import { RPC_URL } from "@/lib/rpc";
 import { MEMOS, isSignIn, signInsIn } from "@/lib/sign-in";
 import { TOKEN_ACCOUNT_SIZE, tokenAccount } from "@/lib/token";
-import { Wont, changesOf, isNew, prepareApp, reached, readAppIxs, readLimits, type AppChanges } from "@/lib/app-tx";
+import { Wont, changesOf, hasMoved, prepareApp, reached, readAppIxs, readLimits, type AppChanges } from "@/lib/app-tx";
 import { isFree, prepareVault, program, readOp } from "@/lib/vault-ops";
 import { createV1Transaction } from "@/lib/vector/index";
 
@@ -250,15 +250,16 @@ async function appTx(body: Body, request: Request) {
   const [key, validUntil] = await Promise.all([relayer(body.feePayer), expiry(body.validUntil)]);
   const instructions = appIxs(body, publicKey, key);
   let limits;
-  const known = body.known;
+  const stock = body.stock;
   try { limits = readLimits(body.limits); } catch {}
-  if (!limits || !Array.isArray(known)) throw new Refused("Talon was updated meanwhile. Close this, reload the site, and try again.");
+  if (!limits || (stock !== null && !isBody(stock))) throw new Refused("Talon was updated meanwhile. Close this, reload the site, and try again.");
   const feePayer = key.publicKey.toBase58(), account = falconAccount(publicKey), prepared = prepareApp({ publicKey, nonce: fromBase64(body.nonce, 32), validUntil, feePayer, instructions, limits });
   const built = prepared.finish([verified(body.falconSignature, prepared.messages[0], publicKey)]);
   limit(request, "app", 60);
   await afford(key, true);
-  const reach = reached(instructions, account, feePayer), now = await connection.getMultipleAccountsInfo(reach.map((a) => new PublicKey(a)), "confirmed");
-  if (isNew(reach.map((address, i) => ({ address, state: now[i] && { lamports: BigInt(now[i].lamports), owner: now[i].owner.toBase58(), data: now[i].data } })), account, known)) throw new Refused("Something has changed in your wallet meanwhile, so nothing was sent. Ask for it again on the site.");
+  // Talon's own notes are sent without having been looked at. They touch nothing.
+  const reach = stock ? reached(instructions, account, feePayer) : [], now = stock ? await connection.getMultipleAccountsInfo(reach.map((a) => new PublicKey(a)), "confirmed") : [];
+  if (stock && hasMoved(reach.map((address, i) => ({ address, state: now[i] && { lamports: BigInt(now[i].lamports), owner: now[i].owner.toBase58(), data: now[i].data } })), account, stock)) throw new Refused("Something has changed in your wallet meanwhile, so nothing was sent. Ask for it again on the site.");
   try {
     return { signature: await send(built, key) };
   } catch (e) {

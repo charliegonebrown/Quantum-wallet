@@ -41,6 +41,7 @@ export type Effects = {
 
 /** Said of what nothing at the end of a transaction can check. */
 export const BEYOND = "Talon couldn't stop that.";
+export const LEFT_OPEN = `It could also leave a token account of yours open, and let someone else spend what arrives there. ${BEYOND}`;
 export const WRAPPED = "So11111111111111111111111111111111111111112";
 const base58 = (bytes: Uint8Array) => new PublicKey(bytes).toBase58();
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
@@ -68,8 +69,16 @@ const readToken = (state: State) => {
   return { mint: base58(data.slice(0, 32)), owner: base58(data.slice(32, 64)), amount: number(data, 64), delegate: optional(data, 72), locked: locked(state), delegated: number(data, 121), closer: optional(data, 129) };
 };
 
-/** Whether this is a token account of one of `mine`, and not a locked one. */
-export const isOwn = (state: State, mine: Set<string>) => { const t = readToken(state); return !!t && !t.locked && mine.has(t.owner); };
+/** Whose token account this is. Null if it is none. */
+export const ownerOf = (state: State) => readToken(state)?.owner ?? null;
+/** What is in an account of the wallet's: SOL in `mine`, its own two, and tokens in its token accounts. Null if it isn't the wallet's. */
+export const stockIn = (address: string, state: State, mine: Set<string>) => {
+  if (mine.has(address)) return state?.lamports ?? 0n;
+  const t = readToken(state);
+  return t && mine.has(t.owner) ? t.amount : null;
+};
+/** Whether this is an owner of token accounts that is several people (a multisig), and the wallet is one of them. */
+export const isShared = (data: Uint8Array, mine: Set<string>) => data.length === 355 && Array.from({ length: Math.min(data[1], 11) }, (_, i) => base58(data.slice(3 + 32 * i, 35 + 32 * i))).some((a) => mine.has(a));
 
 function names(data: Uint8Array, key: Uint8Array, at: number): boolean {
   if (at + key.length > data.length) return false;
@@ -125,6 +134,7 @@ export function effects(watched: Watched[], wallet: { vector: string; system: st
       if (a.locked && was && !was.locked) warnings.add("It freezes one of your token accounts, so you couldn't send what is in it.");
       if (strange.there && was?.locked) warnings.add(`It could also move a locked token of yours, such as some NFTs. ${BEYOND}`);
       else if (strange.there && a.locked && moved.after > moved.before) warnings.add("What it gives you is locked, as some NFTs are. Talon can't make sure that it arrives.");
+      else if (strange.there && a.locked && !was) warnings.add(LEFT_OPEN);
       // Where SOL is wrapped, it is the amount, and only what comes on top of that.
       const other = (state: State, amount: bigint) => state!.lamports - (a.mint === WRAPPED ? amount : 0n);
       if (had && after!.lamports < before!.lamports && other(after, a.amount) < other(before, b.amount)) warnings.add("It takes SOL out of one of your token accounts.");

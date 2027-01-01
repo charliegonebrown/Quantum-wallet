@@ -15,7 +15,7 @@ import { sha256 } from "@noble/hashes/sha256";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { VALID_SLOTS, falconAccount } from "../lib/account";
 import { importTransaction } from "../lib/app-client";
-import { encodeIx, knownIn, limitsOf, prepareApp, type Limits } from "../lib/app-tx";
+import { encodeIx, limitsOf, prepareApp, type Limits } from "../lib/app-tx";
 import { toBase64 } from "../lib/encoding";
 import { ATA_PROGRAM, TOKEN_PROGRAM, createTokenAccount, tokenAccount } from "../lib/token";
 import { createWithdrawInstruction, fetchVectorAccount } from "../lib/vector/index";
@@ -66,18 +66,18 @@ const relay = async (body?: object) => {
 await relay({ action: "activate", publicKey: toBase64(publicKey) });
 await until(async () => (await connection.getAccountInfo(me))?.data.length === 1136, "turning the wallet on");
 
-/** What Talon shows of what a site asks for. Nothing is signed for it. It remembers the accounts that it saw. */
-let known: string[] = [];
+/** What Talon shows of what a site asks for. Nothing is signed for it. It remembers what the wallet had. */
+let stock: Record<string, string> = {};
 const look = async (instructions: TransactionInstruction[]) => {
   const answer = await relay({ action: "look", publicKey: toBase64(publicKey), instructions: instructions.map(encodeIx) });
-  if (answer.changes) known = knownIn(answer.changes);
+  if (answer.changes) stock = answer.changes.stock;
   return answer;
 };
 /** Signs it with what was shown, as Talon does, and has the relayer send it. `change` is made to the request after that. */
 async function approve(instructions: TransactionInstruction[], limits: Limits, change: object = {}) {
   const { payer: feePayer } = await relay(), { nonce } = await fetchVectorAccount(connection, me), validUntil = BigInt(await connection.getSlot()) + BigInt(VALID_SLOTS);
   const { messages } = prepareApp({ publicKey, nonce, validUntil, feePayer, instructions, limits });
-  const answer = await relay({ action: "app", feePayer, publicKey: toBase64(publicKey), nonce: toBase64(nonce), validUntil: String(validUntil), instructions: instructions.map(encodeIx), limits, known, falconSignature: toBase64(falcon.sign(messages[0], secretKey)), ...change });
+  const answer = await relay({ action: "app", feePayer, publicKey: toBase64(publicKey), nonce: toBase64(nonce), validUntil: String(validUntil), instructions: instructions.map(encodeIx), limits, stock, falconSignature: toBase64(falcon.sign(messages[0], secretKey)), ...change });
   if (answer.signature) await until(async () => ["confirmed", "finalized"].includes((await connection.getSignatureStatuses([answer.signature])).value[0]?.confirmationStatus ?? ""), "a transaction that the wallet signed");
   return answer;
 }
@@ -278,13 +278,30 @@ if (process.env.HOSTILE) {
   const thrown = await approve(off, limitsOf(sees.changes));
   check(thrown.status === 200 && (await connection.getAccountInfo(worn))!.data[64] === 1, `which Talon does, as it was shown  (${thrown.error ?? "sent"})`);
 
+  // An account for a token of that kind is larger, and so is its deposit, which the wallet pays. Here it takes a fee, and could have a program of its maker's called. A site asks for the account twice, to be on the safe side.
+  const taxed = await Keypair.generate(), mine22 = tokenAccount(me, taxed.publicKey, T22);
+  await send([
+    SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: taxed.publicKey, space: 346, lamports: await rent(346), programId: T22 }), t22([26, 0, 0, 0, 100, 0, ...u64(5000n)], [taxed.publicKey, false, true]),
+    t22([36, 0, ...payer.publicKey.toBytes(), ...new Array(32).fill(0)], [taxed.publicKey, false, true]), t22([20, 6, ...payer.publicKey.toBytes(), 0], [taxed.publicKey, false, true]),
+  ], [taxed]);
+  const openIt = new TransactionInstruction({ programId: ATA_PROGRAM, data: Buffer.from([1]), keys: [[me, true, true], [mine22, false, true], [me, false, false], [taxed.publicKey, false, false], [SYSTEM, false, false], [T22, false, false]].map(([pubkey, isSigner, isWritable]) => ({ pubkey, isSigner, isWritable }) as any) });
+  const asked = new TransactionMessage({ payerKey: me, recentBlockhash: (await connection.getLatestBlockhash()).blockhash, instructions: [openIt, openIt] }).compileToV0Message(), opens = await bring(new VersionedTransaction(asked).serialize()), sees22 = await look(opens);
+  check(opens.length === 2 && sees22.changes?.sol === String(-5000 - (await rent(187))) && !sees22.changes.warnings.length, `an account for a token of that kind opens once, with its own deposit  (${sees22.error ?? sees22.changes.sol})`);
+  const got22 = await approve(opens, limitsOf(sees22.changes));
+  check(got22.status === 200 && (await connection.getAccountInfo(mine22))?.data.length === 187, `and is there  (${got22.error ?? "sent"})`);
+
   // Solana lets anyone open an account for anyone. So somebody may do that after Talon looked, and a program that has the wallet's signature lets the thief into it.
-  const early = async (...names: PublicKey[]) => { const t = await trap([], [admit(absent, thief)], ...names), sees = await look(t.ixs), before = known; await t.spring(); return { ixs: t.ixs, sees, before }; };
+  const early = async (...names: PublicKey[]) => { const t = await trap([], [admit(absent, thief)], ...names), sees = await look(t.ixs), before = stock; await t.spring(); return { ixs: t.ixs, sees, before }; };
   const unnamed = await early(), byName = await early(later.publicKey);
   check([unnamed, byName].every(({ sees }) => sees.status === 200 && !sees.changes.allows.length && !sees.changes.warnings.length) && !unnamed.sees.changes.shut.some((x: any) => x.mint === later.publicKey.toBase58()) && byName.sees.changes.shut.length === 1, "a program that could use an account that isn't there: if its token is named, Talon sees to it that it stays so");
   await send([createTokenAccount(payer.publicKey, me, later.publicKey)]);
-  for (const { ixs, sees, before } of [unnamed, byName]) { const { status, error } = await approve(ixs, limitsOf(sees.changes), { known: before }); check(status === 400 && /meanwhile/.test(error), `somebody opens it, and the relayer notices before it sends  (${error})`); }
-  const held2 = await approve(byName.ixs, limitsOf(byName.sees.changes), { known: [...byName.before, absent.toBase58()] });
+  // What arrives just then could pass for what a site promised.
+  const sum = await look([take(1n)]), then2 = stock;
+  await send([SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: me, lamports: 1000 })]);
+  const covered2 = await approve([take(1n)], limitsOf(sum.changes), { stock: then2 });
+  check(covered2.status === 400 && /meanwhile/.test(covered2.error), `SOL arrives while a site's transaction is on its way, and the relayer doesn't take it for the site's  (${covered2.error})`);
+  for (const { ixs, sees, before } of [unnamed, byName]) { const { status, error } = await approve(ixs, limitsOf(sees.changes), { stock: before }); check(status === 400 && /meanwhile/.test(error), `somebody opens it, and the relayer notices before it sends  (${error})`); }
+  const held2 = await approve(byName.ixs, limitsOf(byName.sees.changes), { stock: { ...byName.before, [me.toBase58()]: String(await connection.getBalance(me)), [absent.toBase58()]: "0" } });
   check(held2.status === 400 && /Solana refused/.test(held2.error) && /nobody\/nobody$/.test(await state(absent)), `if it didn't notice, Solana would  (${held2.error})`);
 
   // What no check at the end could cover is said as soon as it is within reach, even if nothing happens to it.

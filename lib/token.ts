@@ -6,6 +6,13 @@ import { derive } from "./pda";
 export const TOKEN_PROGRAM = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 export const ATA_PROGRAM = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 export const TOKEN_ACCOUNT_SIZE = 165;
+/** How large an account for a Token-2022 token is. It says what kind of account it is, and that its owner stays. Some kinds of tokens need room for more, which Token-2022 writes in the mint after the first 166 bytes, in a row of numbers, lengths and contents. */
+export function largerAccount(mint: Uint8Array): number {
+  const more: Record<number, number> = { 1: 12, 9: 4, 14: 5, 26: 4 }; // A fee on transfers, tokens that nobody can send, a program of the maker's, and ones that can be paused.
+  let size = TOKEN_ACCOUNT_SIZE + 5;
+  for (let at = 166; at + 4 <= mint.length; at += 4 + (mint[at + 2] | (mint[at + 3] << 8))) size += more[mint[at] | (mint[at + 1] << 8)] ?? 0;
+  return size;
+}
 
 /**
  * Tokens we name. A token's own name is whatever its maker typed, so any other

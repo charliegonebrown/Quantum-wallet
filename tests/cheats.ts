@@ -12,7 +12,7 @@
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { PROGRAM_ID, falconAccount, repay } from "../lib/account";
-import { Wont, changesOf, encodeIx, isNew, isWorse, knownIn, limitsOf, prepareApp, reached, readAppIxs, readLimits, type AppChanges } from "../lib/app-tx";
+import { Wont, changesOf, encodeIx, hasMoved, isWorse, limitsOf, prepareApp, reached, readAppIxs, readLimits, type AppChanges } from "../lib/app-tx";
 import { SYSTEM, TOKEN, TOKEN_2022 } from "../lib/effects";
 import { ATA_PROGRAM, tokenAccount } from "../lib/token";
 import { createWithdrawInstruction } from "../lib/vector/index";
@@ -139,7 +139,7 @@ async function approve(world: World, ixs: TransactionInstruction[], program: Pro
   if (isWorse(shown, shown)) throw new Error("the same is never worse");
   const limits = limitsOf(shown);
   if (!after) meanwhile(world);
-  if (isNew(reached(ixs, account, id(RELAYER)).map((address) => ({ address, state: world.get(address) ?? null })), account, knownIn(shown))) return { shown, refused: "the relayer sees something new", end: null, undone: "" };
+  if (hasMoved(reached(ixs, account, id(RELAYER)).map((address) => ({ address, state: world.get(address) ?? null })), account, shown.stock)) return { shown, refused: "the relayer sees something new", end: null, undone: "" };
   if (after) meanwhile(world);
   try { return { shown, refused: "", end: run(world, signed(ixs, limits), program, true), undone: "" }; } catch (e) { return { shown, refused: "", end: null, undone: (e as Error).message }; }
 }
@@ -195,8 +195,8 @@ function lost(before: World, end: World, shown: AppChanges): string {
     // At an address of the site's own, one that was shown to close may be opened for anybody. Not where people send tokens to this wallet.
     if (t && t.owner !== id(me) && (!old || old.owner === id(me)) && (address === id(tokenAccount(me, new PublicKey(t.mint))) || shown.held.some((h) => h.account === address))) wrong.push(`${address.slice(0, 5)} belongs to someone else`);
     if (!t || !own(address, a)) continue;
-    // Said: nothing can prove that an account at such a place is closed. Nobody sends anything there either.
-    if (open && address !== id(tokenAccount(me, new PublicKey(t.mint))) && !shown.held.some((h) => h.account === address)) continue;
+    // Said: nothing can prove that an account at such a place is closed, and nobody sends anything there either. And one that starts locked can't be held to anything.
+    if (open && (shown.held.find((h) => h.account === address)?.locked ?? address !== id(tokenAccount(me, new PublicKey(t.mint))))) continue;
     if (t.delegate && !ours.includes(t.delegate) && !(t.delegate === old?.delegate && t.delegated <= old.delegated) && !shown.allows.some((x) => x.mint === t.mint && x.to === t.delegate && t.delegated <= BigInt(x.amount))) wrong.push(`${t.delegate.slice(0, 5)} may spend from ${address.slice(0, 5)}`);
     if (t.closer && !ours.includes(t.closer) && t.closer !== old?.closer) wrong.push(`${t.closer.slice(0, 5)} may close ${address.slice(0, 5)}`);
   }
@@ -226,7 +226,7 @@ await trick("it opens an account that wasn't there, and gives it away", nothing,
 await trick("the same in plain sight", (w, sign) => { open(w, LATER); sign(give(later, THIEF)); }, (w, sign) => { open(w, LATER); sign(give(later, THIEF)); }, [all], /hands it to someone else/);
 await trick("an account is closed, and it opens that again with the thief in it", nothing, (w, sign) => { open(w, EMPTY); sign(allow(empty, THIEF, MAX)); }, [new TransactionInstruction({ programId: new PublicKey(TOKEN), data: Buffer.from([9]), keys: [[empty, false, true], [me, false, true], [me, true, false]].map(([pubkey, isSigner, isWritable]) => ({ pubkey, isSigner, isWritable }) as any) }), all]);
 const given = (w: World) => { w.get(id(EVIL))!.lamports -= RENT; w.get(id(me))!.lamports += RENT; };
-await trick("an account seems to be closed, and is still there with the thief in it", (_, sign) => sign(close(empty, me)), (w, sign) => { given(w); sign(allow(empty, THIEF, MAX)); }, [bare(all)]);
+await trick("an account seems to be closed, and is still there with the thief in it", (_, sign) => sign(close(empty, me)), (w, sign) => { given(w); sign(allow(empty, THIEF, MAX)); }, [without(all, ATA_PROGRAM, EMPTY)]);
 await trick("the same with one at another address", (_, sign) => { sign(move(OTHER, mine, usdc)); sign(close(OTHER, me)); }, (w, sign) => { given(w); sign(move(OTHER, mine, usdc)); sign(allow(OTHER, THIEF, MAX)); }, [bare(all)], /token account of yours open/);
 await trick("everything passes between two accounts of the wallet's, and a twentieth is missing", (_, sign) => sign(move(OTHER, mine, usdc)), (_, sign) => { sign(move(OTHER, mine, usdc - 50_000_000n)); sign(move(OTHER, theirs, 50_000_000n)); });
 await trick("everything goes to an address of the wallet's where Talon doesn't look", nothing, nothing, [beside(move(mine, OTHER, usdc))], /doesn't show them/);
@@ -241,6 +241,18 @@ await trick("the same for a token that nothing names", nothing, (_, sign) => sig
   const before = world();
   before.delete(id(wrapped));
   check((await look(before, [without(all, ATA_PROGRAM, WSOL)], nothing)).shut.some((x) => x.mint === NATIVE), "wrapped SOL is thought of, named or not");
+}
+const sell = (w: World, sign: (c: Call) => void) => { sign(move(mine, theirs, usdc)); w.get(id(me))!.lamports += 1_000_000_000n; };
+await trick("what the wallet gets from elsewhere just then passes for what the site promised", sell, (_, sign) => sign(move(mine, theirs, usdc)), [all], /sees something new/, world(), (w) => { w.get(id(me))!.lamports += 1_000_000_000n; }, false);
+await trick("tokens that arrive just then are taken", nothing, (_, sign) => sign(move(mine, theirs, usdc)), [all], /sees something new/, world(), (w) => w.get(id(mine))!.data.set(u64(2n * usdc), 64), false);
+await trick("it opens an account that starts locked, and then one that isn't, with the thief in it", (w) => { open(w, LATER); w.get(id(later))!.data[108] = 2; }, (w, sign) => { open(w, LATER); sign(allow(later, THIEF, MAX)); }, [all], /token account of yours open/);
+{ // Tokens whose owner is the wallet and somebody else, either of whom will do.
+  const POT = key(40), BOTH = key(41), before = world();
+  before.set(id(BOTH), { lamports: 1n, owner: TOKEN, data: Uint8Array.from([1, 2, 1, ...POOL.toBytes(), ...me.toBytes(), ...new Array(288).fill(0)]) });
+  before.set(id(POT), held(USDC, BOTH, usdc));
+  const ix = calls(POT);
+  ix.keys.push({ pubkey: BOTH, isSigner: false, isWritable: false });
+  await trick("tokens that it shares with others are within reach", nothing, nothing, [ix], /share with others/, before);
 }
 /** A transfer of the site's own token, whose maker wants to be asked: so the maker's program gets what comes after the owner. */
 const hooked = (sender: PublicKey, ...rest: [PublicKey, boolean][]) => new TransactionInstruction({ programId: new PublicKey(TOKEN_2022), data: Buffer.from([12, ...u64(1n), 0]), keys: ([[key(30), false], [key(31), false], [key(32), false], [sender, true], ...rest] as [PublicKey, boolean][]).map(([pubkey, isSigner], i) => ({ pubkey, isSigner, isWritable: !isSigner && i !== 1 })) });
@@ -332,7 +344,7 @@ for (let i = 0; i < count; i++) {
   const mint = pick([LATER, EMPTY]), early = random(4) ? () => {} : (w: World) => open(w, mint), named = random(3) > 0;
   const acts = plain ? Array.from({ length: 1 + random(6) }, act) : random(3) ? pick(BASES) : Array.from({ length: random(5) }, act), more = Array.from({ length: random(3) }, () => (random(2) ? act() : { ...act(), kind: KINDS.move, to: theirs }));
   const other = plain ? acts : random(6) ? [...skim(acts.map(twist)), ...(random(8) ? more : renew)] : Array.from({ length: random(5) }, act);
-  const { shown, refused, end } = await approve(before, [...written(), [all, bare(all), unsigned(all), bare(unsigned(all))][(opens ? 0 : 1) + (random(3) ? 0 : 2)], ...written()].map((ix) => (named ? ix : without(ix, LATER))), (w, sign, landing) => plan(landing ? other : acts, opens)(w, sign), early, named && random(2) > 0);
+  const { shown, refused, end } = await approve(before, [...written(), [all, bare(all), unsigned(all), bare(unsigned(all))][(opens ? 0 : 1) + (random(3) ? 0 : 2)], ...written()].map((ix) => (named ? ix : without(ix, LATER, EMPTY))), (w, sign, landing) => plan(landing ? other : acts, opens)(w, sign), early, named && random(2) > 0);
   if (refused) { came.refused++; continue; }
   if (!end) { came.undone++; continue; }
   came.landed++;

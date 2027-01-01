@@ -19,7 +19,7 @@
  */
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { FALCON512, NETWORK_FEE, PROGRAM_ID, falconAccount, isAddress, prepareSigned } from "./account";
-import { BEYOND, SYSTEM, TOKEN, TOKEN_2022, WRAPPED, effects, isOwn, type State, type Watched } from "./effects";
+import { BEYOND, LEFT_OPEN, SYSTEM, TOKEN, TOKEN_2022, WRAPPED, effects, isShared, ownerOf, stockIn, type State, type Watched } from "./effects";
 import { toBase64 } from "./encoding";
 import { GUARD } from "./guard";
 import { MEMOS } from "./sign-in";
@@ -119,8 +119,8 @@ export type AppChanges = {
   tokens: { mint: string; change: string; decimals: number }[];
   held: { account: string; mint: string; program: string; decimals: number; before: string; after: string; locked: boolean; spender: Spender; unclosable: boolean }[];
   shut: Shut[];
-  /** Its token accounts that the transaction closes. */
-  gone: string[];
+  /** What the wallet had in each account of its own within reach when it was looked at: lamports, or tokens. */
+  stock: Record<string, string>;
   allows: { mint: string; to: string; amount: string; decimals: number }[];
   strangers: string[];
   warnings: string[];
@@ -167,13 +167,15 @@ export class Wont extends Error {
  */
 export async function changesOf(watched: Watched[], instructions: TransactionInstruction[], account: Account, deposits: { wallet: bigint; token: bigint }, read: (mints: string[]) => Promise<({ data: Uint8Array } | null | undefined)[]>): Promise<AppChanges> {
   const me = account.address, wallet = { vector: me.toBase58(), system: account.systemAddress.toBase58() };
-  const strangers = strangersIn(instructions, new Set([wallet.vector, wallet.system])), strange = { signs: strangers.length > 0, there: strangers.length > 0 || strangeIn(instructions) };
+  const mine = new Set([wallet.vector, wallet.system]), strangers = strangersIn(instructions, mine), strange = { signs: strangers.length > 0, there: strangers.length > 0 || strangeIn(instructions) };
   const { sol, tokens, held, gone, allows, refusal, warnings } = effects(watched, wallet, strange);
   if (refusal) throw new Wont(refusal);
   const moved = new Map<string, bigint>();
   for (const t of tokens) moved.set(t.mint, (moved.get(t.mint) ?? 0n) + t.after - t.before);
+  // Who owns what it can change, as far as they are in the transaction and can't be changed themselves. One may be the wallet and others together.
+  const keys = new Set(instructions.flatMap((ix) => ix.keys.map((k) => k.pubkey.toBase58()))), owners = [...new Set(watched.map((w) => ownerOf(w.before)))].filter((a): a is string => !!a && keys.has(a) && !watched.some((w) => w.address === a));
   // A token that the transaction makes itself is only in the simulation yet.
-  const mints = [...new Set([...moved.keys(), ...held.map((t) => t.mint)])], there = await read(mints);
+  const mints = [...new Set([...moved.keys(), ...held.map((t) => t.mint)])], there = await read([...mints, ...owners]), shared = there.slice(mints.length).some((a) => a && isShared(a.data, mine));
   const decimals = (mint: string) => (watched.find((w) => w.address === mint)?.after ?? there[mints.indexOf(mint)])?.data[44] ?? 0;
   const left = (watched[0].after?.lamports ?? 0n) - deposits.wallet, said = new Set(warnings), shut: Shut[] = [];
   if (strange.there) {
@@ -191,7 +193,8 @@ export async function changesOf(watched: Watched[], instructions: TransactionIns
       open.delete(at(mint));
       shut.push({ mint: address, deposit: String(deposits.token > sol ? deposits.token - sol : 0n) });
     }
-    if (open.size) said.add(`It could also leave a token account of yours open, and let someone else spend what arrives there. ${BEYOND}`);
+    if (open.size) said.add(LEFT_OPEN);
+    if (shared) said.add(`It could also move tokens that you share with others. ${BEYOND}`);
   }
   return {
     sol: String(sol),
@@ -200,7 +203,7 @@ export async function changesOf(watched: Watched[], instructions: TransactionIns
     tokens: [...moved].filter(([, change]) => change !== 0n).map(([mint, change]) => ({ mint, change: String(change), decimals: decimals(mint) })),
     allows: allows.map(({ mint, to, amount }) => ({ mint, to, amount: String(amount), decimals: decimals(mint) })),
     shut,
-    gone: gone.map((t) => t.account),
+    stock: Object.fromEntries(watched.map(({ address, before }) => [address, stockIn(address, before, mine)] as const).filter(([, n]) => n !== null).map(([address, n]) => [address, String(n)])),
     strangers,
     warnings: [...said],
   };
@@ -253,14 +256,15 @@ export function readLimits(raw: unknown): Limits {
   };
 }
 
-/** The wallet's token accounts that it knew of when it looked. */
-export const knownIn = ({ held, gone }: AppChanges) => [...held.map((t) => t.account), ...gone];
 /**
- * Whether the wallet has another one within reach by now: `reach` is every account that the transaction can change, as it is.
- * Nothing would hold that one to anything. So the relayer asks right before it sends.
+ * Whether the wallet has something else by now than the `stock` it had when it was looked at: `reach` is every account that the
+ * transaction can change, as it is. What arrives meanwhile could pass for what the site promised, and nothing would hold an
+ * account that somebody opened. So the relayer asks right before it sends.
  */
-export const isNew = (reach: { address: string; state: State }[], { address, systemAddress }: Account, known: unknown[]) =>
-  reach.some((a) => isOwn(a.state, new Set([address.toBase58(), systemAddress.toBase58()])) && !known.includes(a.address));
+export function hasMoved(reach: { address: string; state: State }[], { address, systemAddress }: Account, stock: Record<string, unknown>): boolean {
+  const mine = new Set([address.toBase58(), systemAddress.toBase58()]);
+  return reach.some((a) => { const now = stockIn(a.address, a.state, mine); return now === null ? a.address in stock : stock[a.address] !== String(now); });
+}
 
 /** The limits as instructions. Each is something that only the wallet can do, and that fails if its account isn't as it must be. */
 function holdTo({ address: me, systemAddress }: Account, { sol, tokens, shut }: Limits): TransactionInstruction[] {
