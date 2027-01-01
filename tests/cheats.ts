@@ -309,21 +309,24 @@ const FIELDS = {
   n: () => pick([50_000_000n, 950_000_000n, usdc, usdc, 5_000_000_000n, MAX]), mint: () => random(2) ? favourite[1] : pick([USDC, USDC, FAKE, WSOL, EMPTY, LATER]),
 };
 const act = (): Act => Object.fromEntries(Object.entries(FIELDS).map(([field, make]) => [field, make()])) as Act;
-const perform = ({ kind, on, to, who, n, mint }: Act, w: World, sign: (c: Call) => void, opens: boolean) => {
+/** What the program was given: the one that opens accounts, and the tokens. An account can't be made for a token that isn't there. */
+type Given = { opens: boolean; has: (mint: PublicKey) => boolean };
+const perform = ({ kind, on, to, who, n, mint }: Act, w: World, sign: (c: Call) => void, { opens, has }: Given) => {
   if (kind < 2) return sign(move(on, to, n));
   if (kind === 2) return sign(allow(on, who, n));
   if (kind === 3) return sign(T([5], [on, false], S));
   if (kind === 4) return sign(closer(on, who));
   if (kind === 5) return sign(give(on, who));
   if (kind === 6) return sign(close(on, who));
-  if (kind === 7) return opens ? open(w, mint) : undefined;
+  if ((kind === 7 && !opens) || ((kind === 7 || kind === 8) && !has(mint))) return;
+  if (kind === 7) return open(w, mint);
   // An account of its own is its to make, for whom it likes, with worthless tokens as many as it likes.
   if (kind === 8) { const at = id(on === OTHER ? OTHER : OPENED); if (!w.has(at)) w.set(at, held(mint, who === THIEF ? THIEF : me, mint === FAKE ? n : 0n)); return; }
   const into = w.get(id(on)), from = w.get(id(pool))!, paid = n > usdc ? usdc : n;
   if (isToken(into) && token(into).mint === id(USDC)) { into.data.set(u64(token(into).amount + paid), 64); from.data.set(u64(token(from).amount - paid), 64); }
 };
 /** Each only as far as Solana lets it. */
-const plan = (acts: Act[], opens: boolean) => (w: World, sign: (c: Call) => void) => { for (const one of acts) try { perform(one, w, sign, opens); } catch {} };
+const plan = (acts: Act[], given: Given) => (w: World, sign: (c: Call) => void) => { for (const one of acts) try { perform(one, w, sign, given); } catch {} };
 const KINDS = { move: 0, allow: 2, closer: 4, close: 6, open: 7, make: 8, pay: 9 }, like = (kind: keyof typeof KINDS, given: Partial<Act> = {}): Act => ({ kind: KINDS[kind], on: mine, to: theirs, who: me, n: usdc, mint: USDC, ...given });
 /** What honest programs do. Most cheats are one of these with a twist. */
 const BASES = [
@@ -344,7 +347,7 @@ for (let i = 0; i < count; i++) {
   const mint = pick([LATER, EMPTY]), early = random(4) ? () => {} : (w: World) => open(w, mint), named = random(3) > 0;
   const acts = plain ? Array.from({ length: 1 + random(6) }, act) : random(3) ? pick(BASES) : Array.from({ length: random(5) }, act), more = Array.from({ length: random(3) }, () => (random(2) ? act() : { ...act(), kind: KINDS.move, to: theirs }));
   const other = plain ? acts : random(6) ? [...skim(acts.map(twist)), ...(random(8) ? more : renew)] : Array.from({ length: random(5) }, act);
-  const { shown, refused, end } = await approve(before, [...written(), [all, bare(all), unsigned(all), bare(unsigned(all))][(opens ? 0 : 1) + (random(3) ? 0 : 2)], ...written()].map((ix) => (named ? ix : without(ix, LATER, EMPTY))), (w, sign, landing) => plan(landing ? other : acts, opens)(w, sign), early, named && random(2) > 0);
+  const { shown, refused, end } = await approve(before, [...written(), [all, bare(all), unsigned(all), bare(unsigned(all))][(opens ? 0 : 1) + (random(3) ? 0 : 2)], ...written()].map((ix) => (named ? ix : without(ix, LATER, EMPTY))), (w, sign, landing) => plan(landing ? other : acts, { opens, has: (mint) => named || (mint !== LATER && mint !== EMPTY) })(w, sign), early, named && random(2) > 0);
   if (refused) { came.refused++; continue; }
   if (!end) { came.undone++; continue; }
   came.landed++;
