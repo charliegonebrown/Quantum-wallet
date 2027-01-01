@@ -25,9 +25,9 @@ const [live, here] = process.argv.slice(2).map((u) => u?.replace(/\/$/, ""));
 if (!live || !here) { console.error("Usage: node scripts/check-site.mjs <live address> <address of a build made here>"); process.exit(2); }
 const walk = (folder) => readdirSync(folder).flatMap((f) => { const p = join(folder, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
 const hash = (b) => createHash("sha256").update(b).digest("hex").slice(0, 16);
-/** Headers that say how an answer travelled, or when it was made. All others count. */
+/** Headers that say how an answer travelled, or when it was made. All others count. Vercel says two things that go without saying: to ask again when nothing may be kept, and that text is UTF-8. */
 const TRAVEL = /^(accept-ranges|access-control-allow-origin|age|alt-svc|connection|content-disposition|content-encoding|content-length|date|etag|keep-alive|last-modified|server|transfer-encoding|vary|x-matched-path|x-nextjs-(cache|prerender|stale-time|postponed)|x-vercel-(id|cache))$/;
-const rules = (headers) => new Map([...headers].filter(([name]) => !TRAVEL.test(name)).map(([name, value]) => [name, value.replace(/'nonce-[^']*'/g, "'nonce'").replace(/\s*([,;])\s*/g, "$1").toLowerCase()]));
+const rules = (headers) => new Map([...headers].filter(([name]) => !TRAVEL.test(name)).map(([name, value]) => [name, (name === "content-type" ? value.toLowerCase() : value).replace(/'nonce-[^']*'/g, "'nonce'").replace(/\s*([,;])\s*/g, "$1").replace(/max-age=0,must-revalidate$/, "max-age=0").replace(/;charset=utf-8$/, "")]));
 async function get(base, path, asked = {}) {
   for (let attempt = 0; ; attempt++) {
     const r = await fetch(base + path, { redirect: "manual", headers: { "user-agent": "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36", ...asked }, signal: AbortSignal.timeout(30_000) }).catch((e) => e);
@@ -56,16 +56,18 @@ const pages = [...walk("app").filter((f) => f.endsWith("/page.tsx")).map((f) => 
 /** The name of a built file, wherever one is written: in a page, a script or a style. */
 const NAME = /(?:\/_next\/)?(?:static\/(?:immutable\/)?)?(chunks|media)\/([\w.~-]+\.(?:js|css|woff2?|svg|png|ico))/g;
 const TEXT = /\.(js|css)$/;
-/** Each answer has a nonce of its own, and each build a name. Vercel leaves out that a missing page isn't for search engines. */
-const plain = (html) => html.replace(/nonce="[^"]*"/g, "").replace(/(\\?")nonce\1:\1[^"\\]*\1/g, "").replace(/(\\?")b\1:\1[\w-]+\1/g, "$1b$1").replace(/<!--[\w-]{21}-->/g, "").replace('<meta name="robots" content="noindex"/>', "").replace(/\[(\\?")\$\1,\1meta\1,null,\{\1name\1:\1robots\1,\1content\1:\1noindex\1\}\]/, "null").replace(/((icon|apple-icon|opengraph-image)\.(?:svg|png))\?\2\.[\w~-]+\.(?:svg|png)/g, "$1");
+/** Each answer has a nonce and a number of its own, and each build a name. Vercel leaves out that a missing page isn't for search engines. */
+const plain = (html) => html.replace(/nonce="[^"]*"/g, "").replace(/(\\?")nonce\1:\1[^"\\]*\1/g, "").replace(/(\\?")b\1:\1[\w-]+\1/g, "$1b$1").replace(/<!--[\w-]{21}-->/g, "").replace(/(\\?")(\$L[\da-f]+)\1,\1[\w-]{21}([vm])\1/g, "$1$2$1,$1$3$1").replace('<meta name="robots" content="noindex"/>', "").replace(/\[(\\?")\$\1,\1meta\1,null,\{\1name\1:\1robots\1,\1content\1:\1noindex\1\}\]/, "null").replace(/((icon|apple-icon|opengraph-image)\.(?:svg|png))\?\2\.[\w~-]+\.(?:svg|png)/g, "$1");
 
 /** A page as it opens, as the app goes there, and as the app gets it ready beforehand. */
 const WAYS = { "": {}, " on the way there": { rsc: "1" }, " ahead of time": { rsc: "1", "next-router-prefetch": "1" } };
+/** The app's own way to ask has a number in the address, which the build made here tells. */
+async function addressOf(path, asked) { const to = asked.rsc && (await get(here, path, asked)).rules.get("location"); return to?.startsWith(`${path}?_rsc`) ? to : path; }
 /** Everything that a site's pages lead to, with each file known by what is in it. */
 async function read(base) {
   const html = new Map(), files = new Map(), queue = [];
   const find = (text) => { for (const [, folder, name] of text.matchAll(NAME)) if (!files.has(name)) { files.set(name, null); queue.push([folder, name]); } };
-  for (const path of pages) for (const [way, asked] of Object.entries(WAYS)) { const p = await get(base, path, asked), text = plain(p.bytes.toString("utf8")); html.set(path + way, { status: p.status, rules: p.rules, text }); find(text); }
+  for (const path of pages) for (const [way, asked] of Object.entries(WAYS)) { const p = await get(base, await addressOf(path, asked), asked), text = plain(p.bytes.toString("utf8")); html.set(path + way, { status: p.status, rules: p.rules, text }); find(text); }
   // Where built files are: in one folder or the other, all of them.
   const root = /\/_next\/static\/immutable\//.test(html.get("/").text) ? "/_next/static/immutable" : "/_next/static";
   while (queue.length) await Promise.all(queue.splice(0, 12).map(async ([folder, name]) => {
