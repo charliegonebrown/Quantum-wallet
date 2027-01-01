@@ -94,14 +94,15 @@ Talon's own. If one of them fails, Solana undoes all of it:
 So a program that behaves while it is looked at, and steals when it counts, gets nothing. Nor does one that gets
 no signature, but hides what a site's own instructions do beside it, or one that a token's maker has called at each
 transfer (Token-2022). Talon looks once more when its owner says yes, and shows it again if it got worse meanwhile.
-Right before sending, the relayer sees whether the wallet has another token account within reach by then. What is
-left is an account for a token that the transaction doesn't name, which somebody opens in the second after that.
+Right before sending, the relayer sees whether anything of the wallet's within reach has changed since: money that
+arrived meanwhile could pass for what the site promised, and somebody could have opened an account for it. What is
+left is the second between that and landing.
 
-That covers SOL and ordinary tokens, as they were at that last look. It doesn't cover what Solana keeps in a token
+That covers SOL and ordinary tokens. It doesn't cover what Solana keeps in a token
 account as its deposit: a program with the wallet's signature could take what is above today's, about a thousandth of a
 SOL in an older account. And what a wallet keeps in other programs can't be held to anything. So Talon says when a program that it can't read gets the wallet's signature, and warns when something
 of the wallet's is within that program's reach: an account that names it, a locked token, as some NFTs are, a token that
-it controls, or compressed NFTs.
+it controls, tokens that it shares with others or may spend for them, or compressed NFTs.
 
 Who asks is what the browser says, never what the message says. A site that loads
 `/connect.js` opens the window itself, and is known by `event.origin`. With the extension
