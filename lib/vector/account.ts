@@ -1,6 +1,7 @@
 /** The program, and its accounts as a client reads them. */
 import { Connection, PublicKey } from "@solana/web3.js";
 
+import { NETWORK } from "../network";
 import { isZero, view } from "./bytes";
 
 /** The program's instructions: the first byte of an instruction's data. */
@@ -16,7 +17,7 @@ export enum VectorInstruction {
 }
 
 /** The Vector program: one program for every signing scheme. */
-export const PROGRAM_ID = new PublicKey("4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn");
+export const PROGRAM_ID = new PublicKey(NETWORK.programs.vector);
 
 /**
  * The program's own errors, as `ProgramError::Custom(code)`; every other

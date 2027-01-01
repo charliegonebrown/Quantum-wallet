@@ -9,6 +9,7 @@ import { Setup } from "@/components/setup";
 import { TokenRow, useShownTokens } from "@/components/token-row";
 import { UpdateNotice } from "@/components/updates";
 import { Avatar, Icon, IconBtn, Notice } from "@/components/ui";
+import { NETWORK } from "@/lib/network";
 import { DOTS, usePrivate } from "@/lib/private";
 import { brief } from "@/lib/units";
 import type { Stored } from "@/lib/vault";
@@ -44,8 +45,8 @@ function Home({ wallet }: { wallet: Stored }) {
 
       <Title href="/tokens" more="Manage">Tokens</Title>
       <section aria-label="Tokens">
-        <TokenRow symbol="SOL" name="Solana" note="Devnet" amount={state.value && BigInt(state.value.spendable)} />
-        {tokens.map((t) => <TokenRow key={t.mint} mint={t.mint} symbol={t.known ? t.symbol : undefined} name={t.known ? t.name : t.symbol} note={t.known ? "Devnet" : "Unverified. Could be a scam."} amount={t.amount} decimals={t.decimals} />)}
+        <TokenRow symbol="SOL" name="Solana" note={NETWORK.name} amount={state.value && BigInt(state.value.spendable)} />
+        {tokens.map((t) => <TokenRow key={t.mint} mint={t.mint} symbol={t.known ? t.symbol : undefined} name={t.known ? t.name : t.symbol} note={t.known ? NETWORK.name : "Unverified. Could be a scam."} amount={t.amount} decimals={t.decimals} />)}
         {watching.map((t) => <TokenRow key={t.mint} mint={t.mint} symbol={t.known ? t.symbol : undefined} name={t.known ? t.name : t.symbol} note="Watching. You hold none yet." amount={0n} />)}
       </section>
       <Section>

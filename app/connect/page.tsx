@@ -9,6 +9,7 @@ import { Mark } from "@/components/mark";
 import { Avatar, Btn, Icon, Notice } from "@/components/ui";
 import { addSite, importTransaction, isConnected, lookAt, signApp } from "@/lib/app-client";
 import type { AppChanges } from "@/lib/app-tx";
+import { NETWORK } from "@/lib/network";
 import { KNOWN } from "@/lib/token";
 import { formatUnits } from "@/lib/units";
 import type { Stored } from "@/lib/vault";
@@ -175,7 +176,7 @@ function SignIn({ wallet, origin, host, nonce, answer }: { wallet: Stored; origi
 /** Sites that ask to spend without a limit ask for the largest number there is, or about half of it. */
 const NO_LIMIT = 1n << 62n;
 /** The Solana that a site is on, when it isn't Talon's. */
-const elsewhere = (chain?: string) => (chain && chain !== "solana:devnet" ? chain.replace("solana:", "") : "");
+const elsewhere = (chain?: string) => (chain && chain !== NETWORK.chain ? chain.replace("solana:", "") : "");
 
 /** On a phone, sites ask any wallet for a signed message. They check it with an ordinary key, which Talon's isn't. */
 const Message = ({ who, answer }: { who: string; answer: (b: Reply) => void }) => (

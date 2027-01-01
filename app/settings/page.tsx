@@ -6,6 +6,7 @@ import { Row, Section } from "@/components/settings";
 import { Avatar, Icon, Screen } from "@/components/ui";
 import { readSites } from "@/lib/app-client";
 import { isInstalled } from "@/lib/device";
+import { NETWORK } from "@/lib/network";
 import { hasPasskey } from "@/lib/passkey";
 import { setPrivate, usePrivate } from "@/lib/private";
 import { supportLink } from "@/lib/support";
@@ -40,7 +41,7 @@ function Settings({ wallet }: { wallet: Stored }) {
         <Row icon={hide ? "eyeOff" : "eye"} label="Balances" value={hide ? "Hidden" : "Shown"} onClick={() => setPrivate(!hide)} />
       </Section>
       <Section title="Talon">
-        <Row icon="globe" label="Network" value="Solana Devnet" href="/settings/network" />
+        <Row icon="globe" label="Network" value={`Solana ${NETWORK.name}`} href="/settings/network" />
         {!!updates?.mine.length && <Row icon="cube" label="Program updates" value={ready(updates).length ? `${ready(updates).length} waiting` : "None waiting"} href="/settings/programs" />}
         <Row icon="phone" label="Install Talon" value={local ? (local.installed ? "Installed" : "Not installed") : ""} href="/settings/install" />
         <Row icon="mail" label="Contact support" href={supportLink()} />

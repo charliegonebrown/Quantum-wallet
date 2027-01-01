@@ -1,5 +1,6 @@
 /** The Token program, for an owner that is a Falcon account. */
 import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
+import { NETWORK } from "./network";
 import { derive } from "./pda";
 
 export const TOKEN_PROGRAM = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
@@ -11,7 +12,7 @@ export const TOKEN_ACCOUNT_SIZE = 165;
  * is shown by its address: a fake "USDC" never looks like the real one.
  */
 export const KNOWN: Record<string, { symbol: string; name: string; decimals: number }> = {
-  "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU": { symbol: "USDC", name: "USDC", decimals: 6 },
+  [NETWORK.usdc]: { symbol: "USDC", name: "USDC", decimals: 6 },
 };
 
 /** Where `owner` keeps its `mint` tokens. */

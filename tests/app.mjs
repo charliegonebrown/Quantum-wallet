@@ -187,7 +187,20 @@ try {
   await shot("3b-quantum");
 
   const csp = (await page.request.get(APP)).headers()["content-security-policy"];
-  check(/script-src 'self' 'nonce-[^']+' 'strict-dynamic';/.test(csp), "only this page's own scripts may run");
+  check(/script-src 'self' 'nonce-[^']+';/.test(csp), "only this site's own scripts may run");
+  // Not even if one of them added another, as the loader of the toolbar does that the site's host puts in.
+  const added = await page.evaluate(async () => {
+    let refused = 0;
+    document.addEventListener("securitypolicyviolation", () => refused++);
+    for (const [how, what] of [["textContent", "window.ran = 1"], ["src", "data:text/javascript,window.ran = 1"], ["src", "https://vercel.live/_next-live/feedback/feedback.js"]]) {
+      const script = document.createElement("script");
+      script[how] = what;
+      document.head.append(script);
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+    return { refused, ran: window.ran };
+  });
+  check(added.refused === 3 && !added.ran, "and one added to the page doesn't, whether written there, packed in a link or from another site");
   const ran = await page.evaluate(() => { const s = document.createElement("div"); s.innerHTML = "<img src=x onerror='window.hacked=1'>"; document.body.append(s); return new Promise((r) => setTimeout(() => r(window.hacked === 1), 1500)); });
   check(!ran, "injected code doesn't run");
   problems.length = 0; // The browser reports the injection it just blocked.

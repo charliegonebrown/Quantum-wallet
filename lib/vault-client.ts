@@ -6,6 +6,7 @@ import { ACCOUNT_SIZE } from "./account";
 import { findVaults, expirySlot, rentFor, tokenAccountCost, waitFor, walletState, type FoundVault, type VaultToken } from "./chain";
 import { fromBase64, toBase64 } from "./encoding";
 import { POCKET_SIZE, VAULT_SIZE } from "./guard";
+import { NETWORK } from "./network";
 import { backupText, createVault, parseBackup, unlock, type Stored, type Vault } from "./vault";
 import { prepareVault, program, type Open, type VaultOp } from "./vault-ops";
 import { deliver, relay, sol, useLive } from "./wallet";
@@ -60,7 +61,7 @@ export async function actOnVault(op: VaultOp, holders: KeyHolder[]) {
 async function settled(id: string | null) {
   const result = id ? await waitFor(id) : "confirmed";
   if (result === "failed") throw new Error("Solana refused this. Nothing changed.");
-  if (result === "unknown") throw new Error("Devnet is slow to confirm. Check again in a minute.");
+  if (result === "unknown") throw new Error("Solana is slow to confirm. Check again in a minute.");
 }
 
 /** Does what has waited. It needs no signature: the owner signed when they asked. */
@@ -109,7 +110,7 @@ export async function createRecovery(wallet: Stored, password: string): Promise<
   return { vault: program.address(new PublicKey(wallet.address)).toBase58(), key: await createVault(password) };
 }
 export const recoveryText = ({ vault, key }: Recovery) =>
-  JSON.stringify({ app: "talon-recovery", version: 1, network: "devnet", vault, key: JSON.parse(backupText(key)) }, null, 2);
+  JSON.stringify({ app: "talon-recovery", version: 1, network: NETWORK.id, vault, key: JSON.parse(backupText(key)) }, null, 2);
 
 export async function openRecovery(text: string, password: string): Promise<Recovery> {
   let value: any = null;

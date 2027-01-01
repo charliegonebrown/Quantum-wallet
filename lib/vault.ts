@@ -9,6 +9,7 @@ import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { falconAccount, isAddress } from "./account";
 import { forget } from "./cache";
 import { fromBase64, toBase64 } from "./encoding";
+import { NETWORK } from "./network";
 
 const MIN_PASSWORD = 12;
 const PUBLIC_LEN = 897;
@@ -21,7 +22,8 @@ export type Vault = {
   /** The first name of this app. It stays, so that old backups go on opening. */
   app: "quantum-wallet";
   version: 1;
-  network: "devnet";
+  /** A backup opens on the network it was made for, and on no other. */
+  network: typeof NETWORK.id;
   address: string;
   publicKey: string;
   salt: string;
@@ -31,7 +33,7 @@ export type Vault = {
 
 /** Bound to the ciphertext, so the public fields of a file can't be swapped. */
 const bound = (address: string, publicKey: string) =>
-  new TextEncoder().encode(`quantum-wallet|1|devnet|PBKDF2-SHA256-${ITERATIONS}|AES-256-GCM|${address}|${publicKey}`);
+  new TextEncoder().encode(`quantum-wallet|1|${NETWORK.id}|PBKDF2-SHA256-${ITERATIONS}|AES-256-GCM|${address}|${publicKey}`);
 
 async function passwordKey(password: string, salt: Uint8Array<ArrayBuffer>) {
   const text = new TextEncoder().encode(password.normalize("NFKC"));
@@ -85,7 +87,7 @@ async function seal(secretKey: Uint8Array, publicKeyBytes: Uint8Array, password:
   const vault: Vault = {
     app: "quantum-wallet",
     version: 1,
-    network: "devnet",
+    network: NETWORK.id,
     address,
     publicKey,
     salt: toBase64(salt),
@@ -162,7 +164,7 @@ export function parseBackup(text: string): Vault {
     value = null;
   }
   if (value?.app === "talon-recovery") throw new Error("That's a vault's recovery file. Use it under Vault, not here.");
-  if (value?.app !== "quantum-wallet" || value.version !== 1 || value.network !== "devnet") {
+  if (value?.app !== "quantum-wallet" || value.version !== 1 || value.network !== NETWORK.id) {
     throw new Error("This isn't a Talon backup file.");
   }
   const { address, publicKey, salt, iv, data } = value;
@@ -176,7 +178,7 @@ export function parseBackup(text: string): Vault {
   } catch {
     throw new Error("This backup file is damaged.");
   }
-  return { app: "quantum-wallet", version: 1, network: "devnet", address, publicKey, salt, iv, data };
+  return { app: "quantum-wallet", version: 1, network: NETWORK.id, address, publicKey, salt, iv, data };
 }
 
 export const backupText = ({ app, version, network, address, publicKey, salt, iv, data }: Vault) =>

@@ -368,7 +368,7 @@ const respond = async (work: () => Promise<object>) => {
     if (/simulation|instruction|custom program/i.test(message)) {
       return Response.json({ error: "Solana refused this transaction. Review it again." }, { status: 400 });
     }
-    return Response.json({ error: "Couldn't reach devnet. Try again shortly." }, { status: 502 });
+    return Response.json({ error: "Couldn't reach Solana. Try again shortly." }, { status: 502 });
   }
 };
 

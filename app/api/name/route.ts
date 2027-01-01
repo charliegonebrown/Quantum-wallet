@@ -4,6 +4,7 @@
  * holder, where SOL sent would be stuck.
  */
 import { PublicKey } from "@solana/web3.js";
+import { PROGRAM_ID } from "@/lib/account";
 import { sha256 } from "@noble/hashes/sha256";
 import { concatBytes } from "@noble/hashes/utils";
 
@@ -11,7 +12,7 @@ export const runtime = "nodejs";
 const MAINNET = "https://api.mainnet-beta.solana.com";
 const NAMES = new PublicKey("namesLPneVptA9Z5rqUDD9tMTWEJwofgaYwp8cawRkX");
 const SOL = new PublicKey("58PwtjSDuFHuUkYjH9BYnnQKHfwo9reZhC2zMJv9JPkx");
-const OK_OWNERS = new Set(["11111111111111111111111111111111", "4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn"]);
+const OK_OWNERS = new Set(["11111111111111111111111111111111", PROGRAM_ID.toBase58()]);
 const calls = new Map<string, number[]>();
 
 function nameAccount(name: string) {
