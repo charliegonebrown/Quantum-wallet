@@ -2,9 +2,9 @@
  * What Talon says a transaction does to a wallet (lib/effects.ts), from made-up
  * accounts: no Solana needed. Run with bun, or node with type stripping.
  */
-import { PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import { PROGRAM_ID } from "../lib/account";
-import { isWorse, limitsOf, readLimits, unseen, type AppChanges } from "../lib/app-tx";
+import { isWorse, limitsOf, readLimits, type AppChanges } from "../lib/app-tx";
 import { SYSTEM, TOKEN, TOKEN_2022, effects, type State, type Watched } from "../lib/effects";
 
 let checks = 0;
@@ -27,7 +27,7 @@ let n = 0;
 /** An account of a new address, before and after. */
 const at = (before: State, after: State): Watched => ({ address: text(new Uint8Array(32).fill(200).fill(++n & 255, 0, 1).fill((n >> 8) & 255, 1, 2).fill(n >> 16, 2, 3)), before, after });
 const me = (before: State, after: State): Watched => ({ address: wallet.vector, before, after });
-const of = (...watched: Watched[]) => effects(watched, wallet);
+const of = (...watched: Watched[]) => effects(watched, wallet, true);
 const quiet = (...watched: Watched[]) => { const e = of(...watched); return !e.refusal && !e.warnings.length && !e.allows.length; };
 
 check(token()!.data.length === 165 && mint(null)!.data.length === 82, "the test's accounts have the real sizes");
@@ -89,8 +89,8 @@ check(warns(held(VECTOR), { ...held(VECTOR)!, owner: text(THIEF) }, /gives away/
 check(warns(held(VECTOR), held(VECTOR, 10n, 9), /can't read/) && warns(held(VECTOR), held(VECTOR, 9n), /can't read/), "something held elsewhere that changes, or loses SOL");
 check(warns(held(VECTOR), held(VECTOR), /could also change something/) && warns(held(VECTOR), held(VECTOR, 11n), /could also change something/), "or is only within reach: another time it may");
 check(quiet(at(held(FRIEND), held(THIEF))), "and nothing said of what isn't the wallet's");
-const calls = (...a: Uint8Array[]) => unseen([new TransactionInstruction({ programId: new PublicKey(OTHER_PROGRAM), keys: a.map((k) => ({ pubkey: new PublicKey(k), isSigner: false, isWritable: false })), data: Buffer.from([]) })]);
-check(calls(THIEF).length === 0 && /compressed NFTs/.test(calls(THIEF, new PublicKey("BGUMAp9Gq7iTEuizy4pqaxsTyUCBK68MDfK752saRPUY").toBytes()).join()), "what no account shows");
+const known = (...watched: Watched[]) => effects(watched, wallet, false).warnings;
+check(!known(at(held(VECTOR), held(VECTOR)), at(mint(VECTOR), mint(VECTOR)), at(token({ state: 2 }), token({ state: 2 }))).length && known(at(held(VECTOR), held(VECTOR, 10n, 9))).length === 1, "Solana's own programs do what they say, so only what does happen is worth a word");
 
 // The wallet itself.
 check(quiet(me(vector(9n, 1), vector(9n, 2))), "its nonce moves with every transaction");
@@ -100,13 +100,13 @@ check(/doesn't show it/.test(of(me(vector(9n), vector(4n)), { address: wallet.sy
 
 // Token accounts that the transaction reaches, for what must be left in them.
 const reach = (before: Account | null, after: Account | null) => of(at(before && token(before), after && token(after))).held[0];
-check(reach({}, {}).spender === null && reach({}, {}).unclosable && reach({}, {}).after === 100n, "one that stays as it is, and is the wallet's alone");
+check(reach({}, {}).spender === null && reach({}, {}).unclosable && reach({}, { closer: VECTOR }).unclosable && reach({}, {}).after === 100n, "one that stays as it is, and is the wallet's alone");
 const into = reach({}, { delegate: FRIEND, delegated: 7n }).spender;
 check(into?.to === text(FRIEND) && into.amount === 7n && !reach({ closer: FRIEND }, { closer: FRIEND }).unclosable && reach({ delegate: FRIEND }, {}).spender === null, "one that somebody else is let into, or out of");
 check(reach({}, null) === undefined && reach({ owner: FRIEND }, { owner: FRIEND }) === undefined && reach({ state: 2 }, { state: 2 }).frozen, "not one that is gone, or someone else's");
 
 // What must be left: as shown, or a twentieth of the change worse.
-const shown = (sol: string, left: string, before: string, after: string, frozen = false): AppChanges => ({ sol, left, tokens: [], allows: [], warnings: [], held: [{ account: text(THIEF), mint: text(MINT), program: TOKEN, decimals: 6, before, after, frozen, spender: null, unclosable: false }] });
+const shown = (sol: string, left: string, before: string, after: string, frozen = false): AppChanges => ({ sol, left, tokens: before === after ? [] : [{ mint: text(MINT), change: String(BigInt(after) - BigInt(before)), decimals: 6 }], allows: [], warnings: [], strangers: [], shut: [], held: [{ account: text(THIEF), mint: text(MINT), program: TOKEN, decimals: 6, before, after, frozen, spender: null, unclosable: false }] });
 const must = (c: AppChanges) => { const l = limitsOf(c); return [l.sol, l.tokens[0]?.least].join(); };
 check(must(shown("-5000", "900", "70", "70")) === "900,70", "nothing but the network fee: exactly that");
 check(must(shown("-1005000", "9000000", "0", "2000")) === "8950000,1900", "a swap: a twentieth either way");
@@ -116,12 +116,12 @@ const good = limitsOf(shown("-5000", "900", "70", "70"));
 check(JSON.stringify(readLimits(JSON.parse(JSON.stringify({ ...good, more: 1 })))) === JSON.stringify(good), "limits are read as they were written, and nothing with them");
 const not = (raw: unknown) => { try { readLimits(raw); return false; } catch { return true; } };
 const but = (change: object) => ({ ...good, tokens: [{ ...good.tokens[0], ...change }] });
-check([null, {}, { sol: "1" }, { sol: 1, tokens: [] }, { sol: "-1", tokens: [] }, { sol: "18446744073709551616", tokens: [] }, { sol: "1", tokens: Array(41).fill(good.tokens[0]) }, but({ program: SYSTEM }), but({ account: "x" }), but({ mint: 5 }), but({ decimals: 1.5 }), but({ decimals: 256 }), but({ least: "1e3" }), but({ spender: undefined }), but({ spender: 1 }), but({ spender: { to: "x", amount: "1" } }), but({ spender: { to: text(FRIEND), amount: 1 } }), but({ unclosable: undefined })].every(not), "anything else isn't limits");
+check([null, {}, { sol: "1" }, { sol: "1", tokens: [] }, { sol: "1", shut: [] }, { ...good, sol: 1 }, { ...good, sol: "-1" }, { ...good, sol: "18446744073709551616" }, { ...good, tokens: Array(41).fill(good.tokens[0]) }, { ...good, shut: Array(21).fill({ mint: text(MINT), deposit: "1" }) }, { ...good, shut: [{ mint: "x", deposit: "1" }] }, { ...good, shut: [{ mint: text(MINT), deposit: 1 }] }, but({ program: SYSTEM }), but({ account: "x" }), but({ mint: 5 }), but({ decimals: 1.5 }), but({ decimals: 256 }), but({ least: "1e3" }), but({ spender: undefined }), but({ spender: 1 }), but({ spender: { to: "x", amount: "1" } }), but({ spender: { to: text(FRIEND), amount: 1 } }), but({ unclosable: undefined })].every(not), "anything else isn't limits");
 
 check(readLimits(but({ spender: { to: text(FRIEND), amount: "7", more: 1 } })).tokens[0].spender?.amount === "7", "someone who may spend, and how much");
 
 // Looked at once more, when its owner has read it and says yes.
-const read = (sol: string, change: string | null, allows: AppChanges["allows"] = [], warnings: string[] = []): AppChanges => ({ sol, left: "0", held: [], tokens: change === null ? [] : [{ mint: text(MINT), change, decimals: 6 }], allows, warnings });
+const read = (sol: string, change: string | null, allows: AppChanges["allows"] = [], warnings: string[] = []): AppChanges => ({ sol, left: "0", held: [], strangers: [], shut: [], tokens: change === null ? [] : [{ mint: text(MINT), change, decimals: 6 }], allows, warnings });
 const friend = (amount: string) => [{ mint: text(MINT), to: text(FRIEND), amount, decimals: 6 }];
 check(!isWorse(read("-5000", "100"), read("-5000", "100")) && !isWorse(read("-5000", "95"), read("-5000", "100")) && !isWorse(read("-4000", "900"), read("-1005000", "100")), "the same, a little worse, or better");
 check(isWorse(read("-5000", "94"), read("-5000", "100")) && isWorse(read("-1106000", "100"), read("-1005000", "100")) && isWorse(read("-5000", null), read("-5000", "100")) && isWorse(read("-5000", "-1"), read("-5000", null)), "much less comes, more goes, it doesn't come at all, or something else goes");

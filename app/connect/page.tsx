@@ -246,7 +246,8 @@ function Review({ wallet, ixs, answer, signed: tell, refuse, no }: { wallet: Sto
     <section aria-label="What Solana says will happen" className="rounded-[24px] border border-raised p-5">
       <p className="flex items-center gap-2 font-medium"><Icon n="check" s={18} />Solana checked it. Nothing has moved yet.</p>
       <dl className="mt-3 flex justify-between gap-4"><dt className="text-mute">Your wallet</dt><dd className="text-right">{rows.length ? rows.map((r) => <span key={r} className="block">{r}</span>) : "No change"}</dd></dl>
-      <p className="mt-3 text-sm text-mute">Includes the {formatUnits(NETWORK_FEE, 9)} SOL network fee. Solana holds it to this. If it turned out more than 5% worse, nothing would happen.</p>
+      <p className="mt-3 text-sm text-mute">Includes the {formatUnits(NETWORK_FEE, 9)} SOL network fee. Solana holds your SOL and tokens to this. If it turned out more than 5% worse, nothing would happen.</p>
+      {changes.strangers.length > 0 && <p className="mt-2 text-sm text-mute">Your signature also goes to another program ({changes.strangers.map(short).join(", ")}). Talon can&apos;t see what that does with things you keep in other apps.</p>}
     </section>
     {changes.allows.map((a) => <Notice key={`${a.mint}/${a.to}`}>{`It lets ${short(a.to)} spend ${BigInt(a.amount) >= NO_LIMIT ? "any amount" : `up to ${formatUnits(BigInt(a.amount), a.decimals)}`} of your ${symbol(a.mint)} later, without asking you.`}</Notice>)}
     {changes.warnings.map((w) => <Notice key={w}>{w}</Notice>)}

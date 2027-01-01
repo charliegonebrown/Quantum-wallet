@@ -92,7 +92,6 @@ jobs:
       - name: Transactions that sites try to hide something in, and links that lead inside
         if: matrix.start == 'new'
         run: |
-          bun tests/effects.ts
           bun tests/hostile.ts
           bun tests/outside.ts
         env:

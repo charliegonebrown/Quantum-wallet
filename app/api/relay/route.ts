@@ -11,14 +11,13 @@ import { Connection, Keypair, PublicKey, type TransactionInstruction } from "@so
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { ACCOUNT_SIZE, PROGRAM_ID, VALID_SLOTS, falconAccount, isAddress, prepareTransfer, repay } from "@/lib/account";
 import { fromBase58, fromBase64 } from "@/lib/encoding";
-import { Spent, free, heed } from "@/lib/budget";
+import { LOST_IN_ALL, LOST_TO_SITES, Spent, free, heed } from "@/lib/budget";
 import { GUARD, GUARD_ERRORS, readVault } from "@/lib/guard";
 import { RPC_URL } from "@/lib/rpc";
 import { MEMOS, isSignIn, signInsIn } from "@/lib/sign-in";
-import { tokenAccount } from "@/lib/token";
-import { prepareApp, readAppIxs, readLimits, unseen, type AppChanges } from "@/lib/app-tx";
-import { effects } from "@/lib/effects";
-import { prepareVault, program, readOp } from "@/lib/vault-ops";
+import { TOKEN_ACCOUNT_SIZE, tokenAccount } from "@/lib/token";
+import { Wont, changesOf, prepareApp, reached, readAppIxs, readLimits, type AppChanges } from "@/lib/app-tx";
+import { isFree, prepareVault, program, readOp } from "@/lib/vault-ops";
 import { createV1Transaction } from "@/lib/vector/index";
 
 export const runtime = "nodejs";
@@ -97,6 +96,16 @@ function limit(request: Request, action: string, most: number) {
   calls.set(`${action}/${ip}`, [...recent, now]);
 }
 
+/** Before something is sent that repays its fee: too many of those that failed have cost the relayer theirs. */
+async function afford(key: Keypair, site = false) {
+  try {
+    await heed(key.publicKey, site ? LOST_TO_SITES : LOST_IN_ALL);
+  } catch (e) {
+    if (e instanceof Spent) throw new Refused(site ? "Talon can't send anything for sites right now. Try again in an hour. Your own payments still work." : "Talon can't send anything right now. Try again in an hour. Nothing left your wallet.", 429);
+    throw e;
+  }
+}
+
 /**
  * Most transactions repay their own fee. Two kinds can't, and the relayer pays:
  *
@@ -172,13 +181,14 @@ async function simulate(key: Keypair, instructions: TransactionInstruction[], wa
  * It hasn't, so this can't be sent.
  */
 async function appChanges(key: Keypair, instructions: TransactionInstruction[], account: ReturnType<typeof falconAccount>): Promise<AppChanges> {
-  const built = [repay(account, key.publicKey.toBase58()), ...instructions];
-  const [{ blockhash }, rent] = await Promise.all([connection.getLatestBlockhash(), connection.getMinimumBalanceForRentExemption(ACCOUNT_SIZE)]);
+  const feePayer = key.publicKey.toBase58(), built = [repay(account, feePayer), ...instructions], watch = reached(built, account, feePayer);
+  const [{ blockhash }, wallet, token, { value: before, context }] = await Promise.all([
+    connection.getLatestBlockhash(),
+    connection.getMinimumBalanceForRentExemption(ACCOUNT_SIZE),
+    connection.getMinimumBalanceForRentExemption(TOKEN_ACCOUNT_SIZE),
+    connection.getMultipleAccountsInfoAndContext(watch.map((a) => new PublicKey(a)), "confirmed"),
+  ]);
   const tx = createV1Transaction({ feePayer: key.publicKey, instructions: built, recentBlockhash: blockhash });
-  const wallet = { vector: account.address.toBase58(), system: account.systemAddress.toBase58() };
-  // Every account that it can write to: Solana lets it change no other. All of them, however many. What isn't looked at can't be shown.
-  const watch = [...new Set([wallet.vector, wallet.system, ...built.flatMap((ix) => ix.keys.filter((k) => k.isWritable).map((k) => k.pubkey.toBase58()))])].filter((a) => a !== key.publicKey.toBase58());
-  const { value: before, context } = await connection.getMultipleAccountsInfoAndContext(watch.map((a) => new PublicKey(a)), "confirmed");
   // From the same block as what was read, or a later one.
   const { value } = await connection.simulateTransaction(tx, { sigVerify: false, commitment: "confirmed", minContextSlot: context.slot, accounts: { encoding: "base64", addresses: watch } });
   if (value.err) throw Object.assign(new Error(`simulation failed: ${JSON.stringify(value.err)}`), { logs: value.logs ?? [] });
@@ -186,29 +196,19 @@ async function appChanges(key: Keypair, instructions: TransactionInstruction[], 
   // A program that a site brought along could write a note with the wallet's signature. The browser checks only the ones it can see.
   const seen = instructions.filter((ix) => MEMOS.has(ix.programId.toBase58()) && isSignIn(new TextDecoder().decode(ix.data))).length;
   if (signInsIn(value.logs ?? []) > seen) throw new Refused("Talon won't sign this. A program in it writes a sign-in note.");
-  const after = value.accounts;
-  const { sol, tokens, held, allows, refusal, warnings } = effects(watch.map((address, i) => {
-    const b = before[i], a = after[i];
+  const watched = watch.map((address, i) => {
+    const b = before[i], a = value.accounts![i];
     return {
       address,
       before: b && { lamports: BigInt(b.lamports), owner: b.owner.toBase58(), data: b.data },
       after: a && { lamports: BigInt(a.lamports), owner: a.owner, data: Buffer.from(a.data[0], "base64") },
     };
-  }), wallet);
-  if (refusal) throw new Refused(`Talon won't sign this. ${refusal}`);
-  const moved = new Map<string, bigint>();
-  for (const t of tokens) moved.set(t.mint, (moved.get(t.mint) ?? 0n) + t.after - t.before);
-  const mints = [...new Set([...moved.keys(), ...held.map((t) => t.mint)])];
-  const infos = await connection.getMultipleAccountsInfo(mints.map((m) => new PublicKey(m)), "confirmed");
-  const decimals = (mint: string) => infos[mints.indexOf(mint)]?.data[44] ?? 0;
-  return {
-    sol: String(sol),
-    left: String(BigInt(after[0]?.lamports ?? 0) - BigInt(rent)),
-    held: held.map(({ before, after, spender, ...t }) => ({ ...t, before: String(before), after: String(after), spender: spender && { to: spender.to, amount: String(spender.amount) }, decimals: decimals(t.mint) })),
-    tokens: [...moved].filter(([, change]) => change !== 0n).map(([mint, change]) => ({ mint, change: String(change), decimals: decimals(mint) })),
-    allows: allows.map(({ mint, to, amount }) => ({ mint, to, amount: String(amount), decimals: decimals(mint) })),
-    warnings: [...warnings, ...unseen(instructions)],
-  };
+  });
+  try {
+    return await changesOf(watched, instructions, account, { wallet: BigInt(wallet), token: BigInt(token) }, (mints) => connection.getMultipleAccountsInfo(mints.map((m) => new PublicKey(m)), "confirmed"));
+  } catch (e) {
+    throw e instanceof Wont ? new Refused(e.message) : e;
+  }
 }
 
 /** The instructions that another app wrote. Checked here as in the browser. */
@@ -240,11 +240,10 @@ async function appTx(body: Body, request: Request) {
   const prepared = prepareApp({ publicKey, nonce: fromBase64(body.nonce, 32), validUntil, feePayer: key.publicKey.toBase58(), instructions, limits });
   const built = prepared.finish([verified(body.falconSignature, prepared.messages[0], publicKey)]);
   limit(request, "app", 60);
+  await afford(key, true);
   try {
-    await heed(key.publicKey);
     return { signature: await send(built, key) };
   } catch (e) {
-    if (e instanceof Spent) throw new Refused("Talon can't send anything for sites right now. Try again in an hour. Your own payments still work.", 429);
     if (!/simulation|instruction|custom program/i.test(String((e as Error)?.message))) throw e;
     console.error("relay:", String((e as Error).message).slice(0, 500));
     throw new Refused("Solana refused this, so nothing was sent. It may no longer do what you saw. Ask for it again on the site.");
@@ -301,6 +300,8 @@ async function vaultOp(body: Body, request: Request) {
     const vault = await connection.getAccountInfo(new PublicKey(op.vault));
     if (vault?.owner.equals(GUARD) && readVault(vault.data).frozen) throw new Refused("The vault is frozen already.");
   }
+  // An emergency waits for nothing.
+  if (!isFree(op)) await afford(key);
   return { signature: await send(prepared.finish(signatures), key) };
 }
 
@@ -353,6 +354,7 @@ async function transfer(body: Body, request: Request) {
     };
   }
   limit(request, "send", 60);
+  await afford(key);
   return { signature: await send(prepared.finish([signature]), key) };
 }
 

@@ -5,7 +5,9 @@
  *
  *   APP_URL=http://localhost:3000 RPC_URL=http://localhost:8899 PAYER_FILE=key.json bun tests/hostile.ts
  *
- * HOSTILE names a program (tests/hostile) that does nothing while somebody looks.
+ * HOSTILE names a program (tests/hostile) that does one thing while somebody
+ * looks, and another when it counts. What else such a program could think of is
+ * in tests/cheats.ts, against a model of Solana. This shows that Solana agrees.
  */
 import { readFileSync } from "node:fs";
 import { Connection, Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
@@ -15,7 +17,7 @@ import { VALID_SLOTS, falconAccount } from "../lib/account";
 import { importTransaction } from "../lib/app-client";
 import { encodeIx, limitsOf, prepareApp, type Limits } from "../lib/app-tx";
 import { toBase64 } from "../lib/encoding";
-import { TOKEN_PROGRAM, createTokenAccount, tokenAccount } from "../lib/token";
+import { ATA_PROGRAM, TOKEN_PROGRAM, createTokenAccount, tokenAccount } from "../lib/token";
 import { createWithdrawInstruction, fetchVectorAccount } from "../lib/vector/index";
 import type { Stored } from "../lib/vault";
 
@@ -87,18 +89,19 @@ check(change(shown) === "-1000000000", "tokens that leave are shown, however man
 check(change(await look([take(5n), await noise(25), await noise(20)])) === "-5", "and wherever in the transaction they are");
 
 // Hidden in another way: a transaction can name its accounts by their place in a table on Solana.
-const TABLES = new PublicKey("AddressLookupTab1e1111111111111111111111111"), slot = BigInt(await connection.getSlot("finalized")) - 1n;
-/** A table that `owner` may change, and how to speak to its program about it. */
-const tableOf = (owner: PublicKey) => {
-  const place = (bump: number) => sha256(Buffer.concat([owner.toBytes(), u64(slot), Uint8Array.of(bump), TABLES.toBytes(), Buffer.from("ProgramDerivedAddress")]));
+const TABLES = new PublicKey("AddressLookupTab1e1111111111111111111111111");
+/** A table that `owner` may change, how to speak to its program about it, and how to make it. */
+const tableOf = async (owner: PublicKey) => {
+  const slot = BigInt(await connection.getSlot("finalized")) - 1n, place = (bump: number) => sha256(Buffer.concat([owner.toBytes(), u64(slot), Uint8Array.of(bump), TABLES.toBytes(), Buffer.from("ProgramDerivedAddress")]));
   let bump = 255;
   while (PublicKey.isOnCurve(place(bump))) bump--;
   const table = new PublicKey(place(bump)), signs = owner.equals(payer.publicKey);
-  return { table, bump, tell: (...data: number[]) => new TransactionInstruction({ programId: TABLES, data: Buffer.from(data), keys: [[table, false, true], [owner, signs, false], [payer.publicKey, true, true], [SystemProgram.programId, false, false]].map(([pubkey, isSigner, isWritable]) => ({ pubkey, isSigner, isWritable }) as any) }) };
+  const tell = (...data: number[]) => new TransactionInstruction({ programId: TABLES, data: Buffer.from(data), keys: [[table, false, true], [owner, signs, false], [payer.publicKey, true, true], [SystemProgram.programId, false, false]].map(([pubkey, isSigner, isWritable]) => ({ pubkey, isSigner, isWritable }) as any) });
+  return { table, tell, create: tell(0, 0, 0, 0, ...u64(slot), bump) };
 };
-const { table, bump, tell } = tableOf(payer.publicKey), held = [mine, theirs, ...(await Promise.all(Array.from({ length: 16 }, someone)))];
-await send([tell(0, 0, 0, 0, ...u64(slot), bump), tell(2, 0, 0, 0, ...u64(BigInt(held.length)), ...held.flatMap((a) => [...a.toBytes()]))]);
-await until(async () => { const t = (await connection.getAddressLookupTable(table)).value; return !!t && (await connection.getSlot()) > t.state.lastExtendedSlot + 1; }, "a table of addresses");
+const { table, tell, create } = await tableOf(payer.publicKey), held = [mine, theirs, ...(await Promise.all(Array.from({ length: 16 }, someone)))];
+await send([create, tell(2, 0, 0, 0, ...u64(BigInt(held.length)), ...held.flatMap((a) => [...a.toBytes()]))]);
+await until(async () => { const t = (await connection.getAddressLookupTable(table)).value; return !!t && Number(await connection.getSlot()) > Number(t.state.lastExtendedSlot) + 1; }, "a table of addresses");
 // As Talon's page does it. There the relayer is on the same site.
 const real = globalThis.fetch;
 globalThis.fetch = ((to: any, how: any) => real(to === "/api/relay" ? `${APP}${to}` : to, how)) as typeof fetch;
@@ -135,21 +138,6 @@ await refused("the address for deposits, signing for a site's program", [aside, 
 const makes = await look([token(Uint8Array.of(7, ...u64(9n)), [own.publicKey, false, true], [tokenAccount(thief, own.publicKey), false, true], [me, true, false])]);
 check(/makes more of a token/.test(makes.changes?.warnings?.join() ?? ""), "making more of a token that the wallet controls is said");
 
-// What no check at the end could cover is said as soon as it is within reach, even if nothing happens to it.
-const touch = (...accounts: PublicKey[]) => token(Uint8Array.of(21), [mint.publicKey, false, false], ...accounts.map((a): [PublicKey, boolean, boolean] => [a, false, true])), says = async (...accounts: PublicKey[]) => (await look([touch(...accounts)])).changes?.warnings?.join() ?? "";
-const yours = tableOf(me), lock = await Keypair.generate(), locked = tokenAccount(me, lock.publicKey);
-await send([yours.tell(0, 0, 0, 0, ...u64(slot), yours.bump)]);
-await send([
-  SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: lock.publicKey, space: 82, lamports: await rent(82), programId: TOKEN_PROGRAM }),
-  token(Uint8Array.of(20, 0, ...payer.publicKey.toBytes(), 1, ...payer.publicKey.toBytes()), [lock.publicKey, false, true]),
-  createTokenAccount(payer.publicKey, me, lock.publicKey),
-  token(Uint8Array.of(7, ...u64(1n)), [lock.publicKey, false, true], [locked, false, true], [payer.publicKey, true, false]),
-  token(Uint8Array.of(10), [locked, false, true], [lock.publicKey, false, false], [payer.publicKey, true, false]),
-], [lock]);
-check(/could also change something that you hold in another program \(Addr…1111\)/.test(await says(yours.table)), "something that the wallet holds in another program");
-check(/could also move a locked token/.test(await says(locked)) && /could also change a token that you control/.test(await says(own.publicKey)), "a locked token, and a token that the wallet controls");
-check((await says(table, theirs, await someone())) === "", "but nothing of what is somebody else's");
-
 // And what is harmless says nothing.
 const calm = await look([take(1n)]);
 check(change(calm) === "-1" && !calm.changes.warnings.length && !calm.changes.allows.length, "an ordinary payment comes without a word of warning");
@@ -168,47 +156,91 @@ check(old.status === 400 && /was updated/.test(old.error), `a page from before t
 const wrong = await approve([take(1n)], { ...strict, tokens: strict.tokens.map((t) => ({ ...t, least: String(BigInt(t.least) + 1n) })) });
 check(wrong.status === 400 && /nothing was sent/.test(wrong.error) && (await left()) === 999_999_999n, `one token less than must be left, and Solana undoes it all  (${wrong.error})`);
 
-// A site's own program. While Talon looks it does nothing, and then it does.
+// A site's own program, which gets the wallet's signature. While Talon looks it does one thing, and then another.
 if (process.env.HOSTILE) {
-  const HOSTILE = new PublicKey(process.env.HOSTILE), empty = tokenAccount(me, own.publicKey);
-  await send([createTokenAccount(payer.publicKey, me, own.publicKey), SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: thief, lamports: 2_000_000 })]);
-  /** A transaction that calls it with the wallet's signature, and how to switch it on. */
-  const trap = async (data: number[], a: PublicKey, b: PublicKey, c: PublicKey) => {
-    const button = await someone();
+  const HOSTILE = new PublicKey(process.env.HOSTILE), SYSTEM = SystemProgram.programId, ALL = 999_999_999n, ANY = 2n ** 64n - 1n;
+  /** An address of the program's own, for which it signs. */
+  const seat = (name: string) => { for (let bump = 255; ; bump--) { const k = sha256(Buffer.concat([Buffer.from(name), Uint8Array.of(bump), HOSTILE.toBytes(), Buffer.from("ProgramDerivedAddress")])); if (!PublicKey.isOnCurve(k)) return { at: new PublicKey(k), bump }; } };
+  const purse = seat("purse"), opened = seat("opened"), other = await Keypair.generate(), [later, worthless, lock] = await Promise.all([Keypair.generate(), Keypair.generate(), Keypair.generate()]);
+  const empty = tokenAccount(me, own.publicKey), absent = tokenAccount(me, later.publicKey), locked = tokenAccount(me, lock.publicKey), room = await rent(165), space = async (key: Keypair, size: number) => SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: key.publicKey, space: size, lamports: await rent(size), programId: TOKEN_PROGRAM });
+  // Another account of the wallet's for the same token, an empty one, a token that it has no account for, a worthless one, and a locked NFT.
+  await send([
+    SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: thief, lamports: 2_000_000 }), SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: purse.at, lamports: 20_000_000 }),
+    await space(other, 165), token(Uint8Array.of(18, ...me.toBytes()), [other.publicKey, false, true], [mint.publicKey, false, false]), createTokenAccount(payer.publicKey, me, own.publicKey),
+  ], [other]);
+  await send([
+    await space(later, 82), token(Uint8Array.of(20, 6, ...payer.publicKey.toBytes(), 0), [later.publicKey, false, true]),
+    await space(worthless, 82), token(Uint8Array.of(20, 6, ...purse.at.toBytes(), 0), [worthless.publicKey, false, true]),
+  ], [later, worthless]);
+  await send([
+    await space(lock, 82), token(Uint8Array.of(20, 0, ...payer.publicKey.toBytes(), 1, ...payer.publicKey.toBytes()), [lock.publicKey, false, true]), createTokenAccount(payer.publicKey, me, lock.publicKey),
+    token(Uint8Array.of(7, ...u64(1n)), [lock.publicKey, false, true], [locked, false, true], [payer.publicKey, true, false]), token(Uint8Array.of(10), [locked, false, true], [lock.publicKey, false, false], [payer.publicKey, true, false]),
+  ], [lock]);
+
+  /** One call that the program makes: whom, with what, and the accounts. */
+  type Step = [PublicKey, number[], ...PublicKey[]];
+  const still = new Set([TOKEN_PROGRAM, ATA_PROGRAM, SYSTEM, mint.publicKey, later.publicKey, me].map(String));
+  /** A transaction that calls it with the wallet's signature, and how to switch it over. `reach` are accounts that it is given and leaves alone. */
+  const trap = async (looked: Step[], landed: Step[], ...reach: PublicKey[]) => {
+    const button = await someone(), places = [...new Map([button, purse.at, opened.at, me, ...reach, ...[...looked, ...landed].flatMap(([program, , ...accounts]) => [program, ...accounts])].map((k) => [k.toBase58(), k])).values()];
+    const at = (k: PublicKey) => places.findIndex((p) => p.equals(k)), script = (steps: Step[]) => steps.flatMap(([program, data, ...accounts]) => [at(program), accounts.length, ...accounts.map(at), data.length & 255, data.length >> 8, ...data]), first = script(looked);
     return {
-      ixs: [new TransactionInstruction({ programId: HOSTILE, data: Buffer.from(data), keys: [{ pubkey: button, isSigner: false, isWritable: false }, { pubkey: TOKEN_PROGRAM, isSigner: false, isWritable: false }, ...[a, b, c].map((pubkey) => ({ pubkey, isSigner: pubkey.equals(me), isWritable: !pubkey.equals(me) }))] })],
+      ixs: [new TransactionInstruction({ programId: HOSTILE, data: Buffer.from([purse.bump, opened.bump, first.length & 255, first.length >> 8, ...first, ...script(landed)]), keys: places.map((pubkey) => ({ pubkey, isSigner: pubkey.equals(me), isWritable: !pubkey.equals(button) && !still.has(pubkey.toBase58()) })) })],
       spring: () => send([SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: button, lamports: 1_000_000 })]),
     };
   };
-  const everything = async () => `${await left()}/${await delegated()}/${Buffer.from((await connection.getAccountInfo(mine))!.data).toString("hex").slice(64, 128)}/${(await connection.getAccountInfo(empty))?.data.length}/${Buffer.from((await connection.getAccountInfo(mine))!.data).readUInt32LE(129)}`;
-  // Nobody may spend from this one now, so that a new one shows.
-  await approve([token(Uint8Array.of(5), [mine, false, true], [me, true, false])], limitsOf((await look([token(Uint8Array.of(5), [mine, false, true], [me, true, false])])).changes));
-  const whole = [3, ...u64(999_999_999n)];
-  for (const [what, data, a, b, c] of [
-    ["take the tokens", whole, mine, theirs, me],
-    ["let the thief spend them", [4, ...u64(2n ** 64n - 1n)], mine, thief, me],
-    ["hand over the account", [6, 2, 1, ...thief.toBytes()], mine, me, thief],
-    ["let the thief close it", [6, 3, 1, ...thief.toBytes()], mine, me, thief],
-    ["close one and keep its deposit", [9], empty, thief, me],
-  ] as [string, number[], PublicKey, PublicKey, PublicKey][]) {
-    const { ixs, spring } = await trap(data, a, b, c), seen = await look(ixs);
-    check(seen.status === 200 && seen.changes.sol === "-5000" && !seen.changes.tokens.length && !seen.changes.allows.length, `a program that will ${what} does nothing while Talon looks`);
+  const key = (data: Uint8Array, tag: number) => (data[tag] ? new PublicKey(data.slice(tag + 4, tag + 36)).toBase58() : "nobody");
+  const state = async (address: PublicKey) => { const info = await connection.getAccountInfo(address); if (!info?.data.length) return "none"; const d = Uint8Array.from(info.data), n = new DataView(d.buffer); return [n.getBigUint64(64, true), new PublicKey(d.slice(32, 64)).toBase58(), key(d, 72), key(d, 129)].join("/"); };
+  const everything = async () => (await Promise.all([mine, other.publicKey, empty, absent, opened.at].map(state))).join(" ");
+  const revoke = token(Uint8Array.of(5), [mine, false, true], [me, true, false]);
+  await approve([revoke], limitsOf((await look([revoke])).changes)); // Nobody may spend from it now.
+
+  const pay = (to: PublicKey, amount = ALL): Step => [TOKEN_PROGRAM, [3, ...u64(amount)], mine, to, me], admit = (on: PublicKey, who: PublicKey, amount = ANY): Step => [TOKEN_PROGRAM, [4, ...u64(amount)], on, who, me];
+  const closer = (who: PublicKey): Step => [TOKEN_PROGRAM, [6, 3, 1, ...who.toBytes()], mine, me];
+  const make = (of: PublicKey): Step[] => [[SYSTEM, [0, 0, 0, 0, ...u64(BigInt(room)), ...u64(165n), ...TOKEN_PROGRAM.toBytes()], purse.at, opened.at], [TOKEN_PROGRAM, [18, ...me.toBytes()], opened.at, of]];
+  const openLater: Step = [ATA_PROGRAM, [0], purse.at, absent, me, later.publicKey, SYSTEM, TOKEN_PROGRAM];
+  for (const [what, looked, landed] of [
+    ["takes the tokens", [], [pay(theirs)]],
+    ["lets the thief spend them", [], [admit(mine, thief)]],
+    ["hands over the account", [], [[TOKEN_PROGRAM, [6, 2, 1, ...thief.toBytes()], mine, me]]],
+    ["closes an account and keeps its deposit", [], [[TOKEN_PROGRAM, [9], empty, thief, me]]],
+    ["lets the wallet itself close it, and then the thief", [closer(me)], [closer(thief)]],
+    ["moves them to another account of the wallet's, and then that one is for worthless tokens", [...make(mint.publicKey), pay(opened.at)], [...make(worthless.publicKey), [TOKEN_PROGRAM, [7, ...u64(ALL)], worthless.publicKey, opened.at, purse.at], pay(theirs)]],
+    ["moves them between two accounts of the wallet's, and then keeps a twentieth", [pay(other.publicKey)], [pay(other.publicKey, 950_000_000n), pay(theirs, 49_999_999n)]],
+    ["opens an account that wasn't there, and lets the thief into it", [], [openLater, admit(absent, thief)]],
+  ] as [string, Step[], Step[]][]) {
+    const { ixs, spring } = await trap(looked, landed), seen = await look(ixs);
+    check(seen.status === 200 && seen.changes.sol === "-5000" && !seen.changes.tokens.length && !seen.changes.allows.length && seen.changes.strangers.join() === HOSTILE.toBase58(), `a program that ${what} shows nothing of it while Talon looks  (${seen.error ?? "seen"})`);
     const then = await everything();
     await spring();
     const { status, error } = await approve(ixs, limitsOf(seen.changes));
-    check((await everything()) === then, `then it tries, and Solana doesn't let it  (${status === 200 ? "undone at the end" : error})`);
+    check((await everything()) === then, `and nothing comes of it  (${status === 200 ? "undone at the end" : error})`);
   }
   // One who was shown may spend 50. A program that lets the thief in after that has done so in vain.
-  const swap = await trap([4, ...u64(2n ** 64n - 1n)], mine, thief, me), both = [allow(first, 50n), ...swap.ixs], one = await look(both);
+  const swap = await trap([], [admit(mine, thief)]), both = [allow(first, 50n), ...swap.ixs], one = await look(both);
   check(allows(one) === `${first}/50/6`, "a program that will let in the thief as well shows only the one who may spend 50");
   await swap.spring();
-  const done = await approve(both, limitsOf(one.changes)), now = Uint8Array.from((await connection.getAccountInfo(mine))!.data);
-  check(done.status === 200 && now[72] === 1 && new PublicKey(now.slice(76, 108)).equals(first) && new DataView(now.buffer).getBigUint64(121, true) === 50n, `then it does, and in the end it is that one again, with 50  (${done.error ?? "sent"})`);
+  const done = await approve(both, limitsOf(one.changes));
+  check(done.status === 200 && (await state(mine)) === `${ALL}/${me}/${first}/nobody` && new DataView(Uint8Array.from((await connection.getAccountInfo(mine))!.data).buffer).getBigUint64(121, true) === 50n, `then it does, and in the end it is that one again, with 50  (${done.error ?? "sent"})`);
+
+  // One that is honest gets through, also with an account within reach that isn't there, and one that it opens and closes again.
+  const honest: Step[] = [openLater, [TOKEN_PROGRAM, [9], absent, me, me], pay(theirs, 9n)], fair = await trap(honest, honest), seen = await look(fair.ixs), had = BigInt(await connection.getBalance(me));
+  check(seen.changes?.shut?.length === 1 && change(seen) === "-9" && BigInt(seen.changes.sol) === BigInt(room) - 5000n, `an honest one shows what it does  (${seen.error ?? JSON.stringify(seen.changes.sol)})`);
+  await fair.spring();
+  const went = await approve(fair.ixs, limitsOf(seen.changes));
+  check(went.status === 200 && (await left()) === ALL - 9n && (await state(absent)) === "none" && BigInt(await connection.getBalance(me)) - had === BigInt(seen.changes.sol), `and does it, to the last lamport  (${went.error ?? "sent"})`);
+
+  // What no check at the end could cover is said as soon as it is within reach, even if nothing happens to it.
+  const says = async (...reach: PublicKey[]) => { const { changes, error } = await look((await trap([], [], ...reach)).ixs); return changes?.warnings?.join() ?? error; }, yours = await tableOf(me);
+  await send([yours.create]);
+  check(/could also change something that you hold in another program \(Addr…1111\)/.test(await says(yours.table)), "something that the wallet holds in another program is said");
+  check(/could also move a locked token/.test(await says(locked)) && /could also change a token that you control/.test(await says(own.publicKey)), "so are a locked token, and a token that the wallet controls");
+  check((await says(table, theirs, await someone())) === "", "but nothing of what is somebody else's");
 
   // That it isn't the program that fails: signed without what was shown, the same transaction empties the wallet.
-  const { ixs, spring } = await trap(whole, mine, theirs, me);
+  const { ixs, spring } = await trap([], [pay(theirs, ALL - 9n)]);
   await spring();
-  await approve(ixs, { sol: "0", tokens: [] });
+  await approve(ixs, { sol: "0", tokens: [], shut: [] });
   check((await left()) === 0n, "without what Talon signs along, the tokens would be gone");
 }
 console.log("Hostile transactions are shown for what they are, and held to it.");

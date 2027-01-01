@@ -4,7 +4,7 @@ import { NETWORK } from "./network";
 import { derive } from "./pda";
 
 export const TOKEN_PROGRAM = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
-const ATA_PROGRAM = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+export const ATA_PROGRAM = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 export const TOKEN_ACCOUNT_SIZE = 165;
 
 /**
@@ -16,10 +16,10 @@ export const KNOWN: Record<string, { symbol: string; name: string; decimals: num
 };
 
 /** Where `owner` keeps its `mint` tokens. */
-export const tokenAccount = (owner: PublicKey, mint: PublicKey) => derive(ATA_PROGRAM, owner.toBytes(), TOKEN_PROGRAM.toBytes(), mint.toBytes());
+export const tokenAccount = (owner: PublicKey, mint: PublicKey, program = TOKEN_PROGRAM) => derive(ATA_PROGRAM, owner.toBytes(), program.toBytes(), mint.toBytes());
 
-/** Makes `owner`'s token account, if it isn't there. `payer` is a system account that signs. */
-export function createTokenAccount(payer: PublicKey, owner: PublicKey, mint: PublicKey) {
+/** Makes `owner`'s token account, if it isn't there. With `anew`, it fails if it is. `payer` is a system account that signs. */
+export function createTokenAccount(payer: PublicKey, owner: PublicKey, mint: PublicKey, anew = false) {
   return new TransactionInstruction({
     programId: ATA_PROGRAM,
     keys: [
@@ -30,7 +30,7 @@ export function createTokenAccount(payer: PublicKey, owner: PublicKey, mint: Pub
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
       { pubkey: TOKEN_PROGRAM, isSigner: false, isWritable: false },
     ],
-    data: Uint8Array.of(1), // CreateIdempotent
+    data: Uint8Array.of(anew ? 0 : 1), // Create, CreateIdempotent
   });
 }
 

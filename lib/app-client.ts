@@ -102,7 +102,7 @@ export async function signApp(wallet: Stored, instructions: TransactionInstructi
   if (!state.nonce) throw new Error("Activate this wallet before using apps.");
   if (state.sendable === 0) throw new Error(`You need ${sol(Number(NETWORK_FEE))} SOL in your wallet for the network fee.`);
   if (read && now && isWorse(now, read)) throw new Changed(now);
-  const limits = now ? limitsOf(now) : { sol: String(state.sendable), tokens: [] };
+  const limits = read && now ? limitsOf(now, read) : { sol: String(state.sendable), tokens: [], shut: [] };
   const prepared = prepareApp({ publicKey, nonce: state.nonce, validUntil, feePayer: payer, instructions, limits });
   const secret = await open();
   let signature: Uint8Array;

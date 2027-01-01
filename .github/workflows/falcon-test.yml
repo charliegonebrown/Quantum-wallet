@@ -84,3 +84,10 @@ jobs:
       # What needs no Solana either. The key on a device: damaged files, interrupted saving, a full device, passwords.
       - run: bun tests/vault.ts
       - run: bun tests/source.ts
+      # Programs of sites that mean harm, and a relayer that somebody wants to drain: against models, thousands of times.
+      - run: bun tests/effects.ts
+      - run: bun tests/cheats.ts 9000
+      - run: bun tests/cheats.ts 9000 "$GITHUB_RUN_NUMBER"
+      - run: bun tests/purse.ts
+        env:
+          NEXT_PUBLIC_RPC_URL: http://localhost:8990

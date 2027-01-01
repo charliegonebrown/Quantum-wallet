@@ -112,7 +112,7 @@ type Signer = { publicKey: Uint8Array; nonce: Uint8Array };
  * Each stops something that the vault's owner paid for. Anything that could be done again and again at the
  * relayer's cost, a wallet signs too, and repays.
  */
-const isFree = (op: VaultOp) => op.type === "cancel" || op.type === "cancelToken" || (op.type === "freeze" && op.frozen);
+export const isFree = (op: VaultOp) => op.type === "cancel" || op.type === "cancelToken" || (op.type === "freeze" && op.frozen);
 /** Signed by the recovery key and then by the wallet that repays; or by the wallet that controls the programs and the next one. */
 const withWallet = (op: VaultOp) => op.type === "recover" || (op.type === "freeze" && !op.frozen);
 
