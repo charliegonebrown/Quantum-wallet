@@ -299,8 +299,8 @@ if (process.env.HOSTILE) {
   const sum = await look([take(1n)]), then2 = stock;
   await send([SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: me, lamports: 1000 })]);
   const covered2 = await approve([take(1n)], limitsOf(sum.changes), { stock: then2 });
-  check(covered2.status === 400 && /meanwhile/.test(covered2.error), `SOL arrives while a site's transaction is on its way, and the relayer doesn't take it for the site's  (${covered2.error})`);
-  for (const { ixs, sees, before } of [unnamed, byName]) { const { status, error } = await approve(ixs, limitsOf(sees.changes), { stock: before }); check(status === 400 && /meanwhile/.test(error), `somebody opens it, and the relayer notices before it sends  (${error})`); }
+  check(covered2.status === 400 && /just changed/.test(covered2.error), `SOL arrives while a site's transaction is on its way, and the relayer doesn't take it for the site's  (${covered2.error})`);
+  for (const { ixs, sees, before } of [unnamed, byName]) { const { status, error } = await approve(ixs, limitsOf(sees.changes), { stock: before }); check(status === 400 && /just changed/.test(error), `somebody opens it, and the relayer notices before it sends  (${error})`); }
   const held2 = await approve(byName.ixs, limitsOf(byName.sees.changes), { stock: { ...byName.before, [me.toBase58()]: String(await connection.getBalance(me)), [absent.toBase58()]: "0" } });
   check(held2.status === 400 && /Solana refused/.test(held2.error) && /nobody\/nobody$/.test(await state(absent)), `if it didn't notice, Solana would  (${held2.error})`);
 

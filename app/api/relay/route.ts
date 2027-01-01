@@ -259,7 +259,7 @@ async function appTx(body: Body, request: Request) {
   await afford(key, true);
   // Talon's own notes are sent without having been looked at. They touch nothing.
   const reach = stock ? reached(instructions, account, feePayer) : [], now = stock ? await connection.getMultipleAccountsInfo(reach.map((a) => new PublicKey(a)), "confirmed") : [];
-  if (stock && hasMoved(reach.map((address, i) => ({ address, state: now[i] && { lamports: BigInt(now[i].lamports), owner: now[i].owner.toBase58(), data: now[i].data } })), account, stock)) throw new Refused("Something has changed in your wallet meanwhile, so nothing was sent. Ask for it again on the site.");
+  if (stock && hasMoved(reach.map((address, i) => ({ address, state: now[i] && { lamports: BigInt(now[i].lamports), owner: now[i].owner.toBase58(), data: now[i].data } })), account, stock)) throw new Refused("Something in your wallet has just changed, so nothing was sent. Try again.");
   try {
     return { signature: await send(built, key) };
   } catch (e) {
