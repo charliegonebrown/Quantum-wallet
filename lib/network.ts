@@ -1,7 +1,7 @@
 /**
  * Which Solana Talon is on, and everything that comes with it: the node it
  * reads, the programs it trusts, the coin it names. No other file of the app
- * names a network, or an address that only one of them has (tests/network.ts
+ * names a network, or an address that only one of them has (tests/source.ts
  * makes sure), so a Talon for mainnet is a second entry here, and can never be
  * half of each. What has to happen before that is in docs/MAINNET.md.
  */

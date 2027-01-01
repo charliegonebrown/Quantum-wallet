@@ -83,4 +83,4 @@ jobs:
       - run: PQCLEAN=vendor/pqclean bun tests/second-opinion.ts 500
       # What needs no Solana either. The key on a device: damaged files, interrupted saving, a full device, passwords.
       - run: bun tests/vault.ts
-      - run: bun tests/network.ts
+      - run: bun tests/source.ts

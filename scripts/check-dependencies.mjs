@@ -5,13 +5,17 @@
  *
  *   node scripts/check-dependencies.mjs package-lock.json programs/guard/Cargo.lock ...
  *
- * It reads npm's and Cargo's lock files, and what `gradle dependencies` prints.
+ * It reads npm's and Cargo's lock files, and what `gradle dependencies` and
+ * `cargo tree --prefix none` print.
  */
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 
 /** Reports that were looked at and don't matter here, each with the reason. */
-const SEEN = {};
+const SEEN = {
+  // In guava, which Google's browser helper brings along.
+  "GHSA-xxph-c9ww-hj94": "the classes it is about aren't in the app: the build leaves out what nothing uses",
+};
 
 const files = process.argv.slice(2);
 if (!files.length) { console.error("Usage: node scripts/check-dependencies.mjs <lock file>..."); process.exit(2); }
@@ -24,6 +28,8 @@ function packages(file) {
   if (file.endsWith("Cargo.lock")) {
     return text.split("[[package]]").slice(1).filter((p) => /^source = "registry/m.test(p)).map((p) => ["crates.io", /^name = "(.+)"$/m.exec(p)[1], /^version = "(.+)"$/m.exec(p)[1], false]);
   }
+  const crates = [...text.matchAll(/^([\w-]+) v(\d[\w.+-]*)/gm)].map(([, name, version]) => ["crates.io", name, version, false]);
+  if (crates.length) return crates;
   // +--- group:artifact:1.0 -> 1.2 (*)
   return [...text.matchAll(/^[|+\\\s-]*--- ([\w.-]+):([\w.-]+)(?::([\w.-]+))?(?: -> ([\w.-]+))?/gm)].map(([, group, artifact, asked, got]) => ["Maven", `${group}:${artifact}`, got ?? asked, false]);
 }
