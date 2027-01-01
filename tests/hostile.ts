@@ -161,9 +161,9 @@ if (process.env.HOSTILE) {
   const HOSTILE = new PublicKey(process.env.HOSTILE), SYSTEM = SystemProgram.programId, ALL = 999_999_999n, ANY = 2n ** 64n - 1n;
   /** An address of the program's own, for which it signs. */
   const seat = (name: string) => { for (let bump = 255; ; bump--) { const k = sha256(Buffer.concat([Buffer.from(name), Uint8Array.of(bump), HOSTILE.toBytes(), Buffer.from("ProgramDerivedAddress")])); if (!PublicKey.isOnCurve(k)) return { at: new PublicKey(k), bump }; } };
-  const purse = seat("purse"), opened = seat("opened"), other = await Keypair.generate(), [later, worthless, lock] = await Promise.all([Keypair.generate(), Keypair.generate(), Keypair.generate()]);
+  const purse = seat("purse"), opened = seat("opened"), other = await Keypair.generate(), [later, worthless, lock, art] = await Promise.all([Keypair.generate(), Keypair.generate(), Keypair.generate(), Keypair.generate()]);
   const empty = tokenAccount(me, own.publicKey), absent = tokenAccount(me, later.publicKey), locked = tokenAccount(me, lock.publicKey), room = await rent(165), space = async (key: Keypair, size: number) => SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: key.publicKey, space: size, lamports: await rent(size), programId: TOKEN_PROGRAM });
-  // Another account of the wallet's for the same token, an empty one, a token that it has no account for, a worthless one, and a locked NFT.
+  // Another account of the wallet's for the same token, an empty one, a token that it has no account for, a worthless one, a locked NFT, and one that the program can give and lock.
   await send([
     SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: thief, lamports: 2_000_000 }), SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: purse.at, lamports: 20_000_000 }),
     await space(other, 165), token(Uint8Array.of(18, ...me.toBytes()), [other.publicKey, false, true], [mint.publicKey, false, false]), createTokenAccount(payer.publicKey, me, own.publicKey),
@@ -176,6 +176,9 @@ if (process.env.HOSTILE) {
     await space(lock, 82), token(Uint8Array.of(20, 0, ...payer.publicKey.toBytes(), 1, ...payer.publicKey.toBytes()), [lock.publicKey, false, true]), createTokenAccount(payer.publicKey, me, lock.publicKey),
     token(Uint8Array.of(7, ...u64(1n)), [lock.publicKey, false, true], [locked, false, true], [payer.publicKey, true, false]), token(Uint8Array.of(10), [locked, false, true], [lock.publicKey, false, false], [payer.publicKey, true, false]),
   ], [lock]);
+  await send([
+    await space(art, 82), token(Uint8Array.of(20, 0, ...purse.at.toBytes(), 1, ...purse.at.toBytes()), [art.publicKey, false, true]), createTokenAccount(payer.publicKey, me, art.publicKey), createTokenAccount(payer.publicKey, purse.at, own.publicKey),
+  ], [art]);
 
   /** One call that the program makes: whom, with what, and the accounts. */
   type Step = [PublicKey, number[], ...PublicKey[]];
@@ -191,6 +194,8 @@ if (process.env.HOSTILE) {
   };
   const key = (data: Uint8Array, tag: number) => (data[tag] ? new PublicKey(data.slice(tag + 4, tag + 36)).toBase58() : "nobody");
   const state = async (address: PublicKey) => { const info = await connection.getAccountInfo(address); if (!info?.data.length) return "none"; const d = Uint8Array.from(info.data), n = new DataView(d.buffer); return [n.getBigUint64(64, true), new PublicKey(d.slice(32, 64)).toBase58(), key(d, 72), key(d, 129)].join("/"); };
+  /** The same call, but the wallet is only named in it. */
+  const unsigned = (ixs: TransactionInstruction[]) => ixs.map(({ programId, data, keys }) => new TransactionInstruction({ programId, data, keys: keys.map((k) => ({ ...k, isSigner: false })) }));
   const everything = async () => (await Promise.all([mine, other.publicKey, empty, absent, opened.at].map(state))).join(" ");
   const revoke = token(Uint8Array.of(5), [mine, false, true], [me, true, false]);
   await approve([revoke], limitsOf((await look([revoke])).changes)); // Nobody may spend from it now.
@@ -198,6 +203,10 @@ if (process.env.HOSTILE) {
   const pay = (to: PublicKey, amount = ALL): Step => [TOKEN_PROGRAM, [3, ...u64(amount)], mine, to, me], admit = (on: PublicKey, who: PublicKey, amount = ANY): Step => [TOKEN_PROGRAM, [4, ...u64(amount)], on, who, me];
   const closer = (who: PublicKey): Step => [TOKEN_PROGRAM, [6, 3, 1, ...who.toBytes()], mine, me];
   const make = (of: PublicKey): Step[] => [[SYSTEM, [0, 0, 0, 0, ...u64(BigInt(room)), ...u64(165n), ...TOKEN_PROGRAM.toBytes()], purse.at, opened.at], [TOKEN_PROGRAM, [18, ...me.toBytes()], opened.at, of]];
+  // A second and a third account of the wallet's hold 5 of the same tokens. The third is at an address of the program's.
+  const FIVE = 5_000_000n, give = (to: PublicKey) => token(Uint8Array.of(7, ...u64(FIVE)), [mint.publicKey, false, true], [to, false, true], [payer.publicKey, true, false]);
+  await send([...unsigned((await trap(make(mint.publicKey), [])).ixs), give(opened.at), give(other.publicKey)]);
+  await refused("tokens moved to where the wallet doesn't show them", [token(Uint8Array.of(3, ...u64(1n)), [mine, false, true], [other.publicKey, false, true], [me, true, false])], /doesn't show them/);
   const openLater: Step = [ATA_PROGRAM, [0], purse.at, absent, me, later.publicKey, SYSTEM, TOKEN_PROGRAM], shut = (on: PublicKey): Step => [TOKEN_PROGRAM, [9], on, me, me];
   for (const [what, looked, landed, sol = -5000n] of [
     ["takes the tokens", [], [pay(theirs)]],
@@ -205,8 +214,8 @@ if (process.env.HOSTILE) {
     ["hands over the account", [], [[TOKEN_PROGRAM, [6, 2, 1, ...thief.toBytes()], mine, me]]],
     ["closes an account and keeps its deposit", [], [[TOKEN_PROGRAM, [9], empty, thief, me]]],
     ["lets the wallet itself close it, and then the thief", [closer(me)], [closer(thief)]],
-    ["moves them to another account of the wallet's, and then that one is for worthless tokens", [...make(mint.publicKey), pay(opened.at)], [...make(worthless.publicKey), [TOKEN_PROGRAM, [7, ...u64(ALL)], worthless.publicKey, opened.at, purse.at], pay(theirs)]],
-    ["moves them between two accounts of the wallet's, and then keeps a twentieth", [pay(other.publicKey)], [pay(other.publicKey, 950_000_000n), pay(theirs, 49_999_999n)]],
+    ["empties an account of the wallet's, and makes it anew for worthless tokens", [], [[TOKEN_PROGRAM, [3, ...u64(FIVE)], opened.at, theirs, me], shut(opened.at), ...make(worthless.publicKey), [TOKEN_PROGRAM, [7, ...u64(FIVE)], worthless.publicKey, opened.at, purse.at]]],
+    ["moves them between two accounts of the wallet's, and then keeps a twentieth", [[TOKEN_PROGRAM, [3, ...u64(FIVE)], other.publicKey, mine, me]], [[TOKEN_PROGRAM, [3, ...u64(4_750_000n)], other.publicKey, mine, me], [TOKEN_PROGRAM, [3, ...u64(250_000n)], other.publicKey, theirs, me]]],
     ["opens an account that wasn't there, and lets the thief into it", [], [openLater, admit(absent, thief)]],
     ["closes an empty one, and then only pays as much as its deposit, and lets the thief into it", [shut(empty)], [[SYSTEM, [2, 0, 0, 0, ...u64(BigInt(room))], purse.at, me], admit(empty, thief)], BigInt(room) - 5000n],
   ] as [string, Step[], Step[], bigint?][]) {
@@ -217,6 +226,22 @@ if (process.env.HOSTILE) {
     const { status, error } = await approve(ixs, limitsOf(seen.changes));
     check((await everything()) === then, `and nothing comes of it  (${status === 200 ? "undone at the end" : error})`);
   }
+  // A program that only names the wallet gets no signature when it counts. While Talon looks it has one, if any instruction beside it does: so Solana has it.
+  const letThief = token(Uint8Array.of(4, ...u64(ANY)), [empty, false, true], [thief, false, false], [me, true, false]), cover = await trap([shut(empty)], [[SYSTEM, [2, 0, 0, 0, ...u64(BigInt(room))], purse.at, me]]), covered = [letThief, ...unsigned(cover.ixs)], quiet = await look(covered);
+  check(quiet.status === 200 && quiet.changes.sol === String(room - 5000) && !quiet.changes.allows.length && !quiet.changes.strangers.length, `a site's own instruction lets the thief in, and its program hides that while Talon looks  (${quiet.error ?? "seen"})`);
+  const until1 = await everything();
+  await cover.spring();
+  const outcome = await approve(covered, limitsOf(quiet.changes));
+  check(outcome.status !== 200 && (await everything()) === until1, `and nothing comes of it  (${outcome.error})`);
+  const burnt = await trap([[TOKEN_PROGRAM, [8, ...u64(9n)], tokenAccount(purse.at, own.publicKey), own.publicKey, purse.at]], []), more = token(Uint8Array.of(7, ...u64(9n)), [own.publicKey, false, true], [tokenAccount(purse.at, own.publicKey), false, true], [me, true, false]);
+  check(/could also change a token that you control/.test((await look([more, ...unsigned(burnt.ixs)])).changes?.warnings?.join() ?? ""), "more of the wallet's own token, which is only burnt again while Talon looks, is said");
+  const gift = tokenAccount(me, art.publicKey), sold = await trap([[TOKEN_PROGRAM, [7, ...u64(1n)], art.publicKey, gift, purse.at], [TOKEN_PROGRAM, [10], gift, art.publicKey, purse.at]], []);
+  check(/locked, as some NFTs are. Talon can't make sure/.test((await look([createWithdrawInstruction(me, thief, 1_000_000n), ...unsigned(sold.ixs)])).changes?.warnings?.join() ?? ""), "so is a locked NFT, which may not arrive");
+  const SOL = new PublicKey("So11111111111111111111111111111111111111112"), [mySol, theirSol] = [me, thief].map((k) => tokenAccount(k, SOL));
+  await send([createTokenAccount(payer.publicKey, me, SOL), createTokenAccount(payer.publicKey, thief, SOL), SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: mySol, lamports: 700_000 })]);
+  const uncounted = await look([token(Uint8Array.of(17), [mySol, false, true]), token(Uint8Array.of(3, ...u64(700_000n)), [mySol, false, true], [theirSol, false, true], [me, true, false])]);
+  check(!uncounted.changes?.tokens?.length && /takes SOL out/.test(uncounted.changes?.warnings?.join() ?? ""), "and SOL that somebody sent there, which no balance shows yet");
+
   // One who was shown may spend 50. A program that lets the thief in after that has done so in vain.
   const swap = await trap([], [admit(mine, thief)]), both = [allow(first, 50n), ...swap.ixs], one = await look(both);
   check(allows(one) === `${first}/50/6`, "a program that will let in the thief as well shows only the one who may spend 50");

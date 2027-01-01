@@ -57,7 +57,7 @@ function isNext(a: string, b: string) {
   const [p, q] = [KEYS.get(a), KEYS.get(b)];
   return Math.abs(a.charCodeAt(0) - b.charCodeAt(0)) <= 1 || (!!p && !!q && Math.abs(p[0] - q[0]) <= 1 && Math.abs(p[1] - q[1]) <= 1);
 }
-/** How many characters a password is worth to someone who guesses. In a word or a number each counts for less, and one of the first guesses or a walk over the keyboard counts as one in all. */
+/** How many characters a password is worth to someone who guesses. In a word or a number each counts for less, one of the first guesses or a walk over the keyboard counts as one in all, and what was there before as none. */
 function strength(password: string): number {
   const text = password.toLowerCase(), plain = text.replace(/[013457@$!]/g, (c) => SWAPPED[c]), worth = new Array<number>(password.length).fill(1);
   const only = (from: number, length: number, each: (i: number) => number) => { for (let i = 0; i < length; i++) worth[from + i] = Math.min(worth[from + i] ?? 0, each(i)); };
@@ -65,12 +65,13 @@ function strength(password: string): number {
   for (const m of text.matchAll(/\d{3,}/g)) only(m.index, m[0].length, () => 0.5);
   for (const m of plain.matchAll(GUESSED)) only(m.index, m[0].length, (i) => (i ? 0 : 1));
   for (let i = 1, from = 0; i <= text.length; i++) if (i === text.length || !isNext(text[i - 1], text[i])) { if (i - from > 2) only(from, i - from, (n) => (!n ? 1 : i - from > 3 ? 0 : 0.5)); from = i; }
+  for (let i = 1; i + 4 <= text.length; i++) if (text.indexOf(text.slice(i, i + 4)) < i) only(i, 4, () => 0);
   return worth.reduce((sum, w) => sum + w, 0);
 }
 /** What is wrong with a new password, if anything. The backup file can be guessed at offline, for years. */
 export function weakness(password: string): string {
   if (password.length < MIN_PASSWORD) return `Use at least ${MIN_PASSWORD} characters. A few random words work well.`;
-  if (new Set(password.toLowerCase()).size < 6 || /^(.{1,7})\1+$/i.test(password) || /^[\d\s!-/:-@[-`{-~]+$/.test(password) || strength(password) < 9) return "Too easy to guess. Try six random words.";
+  if (new Set(password.toLowerCase()).size < 6 || /^[\d\s!-/:-@[-`{-~]+$/.test(password) || strength(password) < 9) return "Too easy to guess. Try six random words.";
   return "";
 }
 

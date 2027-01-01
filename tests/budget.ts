@@ -42,13 +42,14 @@ const wallet = async (lamports: number) => {
 type Wallet = Awaited<ReturnType<typeof wallet>>;
 const turnOn = (app: string, w: Wallet) => relay(app, { action: "activate", publicKey: toBase64(w.publicKey) });
 const isOn = (w: Wallet) => until(async () => (await connection.getAccountInfo(w.account.address))?.data.length === ACCOUNT_SIZE, "turning a wallet on");
-/** Signs an operation of a vault and hands it to a relayer, as Talon does. */
-async function operate(app: string, op: VaultOp, ...signers: Wallet[]) {
+/** An operation of a vault, signed as Talon does it, for that relayer. */
+async function signed(app: string, op: VaultOp, ...signers: Wallet[]) {
   const { payer: feePayer } = await relay(app), validUntil = BigInt(await connection.getSlot()) + BigInt(VALID_SLOTS);
   const nonces = await Promise.all(signers.map(async (w) => (await fetchVectorAccount(connection, w.account.address)).nonce));
   const { messages } = prepareVault(readOp(op), signers.map((w, i) => ({ publicKey: w.publicKey, nonce: nonces[i] })), validUntil, feePayer);
-  return relay(app, { action: "vault", feePayer, op, validUntil: String(validUntil), signers: signers.map((w, i) => ({ publicKey: toBase64(w.publicKey), nonce: toBase64(nonces[i]), falconSignature: toBase64(falcon.sign(messages[i], w.secretKey)) })) });
+  return { action: "vault", feePayer, op, validUntil: String(validUntil), signers: signers.map((w, i) => ({ publicKey: toBase64(w.publicKey), nonce: toBase64(nonces[i]), falconSignature: toBase64(falcon.sign(messages[i], w.secretKey)) })) };
 }
+const operate = async (app: string, op: VaultOp, ...signers: Wallet[]) => relay(app, await signed(app, op, ...signers));
 /** Signs a note that a site asks for, and hands it to a relayer. */
 async function forSite(app: string, w: Wallet) {
   const { payer: feePayer } = await relay(app), validUntil = BigInt(await connection.getSlot()) + BigInt(VALID_SLOTS), { nonce } = await fetchVectorAccount(connection, w.account.address);
@@ -88,8 +89,13 @@ check(site.status === 200 && (await balance(shared.publicKey)) === held, `a site
 // An emergency doesn't wait for it.
 const asked = await operate(MAIN, { type: "requestTransfer", vault, to: other.address, amount: "5000000" }, owner);
 await until(async () => (await state()).waiting !== null, `something that waits (${asked.error ?? "sent"})`);
-const freeze = await operate(ONE, { type: "freeze", vault, frozen: true }, safe);
+const step = await signed(ONE, { type: "freeze", vault, frozen: true }, safe), rival = await signed(ONE, { type: "cancel", vault }, safe);
+const freeze = await relay(ONE, step);
 check(freeze.status === 200, `the recovery key still freezes a vault  (${freeze.error ?? "sent"})`);
+// Only one of these can go through. The others would fail on Solana, each for a fee.
+const beside = await relay(ONE, rival), copies = await Promise.all([0, 300, 600, 900, 1200].map(async (ms) => { await sleep(ms); return relay(ONE, step); }));
+check(beside.status === 429 && /on its way/.test(beside.error), `another step with the same key has to wait for it  (${beside.error})`);
+check(copies.every((c) => c.signature === freeze.signature || /frozen already/.test(c.error)), "and the same one sent again and again goes out once");
 await until(async () => (await state()).frozen, "the freeze");
 check((await state()).waiting === null && (await balance(shared.publicKey)) === held - NETWORK_FEE, "what waited is gone, for one network fee of the relayer's");
 const again = await operate(ONE, { type: "freeze", vault, frozen: true }, safe);
