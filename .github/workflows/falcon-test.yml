@@ -62,7 +62,7 @@ jobs:
   second-opinion:
     name: Talon's Falcon against its designers'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -86,8 +86,8 @@ jobs:
       - run: bun tests/source.ts
       # Programs of sites that mean harm, and a relayer that somebody wants to drain: against models, thousands of times.
       - run: bun tests/effects.ts
-      - run: bun tests/cheats.ts 9000
-      - run: bun tests/cheats.ts 9000 "$GITHUB_RUN_NUMBER"
+      # The same ones each time, and others that nobody has tried yet.
+      - run: printf '%s\n' 0 "$GITHUB_RUN_NUMBER" "1$GITHUB_RUN_ID" | xargs -P 3 -I{} bun tests/cheats.ts 9000 {}
       - run: bun tests/purse.ts
         env:
           NEXT_PUBLIC_RPC_URL: http://localhost:8990

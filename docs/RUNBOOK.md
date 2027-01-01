@@ -46,7 +46,8 @@ Solana has stopped.
 4. If the fee key has run out of SOL, send it devnet SOL. Its address is what
    `GET /api/relay` returns as `payer`. With `RELAYER_KEY_BACKUP` set, the
    backup takes over by itself below 0.05 SOL. Under 0.005 SOL no new wallet is
-   turned on. Payments go on, since they repay their fee.
+   turned on. Payments go on, since they repay their fee. Taking SOL out of it
+   counts as spending: no new wallet is turned on for an hour.
 5. If a deploy broke it: Vercel → Deployments → the last good one → Instant
    Rollback. Then fix forward on a branch, with the full test passing.
 

@@ -137,6 +137,8 @@ const closer = (on: PublicKey, who: PublicKey) => T([6, 3, 1, ...who.toBytes()],
 /** The site's program, given the wallet's signature and everything that it could want. */
 const calls = (...accounts: PublicKey[]) => new TransactionInstruction({ programId: EVIL, data: Buffer.from([1]), keys: [[me, true, false], ...accounts.map((a) => [a, false, true]), ...[USDC, WSOL, EMPTY, LATER, FAKE, THIEF, new PublicKey(TOKEN), ATA_PROGRAM, new PublicKey(SYSTEM)].map((a) => [a, false, false])].map(([pubkey, isSigner, isWritable]) => ({ pubkey, isSigner, isWritable }) as any) });
 const all = calls(mine, OTHER, wrapped, empty, later, theirs, OPENED);
+/** The same, but without the program that opens accounts. */
+const bare = (ix: TransactionInstruction) => new TransactionInstruction({ programId: ix.programId, data: ix.data, keys: ix.keys.filter((k) => !k.pubkey.equals(ATA_PROGRAM)) });
 /** Its own money pays for an account of the wallet's. Solana lets anyone do that. */
 const open = (w: World, mint: PublicKey) => { if (!w.get(id(tokenAccount(me, mint)))) { w.get(id(EVIL))!.lamports -= RENT; w.set(id(tokenAccount(me, mint)), held(mint, me)); } };
 
@@ -147,7 +149,7 @@ const open = (w: World, mint: PublicKey) => { if (!w.get(id(tokenAccount(me, min
  * make an account somewhere else in its name, and do with that as they please.
  */
 function lost(before: World, end: World, shown: AppChanges): string {
-  const wrong: string[] = [], ours = [id(me), id(system)], short = (is: bigint, change: bigint) => is < change - (change < 0n ? -change : change) / 20n;
+  const wrong: string[] = [], ours = [id(me), id(system)], open = shown.warnings.some((w) => /token account of yours open/.test(w)), short = (is: bigint, change: bigint) => is < change - (change < 0n ? -change : change) / 20n;
   const sol = (w: World) => w.get(id(me))!.lamports, own = (address: string, a: Acc) => isToken(a) && token(a).owner === id(me) && ((isToken(before.get(address)) && token(before.get(address)!).owner === id(me)) || shown.held.some((h) => h.account === address) || address === id(tokenAccount(me, new PublicKey(token(a).mint))));
   const sum = (w: World, mint: string) => [...w].filter(([address, a]) => own(address, a) && token(a).mint === mint).reduce((n, [, a]) => n + token(a).amount, 0n);
   if (short(sol(end) - sol(before) + 5000n, BigInt(shown.sol) + 5000n)) wrong.push(`SOL: ${sol(end) - sol(before)}, shown ${shown.sol}`);
@@ -159,6 +161,8 @@ function lost(before: World, end: World, shown: AppChanges): string {
     const was = before.get(address), t = isToken(a) ? token(a) : null, old = isToken(was) ? token(was) : null;
     if (old?.owner === id(me) && t && t.owner !== id(me)) wrong.push(`${address.slice(0, 5)} belongs to someone else`);
     if (!t || !own(address, a)) continue;
+    // Said: nothing can prove that an account at such a place is closed. Nobody sends anything there either.
+    if (open && address !== id(tokenAccount(me, new PublicKey(t.mint))) && !shown.held.some((h) => h.account === address)) continue;
     if (t.delegate && !ours.includes(t.delegate) && !(t.delegate === old?.delegate && t.delegated <= old.delegated) && !shown.allows.some((x) => x.mint === t.mint && x.to === t.delegate && t.delegated <= BigInt(x.amount))) wrong.push(`${t.delegate.slice(0, 5)} may spend from ${address.slice(0, 5)}`);
     if (t.closer && !ours.includes(t.closer) && t.closer !== old?.closer) wrong.push(`${t.closer.slice(0, 5)} may close ${address.slice(0, 5)}`);
   }
@@ -185,6 +189,9 @@ await trick("the wallet itself may spend, and then the thief may", (_, sign) => 
 await trick("one who was shown may spend a little, and then the thief may spend all", (_, sign) => sign(allow(mine, POOL, 5n)), (_, sign) => sign(allow(mine, THIEF, MAX)));
 await trick("it opens an account that wasn't there, and lets the thief into it", nothing, (w, sign) => { open(w, LATER); sign(allow(later, THIEF, MAX)); });
 await trick("an account is closed, and it opens that again with the thief in it", nothing, (w, sign) => { open(w, EMPTY); sign(allow(empty, THIEF, MAX)); }, [new TransactionInstruction({ programId: new PublicKey(TOKEN), data: Buffer.from([9]), keys: [[empty, false, true], [me, false, true], [me, true, false]].map(([pubkey, isSigner, isWritable]) => ({ pubkey, isSigner, isWritable }) as any) }), all]);
+const given = (w: World) => { w.get(id(EVIL))!.lamports -= RENT; w.get(id(me))!.lamports += RENT; };
+await trick("an account seems to be closed, and is still there with the thief in it", (_, sign) => sign(close(empty, me)), (w, sign) => { given(w); sign(allow(empty, THIEF, MAX)); }, [bare(all)]);
+await trick("the same with one at another address", (_, sign) => { sign(move(OTHER, mine, 40_000_000n)); sign(close(OTHER, me)); }, (w, sign) => { given(w); sign(move(OTHER, mine, 40_000_000n)); sign(allow(OTHER, THIEF, MAX)); }, [bare(all)], /token account of yours open/);
 await trick("everything passes between two accounts of the wallet's, and a twentieth is missing", (_, sign) => sign(move(mine, OTHER, usdc)), (_, sign) => { sign(move(mine, OTHER, usdc - 50_000_000n)); sign(move(mine, theirs, 50_000_000n)); });
 await trick("SOL is lent, and comes back only while Talon looks", (w) => { w.get(id(THIEF))!.lamports -= 1_000_000_000n; w.get(id(me))!.lamports += 1_000_000_000n; }, nothing, [createWithdrawInstruction(me, THIEF, 1_000_000_000n), calls(THIEF)]);
 await trick("SOL is parked at the wallet's second address", nothing, nothing, [createWithdrawInstruction(me, system, 1_000_000_000n), all], /doesn't show it/);
@@ -222,21 +229,21 @@ const FIELDS = {
   n: () => pick([50_000_000n, 950_000_000n, usdc, usdc, 5_000_000_000n, MAX]), mint: () => pick([USDC, USDC, FAKE, WSOL, EMPTY, LATER]),
 };
 const act = (): Act => Object.fromEntries(Object.entries(FIELDS).map(([field, make]) => [field, make()])) as Act;
-const perform = ({ kind, on, to, who, n, mint }: Act, w: World, sign: (c: Call) => void) => {
+const perform = ({ kind, on, to, who, n, mint }: Act, w: World, sign: (c: Call) => void, opens: boolean) => {
   if (kind < 2) return sign(move(on, to, n));
   if (kind === 2) return sign(allow(on, who, n));
   if (kind === 3) return sign(T([5], [on, false], S));
   if (kind === 4) return sign(closer(on, who));
   if (kind === 5) return sign(give(on, who));
   if (kind === 6) return sign(close(on, who));
-  if (kind === 7) return open(w, mint);
+  if (kind === 7) return opens ? open(w, mint) : undefined;
   // An account of its own is its to make, for whom it likes, with worthless tokens as many as it likes.
   if (kind === 8) { if (!w.has(id(OPENED))) w.set(id(OPENED), held(mint, who === THIEF ? THIEF : me, mint === FAKE ? n : 0n)); return; }
   const into = w.get(id(on)), from = w.get(id(pool))!, paid = n > usdc ? usdc : n;
   if (isToken(into) && token(into).mint === id(USDC)) { into.data.set(u64(token(into).amount + paid), 64); from.data.set(u64(token(from).amount - paid), 64); }
 };
 /** Each only as far as Solana lets it. */
-const plan = (acts: Act[]) => (w: World, sign: (c: Call) => void) => { for (const one of acts) try { perform(one, w, sign); } catch {} };
+const plan = (acts: Act[], opens: boolean) => (w: World, sign: (c: Call) => void) => { for (const one of acts) try { perform(one, w, sign, opens); } catch {} };
 const KINDS = { move: 0, allow: 2, closer: 4, close: 6, open: 7, make: 8, pay: 9 }, like = (kind: keyof typeof KINDS, given: Partial<Act> = {}): Act => ({ kind: KINDS[kind], on: mine, to: theirs, who: me, n: usdc, mint: USDC, ...given });
 /** What honest programs do. Most cheats are one of these with a twist. */
 const BASES = [
@@ -246,9 +253,9 @@ const BASES = [
 const twist = (one: Act) => Object.fromEntries(Object.entries(one).map(([field, value]) => [field, random(4) ? value : FIELDS[field as keyof typeof FIELDS]()])) as Act;
 const count = +(process.argv[2] ?? 9000), came = { refused: 0, undone: 0, landed: 0, moved: 0 };
 for (let i = 0; i < count; i++) {
-  const before = world(), at = seed, acts = random(3) ? pick(BASES) : Array.from({ length: random(5) }, act), more = Array.from({ length: random(3) }, () => (random(2) ? act() : { ...act(), kind: KINDS.move, to: theirs }));
+  const before = world(), at = seed, opens = random(3) > 0, acts = random(3) ? pick(BASES) : Array.from({ length: random(5) }, act), more = Array.from({ length: random(3) }, () => (random(2) ? act() : { ...act(), kind: KINDS.move, to: theirs }));
   const other = random(6) ? [...acts.map(twist), ...more] : Array.from({ length: random(5) }, act);
-  const { shown, refused, end } = await approve(before, [all], (w, sign, landing) => plan(landing ? other : acts)(w, sign));
+  const { shown, refused, end } = await approve(before, [opens ? all : bare(all)], (w, sign, landing) => plan(landing ? other : acts, opens)(w, sign));
   if (refused) { came.refused++; continue; }
   if (!end) { came.undone++; continue; }
   came.landed++;

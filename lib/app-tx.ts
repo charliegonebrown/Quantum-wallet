@@ -110,14 +110,14 @@ export function readAppIxs(raw: unknown, publicKey: Uint8Array, relayer: string)
 /**
  * What Solana says an app's transaction does to the wallet. `left` is the SOL it could still spend after it,
  * `held` its token accounts that the transaction can reach, and `allows` who may spend its tokens from then on.
- * `strangers` are programs that Talon can't read, and that get the wallet's signature. They could open a token
- * account of its own that isn't there now, and let somebody into it: `shut` has those, with the deposit for one.
+ * `strangers` are programs that Talon can't read, and that get the wallet's signature. They could leave a token
+ * account of its own open that wasn't shown, and let somebody into it: `shut` has those, with the deposit for one.
  */
 export type AppChanges = {
   sol: string;
   left: string;
   tokens: { mint: string; change: string; decimals: number }[];
-  held: { account: string; mint: string; program: string; decimals: number; before: string; after: string; frozen: boolean; spender: Spender; unclosable: boolean }[];
+  held: { account: string; mint: string; program: string; decimals: number; before: string; after: string; locked: boolean; spender: Spender; unclosable: boolean }[];
   shut: Shut[];
   allows: { mint: string; to: string; amount: string; decimals: number }[];
   strangers: string[];
@@ -149,7 +149,7 @@ export class Wont extends Error {
  */
 export async function changesOf(watched: Watched[], instructions: TransactionInstruction[], account: Account, deposits: { wallet: bigint; token: bigint }, read: (mints: string[]) => Promise<({ data: Uint8Array } | null | undefined)[]>): Promise<AppChanges> {
   const me = account.address, wallet = { vector: me.toBase58(), system: account.systemAddress.toBase58() };
-  const strangers = strangersIn(instructions, new Set([wallet.vector, wallet.system])), { sol, tokens, held, allows, refusal, warnings } = effects(watched, wallet, strangers.length > 0);
+  const strangers = strangersIn(instructions, new Set([wallet.vector, wallet.system])), { sol, tokens, held, gone, allows, refusal, warnings } = effects(watched, wallet, strangers.length > 0);
   if (refusal) throw new Wont(refusal);
   const moved = new Map<string, bigint>();
   for (const t of tokens) moved.set(t.mint, (moved.get(t.mint) ?? 0n) + t.after - t.before);
@@ -160,13 +160,19 @@ export async function changesOf(watched: Watched[], instructions: TransactionIns
   if (strangers.length) {
     const named = [...new Map(instructions.flatMap((ix) => [ix.programId, ...ix.keys.map((k) => k.pubkey)]).map((a) => [a.toBase58(), a])).values()];
     for (const a of named) if (UNSEEN[a.toBase58()]) said.add(`It could also move ${UNSEEN[a.toBase58()]} of yours, which Talon can't show. ${BEYOND}`);
-    // A token account that isn't there could be opened, and someone let into it. Only one program of Solana's does that, and it needs the token's address.
+    // A token account that isn't there at the end could be, with someone let into it. Either the program never closes it. Or it has it opened, by the one program of Solana's that does that, and which needs the token's address.
+    const at = (mint: PublicKey, program?: PublicKey) => tokenAccount(me, mint, program).toBase58(), open = new Set(gone.map((t) => t.account));
     const empty = new Map(watched.slice(2).filter(({ after }) => !after || (after.owner === SYSTEM && !after.data.length)).map(({ address, after }) => [address, after?.lamports ?? 0n]));
-    if (empty.size && named.some((a) => a.equals(ATA_PROGRAM))) for (const mint of named) {
-      const sol = empty.get(tokenAccount(me, mint).toBase58()), longer = empty.has(tokenAccount(me, mint, new PublicKey(TOKEN_2022)).toBase58());
-      if (sol !== undefined && left >= deposits.token) shut.push({ mint: mint.toBase58(), deposit: String(deposits.token > sol ? deposits.token - sol : 0n) });
-      else if (sol !== undefined || longer) said.add(`It could also open a token account of yours, and let someone else spend what arrives there. ${BEYOND}`);
+    const mints = new Map([...(named.some((a) => a.equals(ATA_PROGRAM)) ? named : []), ...gone.map((t) => new PublicKey(t.mint))].map((a) => [a.toBase58(), a]));
+    if (empty.size) for (const [address, mint] of mints) {
+      const sol = empty.get(at(mint));
+      if (empty.has(at(mint, new PublicKey(TOKEN_2022)))) open.add(at(mint, new PublicKey(TOKEN_2022)));
+      if (sol === undefined) continue;
+      if (left < deposits.token) { open.add(at(mint)); continue; }
+      open.delete(at(mint));
+      shut.push({ mint: address, deposit: String(deposits.token > sol ? deposits.token - sol : 0n) });
     }
+    if (open.size) said.add(`It could also leave a token account of yours open, and let someone else spend what arrives there. ${BEYOND}`);
   }
   return {
     sol: String(sol),
@@ -202,8 +208,8 @@ export function limitsOf(now: AppChanges, read = now): Limits {
   for (const t of now.held) { const other = most.get(t.mint); if (!other || size(t) > size(other)) most.set(t.mint, t); }
   return {
     sol: less(now.left, room(BigInt(now.sol) + NETWORK_FEE, BigInt(read.sol) + NETWORK_FEE)),
-    // The Token program does nothing with a frozen account, so nothing can be asked of it there.
-    tokens: now.held.filter((t) => !t.frozen).map((t) => ({ account: t.account, mint: t.mint, program: t.program, decimals: t.decimals, least: less(t.after, most.get(t.mint) === t ? room(changeOf(now, t.mint), changeOf(read, t.mint)) : 0n), spender: t.spender, unclosable: t.unclosable })),
+    // From a locked one nothing can be sent, also not to itself, so nothing can be asked of it.
+    tokens: now.held.filter((t) => !t.locked).map((t) => ({ account: t.account, mint: t.mint, program: t.program, decimals: t.decimals, least: less(t.after, most.get(t.mint) === t ? room(changeOf(now, t.mint), changeOf(read, t.mint)) : 0n), spender: t.spender, unclosable: t.unclosable })),
     shut: now.shut,
   };
 }

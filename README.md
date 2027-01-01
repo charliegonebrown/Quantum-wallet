@@ -89,7 +89,7 @@ from their backup file, and a new version of this app.
 | `.github/workflows/app.yml` | The whole app in a browser, the browser extension on sites that never heard of Talon, the first steps again on an iPhone's browser engine, then a load test. On a private copy of Solana, so it needs no secret and no test SOL. By hand, on live devnet |
 | `.github/workflows/android.yml` | The Android app is built, signed, put over the released one on an emulated phone, and used there. Sites and apps ask it for a wallet, and pay with it, on a private copy of Solana. A new version on `main` is then released |
 | `.github/workflows/programs.yml` | Attacks on the programs, every vault rule, and an update approved by a wallet, on a local validator |
-| `.github/workflows/falcon-test.yml` | Talon's Falcon-512 agrees with the code of Falcon's designers, and a key survives damaged files and interrupted saving |
+| `.github/workflows/falcon-test.yml` | Talon's Falcon-512 agrees with the code of Falcon's designers. A key survives damaged files and interrupted saving. And a site's transaction takes nothing that wasn't shown: known tricks, and thousands of programs made up at random |
 | `.github/workflows/verify.yml` | That devnet runs exactly this source, and who can upgrade it. Weekly |
 | `.github/workflows/site.yml` | That the live site serves exactly what this source builds. Twice a day, and after every change |
 | `.github/workflows/dependencies.yml` | No known holes in what the app and the programs are made of. Daily |

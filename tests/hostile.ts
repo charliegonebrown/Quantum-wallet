@@ -198,8 +198,8 @@ if (process.env.HOSTILE) {
   const pay = (to: PublicKey, amount = ALL): Step => [TOKEN_PROGRAM, [3, ...u64(amount)], mine, to, me], admit = (on: PublicKey, who: PublicKey, amount = ANY): Step => [TOKEN_PROGRAM, [4, ...u64(amount)], on, who, me];
   const closer = (who: PublicKey): Step => [TOKEN_PROGRAM, [6, 3, 1, ...who.toBytes()], mine, me];
   const make = (of: PublicKey): Step[] => [[SYSTEM, [0, 0, 0, 0, ...u64(BigInt(room)), ...u64(165n), ...TOKEN_PROGRAM.toBytes()], purse.at, opened.at], [TOKEN_PROGRAM, [18, ...me.toBytes()], opened.at, of]];
-  const openLater: Step = [ATA_PROGRAM, [0], purse.at, absent, me, later.publicKey, SYSTEM, TOKEN_PROGRAM];
-  for (const [what, looked, landed] of [
+  const openLater: Step = [ATA_PROGRAM, [0], purse.at, absent, me, later.publicKey, SYSTEM, TOKEN_PROGRAM], shut = (on: PublicKey): Step => [TOKEN_PROGRAM, [9], on, me, me];
+  for (const [what, looked, landed, sol = -5000n] of [
     ["takes the tokens", [], [pay(theirs)]],
     ["lets the thief spend them", [], [admit(mine, thief)]],
     ["hands over the account", [], [[TOKEN_PROGRAM, [6, 2, 1, ...thief.toBytes()], mine, me]]],
@@ -208,9 +208,10 @@ if (process.env.HOSTILE) {
     ["moves them to another account of the wallet's, and then that one is for worthless tokens", [...make(mint.publicKey), pay(opened.at)], [...make(worthless.publicKey), [TOKEN_PROGRAM, [7, ...u64(ALL)], worthless.publicKey, opened.at, purse.at], pay(theirs)]],
     ["moves them between two accounts of the wallet's, and then keeps a twentieth", [pay(other.publicKey)], [pay(other.publicKey, 950_000_000n), pay(theirs, 49_999_999n)]],
     ["opens an account that wasn't there, and lets the thief into it", [], [openLater, admit(absent, thief)]],
-  ] as [string, Step[], Step[]][]) {
+    ["closes an empty one, and then only pays as much as its deposit, and lets the thief into it", [shut(empty)], [[SYSTEM, [2, 0, 0, 0, ...u64(BigInt(room))], purse.at, me], admit(empty, thief)], BigInt(room) - 5000n],
+  ] as [string, Step[], Step[], bigint?][]) {
     const { ixs, spring } = await trap(looked, landed), seen = await look(ixs);
-    check(seen.status === 200 && seen.changes.sol === "-5000" && !seen.changes.tokens.length && !seen.changes.allows.length && seen.changes.strangers.join() === HOSTILE.toBase58(), `a program that ${what} shows nothing of it while Talon looks  (${seen.error ?? "seen"})`);
+    check(seen.status === 200 && seen.changes.sol === String(sol) && !seen.changes.tokens.length && !seen.changes.allows.length && seen.changes.strangers.join() === HOSTILE.toBase58(), `a program that ${what} shows nothing of it while Talon looks  (${seen.error ?? "seen"})`);
     const then = await everything();
     await spring();
     const { status, error } = await approve(ixs, limitsOf(seen.changes));
@@ -224,11 +225,24 @@ if (process.env.HOSTILE) {
   check(done.status === 200 && (await state(mine)) === `${ALL}/${me}/${first}/nobody` && new DataView(Uint8Array.from((await connection.getAccountInfo(mine))!.data).buffer).getBigUint64(121, true) === 50n, `then it does, and in the end it is that one again, with 50  (${done.error ?? "sent"})`);
 
   // One that is honest gets through, also with an account within reach that isn't there, and one that it opens and closes again.
-  const honest: Step[] = [openLater, [TOKEN_PROGRAM, [9], absent, me, me], pay(theirs, 9n)], fair = await trap(honest, honest), seen = await look(fair.ixs), had = BigInt(await connection.getBalance(me));
+  const honest: Step[] = [openLater, shut(absent), pay(theirs, 9n)], fair = await trap(honest, honest), seen = await look(fair.ixs), had = BigInt(await connection.getBalance(me));
   check(seen.changes?.shut?.length === 1 && change(seen) === "-9" && BigInt(seen.changes.sol) === BigInt(room) - 5000n, `an honest one shows what it does  (${seen.error ?? JSON.stringify(seen.changes.sol)})`);
   await fair.spring();
   const went = await approve(fair.ixs, limitsOf(seen.changes));
   check(went.status === 200 && (await left()) === ALL - 9n && (await state(absent)) === "none" && BigInt(await connection.getBalance(me)) - had === BigInt(seen.changes.sol), `and does it, to the last lamport  (${went.error ?? "sent"})`);
+
+  // So does one that gives away what nobody can send on, as badges are. Solana won't even send it from an account to itself, which is how Talon checks the others.
+  const T22 = new PublicKey("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"), badge = await Keypair.generate(), worn = tokenAccount(me, badge.publicKey, T22);
+  const t22 = (data: number[], ...keys: [PublicKey, boolean, boolean][]) => new TransactionInstruction({ ...token(Uint8Array.from(data), ...keys), programId: T22 });
+  await send([
+    SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: badge.publicKey, space: 170, lamports: await rent(170), programId: T22 }), t22([32], [badge.publicKey, false, true]), t22([20, 0, ...payer.publicKey.toBytes(), 0], [badge.publicKey, false, true]),
+    new TransactionInstruction({ programId: ATA_PROGRAM, data: Buffer.from([0]), keys: [[payer.publicKey, true, true], [worn, false, true], [me, false, false], [badge.publicKey, false, false], [SYSTEM, false, false], [T22, false, false]].map(([pubkey, isSigner, isWritable]) => ({ pubkey, isSigner, isWritable }) as any) }),
+    t22([7, ...u64(2n)], [badge.publicKey, false, true], [worn, false, true], [payer.publicKey, true, false]),
+  ], [badge]);
+  const itself = await look([t22([12, ...u64(1n), 0], [worn, false, true], [badge.publicKey, false, false], [worn, false, true], [me, true, false])]), off = [t22([8, ...u64(1n)], [worn, false, true], [badge.publicKey, false, true], [me, true, false])], sees = await look(off);
+  check(itself.status !== 200 && sees.changes?.tokens?.[0]?.change === "-1" && sees.changes.held[0].locked, `a badge can't be sent, and can be thrown away  (${itself.error})`);
+  const thrown = await approve(off, limitsOf(sees.changes));
+  check(thrown.status === 200 && (await connection.getAccountInfo(worn))!.data[64] === 1, `which Talon does, as it was shown  (${thrown.error ?? "sent"})`);
 
   // What no check at the end could cover is said as soon as it is within reach, even if nothing happens to it.
   const says = async (...reach: PublicKey[]) => { const { changes, error } = await look((await trap([], [], ...reach)).ixs); return changes?.warnings?.join() ?? error; }, yours = await tableOf(me);
