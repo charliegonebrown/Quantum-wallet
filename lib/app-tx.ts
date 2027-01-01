@@ -173,7 +173,7 @@ export async function changesOf(watched: Watched[], instructions: TransactionIns
   const moved = new Map<string, bigint>();
   for (const t of tokens) moved.set(t.mint, (moved.get(t.mint) ?? 0n) + t.after - t.before);
   // Who owns what it can change, as far as they are in the transaction and can't be changed themselves. One may be the wallet and others together.
-  const keys = new Set(instructions.flatMap((ix) => ix.keys.map((k) => k.pubkey.toBase58()))), owners = [...new Set(watched.flatMap((w) => ownerOf(w.before) ?? []))].filter((a) => keys.has(a) && !watched.some((w) => w.address === a));
+  const keys = new Set<string>(instructions.flatMap((ix) => ix.keys.map((k) => k.pubkey.toBase58()))), owners = [...new Set(watched.flatMap((w) => ownerOf(w.before) ?? []))].filter((a) => keys.has(a) && !watched.some((w) => w.address === a));
   // A token that the transaction makes itself is only in the simulation yet.
   const mints = [...new Set([...moved.keys(), ...held.map((t) => t.mint)])], there = await read([...mints, ...owners]), shared = there.slice(mints.length).some((a) => a && isShared(a.data, mine));
   const decimals = (mint: string) => (watched.find((w) => w.address === mint)?.after ?? there[mints.indexOf(mint)])?.data[44] ?? 0;
