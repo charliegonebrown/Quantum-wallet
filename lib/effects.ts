@@ -112,6 +112,6 @@ export function effects(watched: Watched[], wallet: { vector: string; system: st
     else if (after.lamports < before.lamports || !same(after.data, before.data)) warnings.add(`It changes something that you hold in another program (${short(before.owner)}), which Talon can't read.`);
   }
   // A deposit that comes back shows as SOL. One that may not is worth a word.
-  if (sol + NETWORK_FEE < closed) warnings.add("It closes a token account of yours. Solana holds a deposit in it, which may go to someone else.");
+  if (closed > 0n && sol + NETWORK_FEE < closed) warnings.add("It closes a token account of yours. Solana holds a deposit in it, which may go to someone else.");
   return { sol, tokens, allows, refusal, warnings: [...warnings] };
 }

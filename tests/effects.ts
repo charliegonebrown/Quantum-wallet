@@ -63,6 +63,7 @@ check(warns(token(), token({ state: 2 }), /freezes/) && quiet(at(token({ state: 
 
 // Deposits of accounts that close.
 check(warns(token({ amount: 0n }), null, /deposit/), "a closed account whose deposit goes elsewhere");
+check(quiet(me(vector(9_000_000n), vector(7_995_000n))) && quiet(me(vector(9_000n), vector(4_000n)), at(token(), token({ amount: 1n }))), "SOL or tokens that are paid, with no account closed, need no warning");
 check(quiet(at(token({ amount: 0n }), null), me(vector(0n), vector(RENT - 5_000n))), "one whose deposit comes back, less the network fee");
 check(warns(token({ amount: 0n }), plain(1n), /deposit/), "a closed account that someone put a little SOL in");
 
