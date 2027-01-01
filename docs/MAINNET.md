@@ -22,6 +22,8 @@ Whoever can change the website can change what signs. That is acceptable for tes
 
 - [ ] The code that opens the key and signs comes with the extension and the Android app, in versions that
       are built in public, signed, and don't change by themselves. The site then only shows things, and asks.
+- [ ] Every release of the two carries a proof of which source it was built from, and where (GitHub's attestations),
+      so that anyone can check a download without having to trust its maker.
 - [ ] Two-factor sign-in, with a security key or an authenticator app, on GitHub, Vercel, the domain and
       the e-mail address behind them. *The owner*
 - [ ] The rules for `main` are on (`.github/rulesets/main.json`), and a second person has to approve each
