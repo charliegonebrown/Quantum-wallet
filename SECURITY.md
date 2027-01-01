@@ -32,16 +32,19 @@ owner to approve only that one, after comparing the whole upload with it, byte f
 2. Change the receiver, amount or expiry of a signed transfer, or land it twice.
 3. Get the key from the encrypted backup without the password.
 4. Replace the on-chain programs without a Falcon-512 signature of their owner's Talon wallet.
-5. Take more from the relayer than network fees. Every transaction a wallet signs repays its own fee to the
+5. Take more from the relayer than some network fees. Every transaction a wallet signs repays its own fee to the
    relayer, inside the same signed transaction. Two steps are free: turning a wallet on, and finishing a vault's
    waiting transfer. They share a budget of 300 fees an hour, whichever server is asked, and each ends with a check
-   by Solana itself that the relayer's key still holds its reserve (`lib/budget.ts`). The recovery key's emergency
-   steps, to freeze and to cancel, are free without a budget, and can't be repeated.
+   by Solana itself that the relayer's key still holds its reserve. A transaction that passes every check and then
+   fails on Solana costs the relayer that fee too. After 2,000 of them in an hour it sends nothing more for other
+   sites, and after 8,000 nothing but emergencies (`lib/budget.ts`). The recovery key's emergency steps, to freeze
+   and to cancel, always go out, and can't be repeated.
 6. With a wallet's key alone, take more from its vault than the daily limit, or loosen
    the vault's rules without the waiting period. Two windows can meet, so up to two
    limits can go within 24 hours. The same holds for each token in it, by that token's own
    limit, which starts at nothing: until its owner sets one, all of it waits.
-7. Have a wallet sign another site's transaction that does more than its owner was shown.
+7. Have a wallet sign another site's transaction that takes more of its SOL or ordinary tokens than its owner was
+   shown, or that lets somebody into them who wasn't shown.
 
 A vault's recovery key is stronger than its owner's: whoever has the recovery file and
 its password can take the vault over, though not what is in it beyond the daily limits at once.
@@ -79,16 +82,22 @@ Connecting shares only the address. Talon first asks Solana what a transaction w
 signing anything, and shows what the wallet would lose or gain, who could spend its tokens from then
 on, and any note that it writes. Only then can its owner approve it.
 
-What was shown is signed as well (`lib/app-tx.ts`, `Limits`). The transaction ends with instructions
-of Talon's own. They fail if more has left the wallet than was shown, give or take 5%, or if one of its
-token accounts has another owner by then, or somebody new who may close it. Solana then undoes all of
-it. And they set who else may spend from an account, and how much, to what was shown. So a program that
-behaves while it is looked at, and steals when it counts, gets nothing (`tests/hostile/` is one). Talon looks
-once more when its owner says yes, and shows it again if it got worse meanwhile.
+What was shown is signed as well (`lib/app-tx.ts`, `Limits`). The transaction ends with instructions of
+Talon's own. If one of them fails, Solana undoes all of it:
 
-That covers SOL and ordinary tokens, as they were when Talon looked last. Nothing like it is possible for what a
-wallet holds in other programs, for locked tokens, as some NFTs are, and for compressed NFTs. So Talon says
-when a transaction could reach one of those, even if nothing happened to it while Solana tried.
+- So much SOL, and so much of each token, must still be there: what was shown, give or take 5%.
+- Each token account must still be the wallet's, for that very token, and nobody else may close it.
+- Who else may spend from it, and how much, is set to what was shown.
+- A token account of the wallet's that wasn't there mustn't be there now. Else somebody could be let into it,
+  for what arrives later.
+
+So a program that behaves while it is looked at, and steals when it counts, gets nothing. Talon looks once more
+when its owner says yes, and shows it again if it got worse meanwhile.
+
+That covers SOL and ordinary tokens, as they were at that last look. What a wallet keeps in other programs can't be
+held to anything. So Talon says when a program that it can't read gets the wallet's signature, and warns when something
+of the wallet's is within that program's reach: an account that names it, a locked token, as some NFTs are, a token that
+it controls, or compressed NFTs.
 
 Who asks is what the browser says, never what the message says. A site that loads
 `/connect.js` opens the window itself, and is known by `event.origin`. With the extension
@@ -164,8 +173,10 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 | `tests/upgrade.ts` | Updates approved by a wallet, a wrong one replaced, and a vault that goes on through all of it |
 | `tests/second-opinion.ts` | Talon's Falcon-512 against the C code of Falcon's designers, both ways |
 | `tests/vault.ts` | A key's files when they are damaged, or saving is interrupted at any point |
-| `tests/effects.ts`, `tests/hostile.ts` | Transactions from sites that hide something, or wait until nobody looks |
-| `tests/outside.ts`, `tests/budget.ts` | Links that lead inside, and two servers that spend from one key |
+| `tests/effects.ts`, `tests/hostile.ts` | Transactions from sites that hide something, or wait until nobody looks, on Solana |
+| `tests/cheats.ts` | The same against a model of Solana: every trick that we know of, and thousands of programs that do anything at random |
+| `tests/outside.ts` | Links that lead inside |
+| `tests/budget.ts`, `tests/purse.ts` | Two servers that spend from one key, and somebody who wants to drain it |
 | `tests/app.mjs`, `tests/safari.mjs` | The app in a browser |
 | `tests/extension.mjs`, `android/connect.mjs`, `tests/sign-in.mjs` | The extension, the phone, and sign-in notes, with sites and apps that lie |
 | `tests/source.ts` | That nothing in the source turns text into markup or code |
@@ -187,14 +198,17 @@ devnet after a deploy.
 - The preview of a site's transaction read its first 40 accounts only. With enough accounts in front, a transfer of
   all of a wallet's tokens was shown as costing nothing but the fee. It did work, in a test. So did swapping one
   delegate for another unseen, taking over stake accounts, and closing a token account with its deposit to someone else.
-- A program could behave in the preview and steal afterwards. What was shown is signed as well now. A first version
-  of that left two ways: SOL parked at the wallet's second address, and swapping somebody who may spend tokens
-  for somebody else. Neither was ever live.
+- A program could behave in the preview and steal afterwards. What was shown is signed as well now. The first versions of
+  that, which were never live, had ways around it: worthless tokens in the place of real ones, somebody else let in to
+  spend or to close, an account opened for later, a twentieth of what only moved between the wallet's own accounts, and SOL
+  left at its second address. `tests/cheats.ts` tries them all, and fails if one of those mistakes is put back.
 - The server that fetches NFT pictures checked the name in a link, not where that name leads.
-- The budget for free transactions was counted on each server alone. It is read from Solana now.
+- The budget for free transactions was counted on each server alone, and there was no end to what failed ones could cost.
+  Both are read from Solana now.
 - Switching to another wallet, or adding one, could lose the one that was in use, if the page was closed between
-  two writes.
+  two writes. And a record that Talon couldn't read was written over. It is put aside now.
 - The site's host could add a script of its own to the page (Vercel's toolbar, for people who sign in there).
+- The browser extension was released from a folder that other people's code had run beside. It is packed apart now.
 - Smaller: weak passwords, ambiguous amounts, sends to non-wallet accounts, two tabs
   creating a wallet at once, unpinned GitHub Actions, inline scripts allowed by the CSP.
 
