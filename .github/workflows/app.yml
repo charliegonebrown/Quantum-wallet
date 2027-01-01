@@ -2,8 +2,12 @@ name: App
 
 on:
   push:
+    branches: [main]
     # The Android app only opens the site, and has a test of its own.
-    paths-ignore: ["android/**", ".github/workflows/android*.yml", "scripts/*android*", "brand/**", "docs/**", "*.md"]
+    paths-ignore: &elsewhere ["android/**", ".github/workflows/android*.yml", "scripts/*android*", "brand/**", "docs/**", "*.md"]
+  pull_request:
+    branches: [main]
+    paths-ignore: *elsewhere
   workflow_dispatch:
     inputs:
       app_url:

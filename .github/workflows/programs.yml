@@ -6,7 +6,8 @@ name: Program tests
 on:
   workflow_dispatch:
   push:
-    paths:
+    branches: [main]
+    paths: &here
       - ".github/workflows/programs.yml"
       - "programs/**"
       - "tests/*.ts"
@@ -22,6 +23,9 @@ on:
       - "scripts/*.sh"
       - "scripts/check-builds.mjs"
       - "programs/locks/**"
+  pull_request:
+    branches: [main]
+    paths: *here
 
 permissions:
   contents: read

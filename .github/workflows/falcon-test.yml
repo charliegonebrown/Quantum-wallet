@@ -2,6 +2,9 @@ name: Falcon test
 
 on:
   push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -54,3 +57,29 @@ jobs:
         run: bun tests/falcon-vault.ts
       - if: failure()
         run: tail -n 100 validator.log || true
+
+  # What Talon makes and signs, against the code of Falcon's own designers.
+  second-opinion:
+    name: Talon's Falcon against its designers'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: PQClean/PQClean
+          ref: 0586a824fc0d49df0b6b6e9179d8d15d06d0974f
+          path: vendor/pqclean
+          sparse-checkout: |
+            common
+            crypto_sign/falcon-512/clean
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.2.23
+      - run: npm ci
+      - run: PQCLEAN=vendor/pqclean bun tests/second-opinion.ts 500
+      # The key on a device: damaged files, interrupted saving, a full device, passwords. No Solana either.
+      - run: bun tests/vault.ts

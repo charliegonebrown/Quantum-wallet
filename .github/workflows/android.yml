@@ -3,7 +3,11 @@ name: Android app
 # Builds the app in android/, signs it, and uses it on emulated phones.
 on:
   push:
-    paths: ["android/**", "app/connect/**", "lib/phone.ts", "lib/app-client.ts", "components/lock.tsx", "public/.well-known/assetlinks.json", ".github/workflows/android.yml", "scripts/sign-android.sh", "scripts/android-key.mjs"]
+    branches: [main]
+    paths: &here ["android/**", "app/connect/**", "lib/phone.ts", "lib/app-client.ts", "components/lock.tsx", "public/.well-known/assetlinks.json", ".github/workflows/android.yml", "scripts/sign-android.sh", "scripts/android-key.mjs"]
+  pull_request:
+    branches: [main]
+    paths: *here
   workflow_dispatch:
 
 permissions:
@@ -19,6 +23,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: gradle -p android --no-daemon --console=plain assembleRelease
+      # Everything in it that others wrote, by version, against what is known about each.
+      - run: |
+          gradle -p android --no-daemon --console=plain -q dependencies --configuration releaseRuntimeClasspath > android.txt
+          node scripts/check-dependencies.mjs android.txt
       - run: ls -la android/build/outputs/apk/release/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

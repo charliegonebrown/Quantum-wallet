@@ -1,0 +1,40 @@
+name: Gate
+
+# The one check that main asks of every change (.github/rulesets/main.json).
+# The others run only for what they are about, so main can't ask for them by
+# name: it would wait for ever for one that has nothing to do. This one always
+# runs. It waits for all that the change has set off, and passes if they do.
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ready:
+    name: ready
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Wait for every other check of this change
+        run: |
+          set -euo pipefail
+          # Time for the others to appear.
+          sleep 45
+          while true; do
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$HEAD&event=pull_request&per_page=100" --jq '.workflow_runs[] | select(.name != "Gate") | [.name, .status, .conclusion // "-", .run_number] | @tsv' | sort -t "$(printf '\t')" -k1,1 -k4,4nr | awk -F '\t' '!seen[$1]++') || { sleep 20; continue; }
+            if ! grep -q '^Falcon test' <<< "$runs"; then echo "Waiting for the checks to start"; sleep 20; continue; fi
+            if awk -F '\t' '$2 != "completed" { left = 1 } END { exit !left }' <<< "$runs"; then sleep 30; continue; fi
+            echo "$runs"
+            if awk -F '\t' '$3 != "success" && $3 != "skipped" && $3 != "neutral" { bad = 1 } END { exit bad }' <<< "$runs"; then echo "All of them passed."; exit 0; fi
+            echo "::error::A check of this change didn't pass."; exit 1
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}

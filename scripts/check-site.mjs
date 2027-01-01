@@ -50,8 +50,8 @@ const pages = [...walk("app").filter((f) => f.endsWith("/page.tsx")).map((f) => 
 /** The name of a built file, wherever one is written: in a page, a script or a style. */
 const NAME = /(?:\/_next\/)?(?:static\/(?:immutable\/)?)?(chunks|media)\/([\w.~-]+\.(?:js|css|woff2?|svg|png|ico))/g;
 const TEXT = /\.(js|css)$/;
-/** Each answer has a nonce of its own, and each build a name. */
-const plain = (html) => html.replace(/nonce="[^"]*"/g, "").replace(/\\"nonce\\":\\"[^"\\]*\\"/g, "").replace(/'nonce-[^']*'/g, "'nonce'").replace(/\?dpl=[\w-]+/g, "").replace(/\\"b\\":\\"[\w-]+\\"/g, '\\"b\\"').replace(/<!--[\w-]{21}-->/g, "").replace(/((icon|apple-icon|opengraph-image)\.(?:svg|png))\?\2\.[\w~-]+\.(?:svg|png)/g, "$1");
+/** Each answer has a nonce of its own, and each build a name. Vercel leaves out that a missing page isn't for search engines. */
+const plain = (html) => html.replace(/nonce="[^"]*"/g, "").replace(/\\"nonce\\":\\"[^"\\]*\\"/g, "").replace(/'nonce-[^']*'/g, "'nonce'").replace(/\?dpl=[\w-]+/g, "").replace(/\\"b\\":\\"[\w-]+\\"/g, '\\"b\\"').replace(/<!--[\w-]{21}-->/g, "").replace('<meta name="robots" content="noindex"/>', "").replace('[\\"$\\",\\"meta\\",null,{\\"name\\":\\"robots\\",\\"content\\":\\"noindex\\"}]', "null").replace(/((icon|apple-icon|opengraph-image)\.(?:svg|png))\?\2\.[\w~-]+\.(?:svg|png)/g, "$1");
 
 /** Everything that a site's pages lead to, with each file known by what is in it. */
 async function read(base) {

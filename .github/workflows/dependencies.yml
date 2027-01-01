@@ -1,0 +1,39 @@
+name: Dependencies
+
+# Known holes in the code that others wrote: of the app, of the three programs,
+# and of the tests' own. The Android app's are checked where it is built
+# (android.yml). Every day, since a hole is found in old code as well.
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  push:
+    branches: [main]
+    paths: &locks ["package-lock.json", "**/*Cargo.lock", "scripts/check-dependencies.mjs", ".github/workflows/dependencies.yml"]
+  pull_request:
+    branches: [main]
+    paths: *locks
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  VECTOR_COMMIT: fddfd82eff8a610cc5957167e9a39538f556e5e6
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: blueshift-gg/vector
+          ref: ${{ env.VECTOR_COMMIT }}
+          path: vendor/vector
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: |
+          cp programs/locks/vector-falcon512.Cargo.lock vendor/falcon-Cargo.lock
+          node scripts/check-dependencies.mjs package-lock.json programs/guard/Cargo.lock vendor/falcon-Cargo.lock vendor/vector/Cargo.lock
