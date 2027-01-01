@@ -42,7 +42,7 @@ export function Deposit({ wallet, vault, home, done, ...choice }: Part) {
       </div>
       <Fault>{text && amount === null ? `Enter an amount in ${symbol}.` : over && "That's more than your balance."}</Fault>
       {token && !token.known && !isCollectible(token) && <Unverified />}
-      <p className="mb-6 mt-4 text-sm text-mute">Goes from your wallet to your vault at once. {token && isCollectible(token) ? `Taking it out again waits ${span(vault.delay)}.` : waits ? `Taking any of it out again waits ${span(vault.delay)}, unless you set a daily limit for it.` : "Taking it out again follows the vault's rules."}</p>
+      <p className="mb-6 mt-4 text-sm text-mute">Goes from your wallet to your vault at once. A vault takes SOL and ordinary tokens like USDC. Token-2022 tokens would be stuck there. {token && isCollectible(token) ? `Taking it out again waits ${span(vault.delay)}.` : waits ? `Taking any of it out again waits ${span(vault.delay)}, unless you set a daily limit for it.` : "Taking it out again follows the vault's rules."}</p>
       <Sign wallet={wallet} label="Deposit" disabled={!amount || over} act={async (open) => { await signAndSend(wallet, await quote(wallet, vault.address, amount!, token), open); await done(`${formatUnits(amount!, decimals)} ${symbol} is on its way to your vault.`); }} />
     </Screen>
   );

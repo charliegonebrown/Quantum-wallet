@@ -26,6 +26,7 @@ export function SetUp({ wallet, step, go, back, done }: { wallet: Stored; step: 
         <div><p className="mb-2 text-sm text-mute">Anything bigger waits</p><Waits value={delay} onChange={setDelay} /></div></div>
       <Fault>{limit && amount === null && "Enter an amount in SOL."}</Fault>
       <p className="mt-5 text-sm text-mute">Pick a wait long enough for you to notice a theft. You can change both later, and give each token a limit of its own.</p>
+      <p className="mt-3 text-sm text-mute">A day ends 24 hours after its first payment. The limits of two days can go out close together, at the end of one and the start of the next.</p>
     </Screen>
   );
   if (step === "file" && amount) return (
