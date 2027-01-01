@@ -32,10 +32,12 @@ await send([fund(vault, 90_000_000), fund(theirs, 90_000_000), ...give(coin, vau
 await send([...give(coin, theirs, 1_000n), ...give(gem, theirs, 500n), ...give(coin, bad, 5n), ...give(gem, bad, 5n)]);
 await send([...give(coin, to, 1n), ...give(gem, to, 1n), SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: blank.publicKey, lamports: await rentOf(VAULT_SIZE), space: VAULT_SIZE, programId: program })], [blank]);
 await send([vault, theirs].flatMap((v, i) => [coin, gem].map((m) => talon.openPocket(payer.publicKey, v, m, [me, bad][i]))));
-await send([talon.limitToken(me, vault, coin, TOKENS), talon.limitToken(bad, theirs, coin, MUCH), talon.limitToken(bad, theirs, gem, MUCH)], [owner, thief]);
+// From then on, things wait for an hour: longer than this takes, so nothing that waits is ever due.
+await send([talon.limitToken(me, vault, coin, TOKENS), talon.limitToken(bad, theirs, coin, MUCH), talon.limitToken(bad, theirs, gem, MUCH), talon.requestSettings(me, vault, LIMIT, 3_600, safe), talon.requestSettings(bad, theirs, MUCH, 3_600, badSafe)], [owner, thief]);
 await sleep(75_000);
 const waits = async (v: PublicKey, m: PublicKey) => readPocket((await bytesAt(talon.pocket(v, m)))!, readVault((await bytesAt(v))!).epoch).waiting!.id;
 await send([talon.executeToken(vault, coin, await waits(vault, coin)), talon.executeToken(theirs, coin, await waits(theirs, coin)), talon.executeToken(theirs, gem, await waits(theirs, gem))]);
+await send([vault, theirs].map((v) => talon.execute(v, to, 1n)));
 await send([talon.requestTransfer(me, vault, to, 9_000_000n), talon.requestToken(me, vault, gem, to, 400n), talon.requestTransfer(bad, theirs, bad, 9_000_000n), talon.requestToken(bad, theirs, gem, bad, 400n)], [owner, thief]);
 
 // What is the victim's, and how it stood.
@@ -44,7 +46,7 @@ type State = { lamports: bigint; data: Uint8Array; owner: string } | null;
 const before: State[] = (await connection.getMultipleAccountsInfo(watched)).map((a) => a && { lamports: BigInt(a.lamports), data: Uint8Array.from(a.data), owner: a.owner.toBase58() });
 const holds = (s: State) => (s?.owner === TOKEN_PROGRAM.toBase58() && s.data.length === 165 && new PublicKey(s.data.slice(32, 64)).equals(vault) ? new DataView(s.data.buffer, s.data.byteOffset).getBigUint64(64, true) : 0n);
 const was = { vault: readVault(before[0]!.data), coin: readPocket(before[3]!.data, 0), gem: readPocket(before[4]!.data, 0), sol: before[0]!.lamports, coins: holds(before[1]), gems: holds(before[2]) };
-check(was.coins === 1_000n && was.gems === 500n && was.coin.limit === TOKENS && was.gem.limit === 0n && was.vault.waiting?.kind === "transfer" && was.gem.waiting?.kind === "transfer", "a vault with something to lose");
+check(was.coins === 1_000n && was.gems === 500n && was.vault.delay === 3_600 && was.coin.limit === TOKENS && was.gem.limit === 0n && was.vault.waiting?.kind === "transfer" && was.gem.waiting?.kind === "transfer", "a vault with something to lose");
 
 /** Solana's answer to these instructions, as if `signers` had signed: what is left of the victim's. Null if it refuses them. */
 const CLOCK = new PublicKey("SysvarC1ock11111111111111111111111111111111");
@@ -81,7 +83,7 @@ function wrong(after: State[], who: "nobody" | "owner" | "recovery"): string | n
 
 // Every instruction, on the thief's vault and on the victim's, with accounts from both and from nowhere.
 const pool = [...new Set([me, safe, bad, badSafe, to, payer.publicKey, vault, theirs, blank.publicKey, coin, gem, program, TOKEN_PROGRAM, SystemProgram.programId, CLOCK, ...[vault, theirs].flatMap((v) => [coin, gem].map((m) => talon.pocket(v, m))), ...[vault, theirs, bad, to].flatMap((w) => [coin, gem].map((m) => tokenAccount(w, m)))].map(String))].map((a) => new PublicKey(a));
-const ids = { [vault.toBase58()]: [was.vault.waiting!.id, was.gem.waiting!.id], [theirs.toBase58()]: [1n, 2n] };
+const ids = { [vault.toBase58()]: [was.vault.waiting!.id, was.gem.waiting!.id], [theirs.toBase58()]: [2n, 2n] };
 const templates = [[vault, me, safe], [theirs, bad, badSafe]].flatMap(([v, o, r]) => [coin, gem].flatMap((m) => [
   talon.create(bad, o, r, MUCH, 60), talon.spend(o, v, bad, LIMIT), talon.spend(o, v, bad, 1n), talon.requestTransfer(o, v, bad, 5n), talon.requestSettings(o, v, MUCH, 60, bad), talon.requestSettings(o, v, 1n, 60, r),
   talon.execute(v, bad, ids[v.toBase58()][0]), talon.execute(v, to, ids[v.toBase58()][0]), talon.cancel(o, v, ids[v.toBase58()][0]), talon.cancel(r, v, ids[v.toBase58()][0]), talon.freeze(r, v, true), talon.freeze(r, v, false), talon.recover(r, bad, v),
