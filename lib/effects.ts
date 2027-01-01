@@ -70,7 +70,7 @@ const readToken = (state: State) => {
 };
 
 /** Whose token account this is. Null if it is none. */
-export const ownerOf = (state: State) => readToken(state)?.owner ?? null;
+export const ownerOf = (state: State): string | null => readToken(state)?.owner ?? null;
 /** What is in an account of the wallet's: SOL in `mine`, its own two, and tokens in its token accounts. Null if it isn't the wallet's. */
 export const stockIn = (address: string, state: State, mine: Set<string>) => {
   if (mine.has(address)) return state?.lamports ?? 0n;
