@@ -11,7 +11,7 @@ import { Connection, Keypair, PublicKey, type TransactionInstruction } from "@so
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { ACCOUNT_SIZE, PROGRAM_ID, VALID_SLOTS, falconAccount, isAddress, prepareTransfer, repay } from "@/lib/account";
 import { fromBase58, fromBase64 } from "@/lib/encoding";
-import { Spent, free } from "@/lib/budget";
+import { Spent, free, heed } from "@/lib/budget";
 import { GUARD, GUARD_ERRORS, readVault } from "@/lib/guard";
 import { RPC_URL } from "@/lib/rpc";
 import { MEMOS, isSignIn, signInsIn } from "@/lib/sign-in";
@@ -241,8 +241,10 @@ async function appTx(body: Body, request: Request) {
   const built = prepared.finish([verified(body.falconSignature, prepared.messages[0], publicKey)]);
   limit(request, "app", 60);
   try {
+    await heed(key.publicKey);
     return { signature: await send(built, key) };
   } catch (e) {
+    if (e instanceof Spent) throw new Refused("Talon can't send anything for sites right now. Try again in an hour. Your own payments still work.", 429);
     if (!/simulation|instruction|custom program/i.test(String((e as Error)?.message))) throw e;
     console.error("relay:", String((e as Error).message).slice(0, 500));
     throw new Refused("Solana refused this, so nothing was sent. It may no longer do what you saw. Ask for it again on the site.");

@@ -1,8 +1,8 @@
 /**
- * What the relayer may give away in an hour. Servers come and go, and each
- * would keep a count of its own. So the count is on Solana, where all of them
- * see the same one: what the fee key holds now, against what it held an hour
- * ago. Transactions that repay their fee don't show in it.
+ * What the relayer may give away or lose in an hour. Servers come and go, and
+ * each would keep a count of its own. So the count is on Solana, where all of
+ * them see the same one: what the fee key holds now, against what it held an
+ * hour ago. Transactions that repay their fee don't show in it.
  *
  * Every free transaction also ends with a check that Solana makes itself: the
  * key must still hold at least so much. However many servers send at once,
@@ -14,6 +14,12 @@ import { RPC_URL } from "./rpc";
 
 /** Lamports in an hour: the fees of 300 transactions. */
 export const FREE_PER_HOUR = 300n * NETWORK_FEE;
+/**
+ * And what it may lose, in all, before it stops sending what sites write. Those
+ * repay their fee too, unless one passes every check and then fails, which it
+ * can do on purpose: Solana keeps the fee. People's own payments go on.
+ */
+export const LOST_PER_HOUR = 3_000n * NETWORK_FEE;
 /** Free steps leave this alone. It is for emergencies, and for paying ahead for those who repay. */
 export const RESERVE = 1_000n * NETWORK_FEE;
 
@@ -45,13 +51,23 @@ async function before(key: string): Promise<bigint> {
 const seen = new Map<string, { at: number; most: bigint }>();
 export class Spent extends Error {}
 
-/** `instructions`, which `key` pays for and nobody repays, as they may be sent. Throws `Spent` if this hour's share is gone. */
-export async function free(key: PublicKey, instructions: TransactionInstruction[]): Promise<TransactionInstruction[]> {
+/** What `key` holds now, and the most that it held within the hour. */
+async function purse(key: PublicKey) {
   const id = key.toBase58(), now = BigInt((await rpc<{ value: number }>("getBalance", [id, confirmed])).value);
   const kept = seen.get(id), known = kept && Date.now() - kept.at < 300_000 ? kept : { at: Date.now(), most: await before(id) };
   // Topped up meanwhile: what came in doesn't make this hour's share any larger.
   const most = known.most > now ? known.most : now;
   seen.set(id, { at: known.at, most });
+  return { now, most };
+}
+/** Throws `Spent` if `key` has lost too much within the hour to send more of what sites write. */
+export async function heed(key: PublicKey) {
+  const { now, most } = await purse(key);
+  if (most - now > LOST_PER_HOUR) throw new Spent("This hour's losses are as large as they may get");
+}
+/** `instructions`, which `key` pays for and nobody repays, as they may be sent. Throws `Spent` if this hour's share is gone. */
+export async function free(key: PublicKey, instructions: TransactionInstruction[]): Promise<TransactionInstruction[]> {
+  const { now, most } = await purse(key);
   const floor = most - FREE_PER_HOUR > RESERVE ? most - FREE_PER_HOUR : RESERVE;
   if (now - NETWORK_FEE < floor) throw new Spent("This hour's share of free transactions is spent");
   // To itself, so it moves nothing. But Solana refuses it, and everything with it, if the key holds less.

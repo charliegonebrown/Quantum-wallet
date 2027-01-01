@@ -6,10 +6,11 @@
  *   RPC_URL and PAYER_FILE as in tests/app.mjs. Run with bun.
  */
 import { readFileSync } from "node:fs";
-import { Connection, Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction, type TransactionInstruction } from "@solana/web3.js";
+import { Connection, Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { ACCOUNT_SIZE, NETWORK_FEE, VALID_SLOTS, falconAccount } from "../lib/account";
-import { FREE_PER_HOUR } from "../lib/budget";
+import { encodeIx, prepareApp } from "../lib/app-tx";
+import { FREE_PER_HOUR, LOST_PER_HOUR } from "../lib/budget";
 import { toBase64 } from "../lib/encoding";
 import { VAULT_SIZE, readVault } from "../lib/guard";
 import { prepareVault, program, readOp, type VaultOp } from "../lib/vault-ops";
@@ -48,6 +49,15 @@ async function operate(app: string, op: VaultOp, ...signers: Wallet[]) {
   const { messages } = prepareVault(readOp(op), signers.map((w, i) => ({ publicKey: w.publicKey, nonce: nonces[i] })), validUntil, feePayer);
   return relay(app, { action: "vault", feePayer, op, validUntil: String(validUntil), signers: signers.map((w, i) => ({ publicKey: toBase64(w.publicKey), nonce: toBase64(nonces[i]), falconSignature: toBase64(falcon.sign(messages[i], w.secretKey)) })) });
 }
+/** Signs a note that a site asks for, and hands it to a relayer. */
+async function forSite(app: string, w: Wallet) {
+  const { payer: feePayer } = await relay(app), validUntil = BigInt(await connection.getSlot()) + BigInt(VALID_SLOTS), { nonce } = await fetchVectorAccount(connection, w.account.address);
+  const instructions = [new TransactionInstruction({ programId: new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"), keys: [], data: Buffer.from("From a site") })], limits = { sol: "0", tokens: [] };
+  const { messages } = prepareApp({ publicKey: w.publicKey, nonce, validUntil, feePayer, instructions, limits });
+  const answer = await relay(app, { action: "app", feePayer, publicKey: toBase64(w.publicKey), nonce: toBase64(nonce), validUntil: String(validUntil), instructions: instructions.map(encodeIx), limits, falconSignature: toBase64(falcon.sign(messages[0], w.secretKey)) });
+  if (answer.signature) await until(async () => toBase64((await fetchVectorAccount(connection, w.account.address)).nonce) !== toBase64(nonce), "a transaction for a site");
+  return answer;
+}
 
 const rent = async (size: number) => Number(await connection.getMinimumBalanceForRentExemption(size)), deposit = await rent(ACCOUNT_SIZE);
 check((await relay(ONE)).payer === shared.publicKey.toBase58() && (await relay(TWO)).payer === shared.publicKey.toBase58(), "two servers pay with one key");
@@ -64,12 +74,23 @@ await until(async () => !!(await connection.getAccountInfo(new PublicKey(vault))
 
 // An hour's share goes, by way of servers that these two never hear of.
 await send([SystemProgram.transfer({ fromPubkey: shared.publicKey, toPubkey: payer.publicKey, lamports: Number(FREE_PER_HOUR) })], shared);
-const second = await wallet(deposit), held = await balance(shared.publicKey);
+const second = await wallet(deposit);
+let held = await balance(shared.publicKey);
 for (const [app, which] of [[ONE, "the server that was asked before"], [TWO, "one that was never asked"]]) {
   const { status, error } = await turnOn(app, second);
   check(status === 429 && /busy/.test(error), `the hour's share is spent: ${which} says so  (${error})`);
 }
 check((await balance(shared.publicKey)) === held, "and nothing more was spent");
+
+// Sites' transactions repay their fee, so they go on. Ones that fail on purpose don't, and that has an end too.
+const site = await forSite(ONE, other);
+check(site.status === 200 && (await balance(shared.publicKey)) === held, `a site's transaction still goes out, and repays its fee  (${site.error ?? "sent"})`);
+await send([SystemProgram.transfer({ fromPubkey: shared.publicKey, toPubkey: payer.publicKey, lamports: Number(LOST_PER_HOUR) })], shared);
+held = await balance(shared.publicKey);
+for (const app of [ONE, TWO]) {
+  const { status, error } = await forSite(app, other);
+  check(status === 429 && /for sites right now/.test(error), `after large losses, no more of them  (${error})`);
+}
 
 // An emergency doesn't wait for it.
 const asked = await operate(MAIN, { type: "requestTransfer", vault, to: other.address, amount: "5000000" }, owner);
@@ -90,7 +111,7 @@ await until(async () => !(await state()).frozen, "the thaw");
 const moved = await operate(ONE, { type: "recover", vault }, safe, other);
 check(moved.status === 200, `and it moves the vault to that wallet  (${moved.error ?? "sent"})`);
 await until(async () => (await state()).owner === other.address, "the move");
-check((await balance(shared.publicKey)) === held - NETWORK_FEE, "both fees came back: the relayer paid for the freeze alone");
+check((await balance(shared.publicKey)) === held - NETWORK_FEE, "what people do themselves went on all the while, and repaid its fee: the relayer paid for the freeze alone");
 
 // The last word is Solana's: a free transaction says what must be left, and fails if it isn't.
 const all = await balance(payer.publicKey);
