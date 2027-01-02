@@ -164,6 +164,7 @@ async function test() {
   const says = (words: string, by = next, as = address) => signMessage({ address: as, publicKey: toBase64(by.publicKey) } as Parameters<typeof signMessage>[0], words, async () => by.secretKey.slice());
   await send(wallet.initialize(payer.publicKey));
   const other = random();
+  await send(falconAccount(other.publicKey).initialize(payer.publicKey));
   await refused("handing over on another wallet's word", async () => give(keys, address, ["guard"], await says(PLEDGE, other, falconAccount(other.publicKey).address.toBase58())));
   await refused("on words that say something else", async () => give(keys, address, ["guard"], await says("Hello")));
   await refused("on words changed after signing", async () => give(keys, address, ["guard"], (await says("I will approve nothing")).replace("I will approve nothing", PLEDGE)));
