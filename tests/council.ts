@@ -160,8 +160,8 @@ await done(second, await asked(swap.index));
 { const c = await now(); check(voters(c).sort().join() === [owner, second, fresh].map(id).sort().join() && c.needs === 2 && c.waits === WAITS && c.members.length === 4 && c.members.find((m) => m.address === id(fresh))?.may === EVERYTHING, "it has the vote now, and the lost one has none. Nothing else has changed"); }
 check(!(await councilNow(at, true)).proposals.some((p) => p.index === open.index), "what was open before that is void");
 await refused("a vote on it", () => say(owner, { ...open, given: open.given.slice(2) }, "approve"), STALE);
-await refused("the lost wallet voting on something new", async () => say(third, await sneak({ kind: "discard", upload: other }), "approve"), NOT_A_MEMBER);
-const last = await asked();
+const last = await sneak({ kind: "discard", upload: other });
+await refused("the lost wallet voting on something new", () => say(third, last, "approve"), NOT_A_MEMBER);
 await refused("a vote signed for the council as it was before", () => say(fresh, { ...last, given: [...open.given.slice(0, 2), last.given[2]] }, "approve"), OTHERWISE);
 await say(fresh, last, "approve"); await say(second, last, "approve");
 console.log(script(["show"]).split("\n").map((l) => `      ${l}`).join("\n"));

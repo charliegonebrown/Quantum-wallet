@@ -1,6 +1,5 @@
 "use client";
 /** What the vault's screens share. */
-import { useEffect, useState } from "react";
 import { isCollectible } from "@/components/token-row";
 import { span } from "@/components/ui";
 import type { Token } from "@/lib/chain";
@@ -12,7 +11,6 @@ import { short } from "@/lib/wallet";
 
 export const message = (e: unknown) => (e as Error).message;
 export const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-export const useNow = () => { const [now, setNow] = useState(() => Date.now() / 1000); useEffect(() => { const t = setInterval(() => setNow(Date.now() / 1000), 1000); return () => clearInterval(t); }, []); return now; };
 
 /** One of the forms on a vault. `asset` is the token it is about: empty for SOL. */
 export type Part = {

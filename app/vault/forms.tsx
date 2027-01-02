@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Sign } from "@/components/sign";
 import { AssetField, TokenPicker } from "@/components/token-picker";
 import { isCollectible } from "@/components/token-row";
-import { AddressBlock, Avatar, Fault, Field, Notice, Screen, span } from "@/components/ui";
+import { AddressBlock, Avatar, Fault, Field, Notice, Screen, span, useNow } from "@/components/ui";
 import { isAddress } from "@/lib/account";
 import { minimumTo, type Token } from "@/lib/chain";
 import { useContacts } from "@/lib/contacts";
@@ -13,7 +13,7 @@ import { useHidden } from "@/lib/hidden";
 import { formatUnits, parseUnits, plainUnits } from "@/lib/units";
 import { actOnVault, limitToken, sendToken } from "@/lib/vault-client";
 import { quote, signAndSend, sol, useTokens, useWalletState } from "@/lib/wallet";
-import { SOL, Waits, nameOf, rulesOf, useNow, type Part } from "./parts";
+import { SOL, Waits, nameOf, rulesOf, type Part } from "./parts";
 
 const Max = ({ onClick }: { onClick: () => void }) => <button type="button" onClick={onClick} className="min-h-11 px-3 text-sm font-semibold text-silver">Max</button>;
 const Unverified = () => <div className="mt-3"><Notice>This token is unverified. Anyone can make one and call it anything.</Notice></div>;

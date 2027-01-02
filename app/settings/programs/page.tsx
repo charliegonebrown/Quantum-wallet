@@ -1,6 +1,7 @@
 "use client";
-/** For the wallet that controls Talon's programs: new versions to approve or decline, and passing control on. */
+/** Who may change Talon's programs, and what is on its way. For those who may: new versions to approve or decline, and passing control on. */
 import { useCallback, useEffect, useState } from "react";
+import { Deciders, ProposalCard, titles } from "@/components/council";
 import { Gate } from "@/components/gate";
 import { Sign } from "@/components/sign";
 import { Avatar, Btn, Fault, Field, Icon, Loading, Notice, Screen, Sheet } from "@/components/ui";
@@ -14,7 +15,6 @@ import { short, useWallets } from "@/lib/wallet";
 
 export default function Page() { return <Gate>{(wallet) => <Programs key={wallet.address} wallet={wallet} />}</Gate>; }
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const titles = (names: ProgramName[]) => names.map((n) => PROGRAMS[n].title.toLowerCase()).join(", ").replace(/, ([^,]+)$/, " and $1");
 
 function Programs({ wallet }: { wallet: Stored }) {
   const { step, go, back, home } = useSteps<"home" | "move">("home");
@@ -24,16 +24,20 @@ function Programs({ wallet }: { wallet: Stored }) {
   // A new version starts working a moment after it goes live.
   const done = async (text: string) => { setNote(text); if (step !== "home") home(); await pause(2500); await Promise.all([refresh(), look()]); };
   if (!value) return <Screen title="Program updates" back="/settings">{error ? <p className="text-mute">{error}</p> : <Loading rows={3} label="Asking Solana" />}</Screen>;
-  const { mine, uploads } = value, waiting = ready(value), others = uploads.filter((u) => !waiting.some((w) => w.address === u.address));
+  const { mine, uploads, council, proposals } = value, waiting = ready(value), others = uploads.filter((u) => !waiting.some((w) => w.address === u.address)), coming = [...waiting.map((u) => u.program), ...proposals.map((p) => p.change?.kind === "update" && p.change.program)];
+  const intro = mine.length ? `Talon's ${titles(mine)} ${mine.length > 1 ? "programs" : "program"} on Solana can't change without this wallet. New versions wait here until you approve them.`
+    : council?.has.length ? `Nobody can change Talon's ${titles(council.has)} ${council.has.length > 1 ? "programs" : "program"} on Solana alone.${proposals.length ? "" : " Nothing is on its way."}`
+    : "Another key controls Talon's programs, so there is nothing for this wallet to approve.";
   return (
     <Screen title="Program updates" back="/settings">
-      <p className="mb-4 text-silver">{mine.length ? `Talon's ${titles(mine)} ${mine.length > 1 ? "programs" : "program"} on Solana can't change without this wallet. New versions wait here until you approve them.` : "Another key controls Talon's programs, so there is nothing for this wallet to approve."}</p>
+      <p className="mb-4 text-silver">{intro}</p>
       {note && <p role="status" className="mb-4 px-1 text-sm text-silver">{note}</p>}
-      <div className="space-y-3">{waiting.map((u) => <UploadCard key={u.address} wallet={wallet} upload={u} done={done} />)}{mine.length > 0 && others.map((u) => <UploadCard key={u.address} wallet={wallet} upload={{ ...u, program: null }} done={done} />)}</div>
+      <div className="space-y-3">{proposals.map((p) => <ProposalCard key={p.index} wallet={wallet} updates={value} proposal={p} done={done} />)}{waiting.map((u) => <UploadCard key={u.address} wallet={wallet} upload={u} done={done} />)}{mine.length > 0 && others.map((u) => <UploadCard key={u.address} wallet={wallet} upload={{ ...u, program: null }} done={done} />)}</div>
       <ul className="mt-3 divide-y divide-line/60 rounded-[24px] bg-panel px-5">{PROGRAM_NAMES.map((name) => (
         <li key={name} className="flex items-center gap-4 py-4"><span className="min-w-0 flex-1"><span className="block font-medium">{PROGRAMS[name].title}</span><span className="block text-sm text-mute">{PROGRAMS[name].what}</span></span>
-          <span className="shrink-0 text-sm text-mute">{live === null ? "Checking…" : live.includes(name) ? "Up to date" : waiting.some((u) => u.program === name) ? "Update waiting" : "Update coming"}</span></li>
+          <span className="shrink-0 text-sm text-mute">{live === null ? "Checking…" : live.includes(name) ? "Up to date" : coming.includes(name) ? "Update waiting" : "Update coming"}</span></li>
       ))}</ul>
+      {council && <Deciders council={council} wallet={wallet} />}
       {mine.length > 0 && <div className="mt-3 space-y-3"><Notice quiet>Keep this wallet&apos;s backup in two places. Without it, nobody can update {mine.length > 1 ? "these programs" : "this program"} again.</Notice><Btn kind="ghost" onClick={() => { setNote(""); go("move"); }}>Move control to another wallet</Btn></div>}
       {step === "move" && <Move wallet={wallet} programs={mine} close={back} done={done} />}
     </Screen>

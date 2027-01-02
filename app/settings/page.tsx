@@ -10,13 +10,13 @@ import { NETWORK } from "@/lib/network";
 import { hasPasskey } from "@/lib/passkey";
 import { setPrivate, usePrivate } from "@/lib/private";
 import { supportLink } from "@/lib/support";
-import { ready, useUpdates } from "@/lib/updates";
+import { hasSay, useUpdates, waitingFor } from "@/lib/updates";
 import { lockAfter, lockNow, type Stored } from "@/lib/vault";
 import { short, useWallets } from "@/lib/wallet";
 
 export default function Page() { return <Gate>{(wallet) => <Settings wallet={wallet} />}</Gate>; }
 function Settings({ wallet }: { wallet: Stored }) {
-  const wallets = useWallets(), hide = usePrivate(), updates = useUpdates(wallet.address).value;
+  const wallets = useWallets(), hide = usePrivate(), updates = useUpdates(wallet.address).value, waits = updates ? waitingFor(updates, wallet.address).length : 0, say = hasSay(updates, wallet.address);
   const [local, setLocal] = useState<{ lock: number; finger: boolean; apps: number; installed: boolean } | null>(null);
   useEffect(() => setLocal({ lock: lockAfter(), finger: hasPasskey(wallet.address), apps: readSites().filter((s) => s.address === wallet.address).length, installed: isInstalled() }), [wallet.address]);
   return (
@@ -42,7 +42,7 @@ function Settings({ wallet }: { wallet: Stored }) {
       </Section>
       <Section title="Talon">
         <Row icon="globe" label="Network" value={`Solana ${NETWORK.name}`} href="/settings/network" />
-        {!!updates?.mine.length && <Row icon="cube" label="Program updates" value={ready(updates).length ? `${ready(updates).length} waiting` : "None waiting"} href="/settings/programs" />}
+        {(say || updates?.council) && <Row icon="cube" label="Program updates" value={waits ? `${waits} waiting` : updates!.proposals.some((p) => p.state === "approved") ? "On its way" : say ? "None waiting" : undefined} href="/settings/programs" />}
         <Row icon="phone" label="Install Talon" value={local ? (local.installed ? "Installed" : "Not installed") : ""} href="/settings/install" />
         <Row icon="mail" label="Contact support" href={supportLink()} />
         <Row icon="info" label="About Talon" href="/about" />

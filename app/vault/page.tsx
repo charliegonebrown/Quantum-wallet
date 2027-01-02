@@ -4,7 +4,7 @@ import { Big } from "@/components/balance-card";
 import { Gate } from "@/components/gate";
 import { Sign } from "@/components/sign";
 import { isCollectible } from "@/components/token-row";
-import { Btn, Coin, Fault, Icon, Loading, Notice, Screen, Sheet, span } from "@/components/ui";
+import { Btn, Coin, Fault, Icon, Loading, Notice, Screen, Sheet, span, useNow } from "@/components/ui";
 import { useSteps } from "@/lib/back";
 import { leftToday } from "@/lib/guard";
 import { useHidden } from "@/lib/hidden";
@@ -14,7 +14,7 @@ import type { Stored } from "@/lib/vault";
 import { actOnVault, finishWaiting, useVaults, type FoundVault, type VaultToken } from "@/lib/vault-client";
 import { short } from "@/lib/wallet";
 import { Deposit, Rules, Spend } from "./forms";
-import { Lost, Rows, message, nameOf, pause, rulesOf, useNow, waitsIn } from "./parts";
+import { Lost, Rows, message, nameOf, pause, rulesOf, waitsIn } from "./parts";
 import { Recover } from "./recover";
 import { SetUp, type SetUpStep } from "./set-up";
 

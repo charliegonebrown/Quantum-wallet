@@ -115,7 +115,7 @@ export function Quantum() {
     <ul className="divide-y divide-line/60 rounded-[24px] bg-panel px-5">
       {row(true, "Spending your SOL", "Needs your Falcon-512 signature, checked on chain.")}
       {row(true, "Key on this device", "Encrypted with AES-256. Only as strong as your password.")}
-      {row(control === "locked" || control === "falcon", "The programs holding your SOL", control === undefined ? "Checking on chain…" : control === null ? "Couldn't check right now." : control === "locked" ? "Locked forever. Nobody can change their rules." : control === "falcon" ? "Only this app's maintainer can update them, with a Falcon-512 signature. No ordinary key can." : "An ordinary key can still replace them, so this wallet isn't fully quantum-safe yet.")}
+      {row(!!control && control !== "ordinary", "The programs holding your SOL", control === undefined ? "Checking on chain…" : control === null ? "Couldn't check right now." : control === "locked" ? "Locked forever. Nobody can change their rules." : control === "shared" ? "Nobody can change them alone. Several wallets have to approve it, each with a Falcon-512 signature, and then it waits for everyone to see." : control === "falcon" ? "Only this app's maintainer can update them, with a Falcon-512 signature. No ordinary key can." : "An ordinary key can still replace them, so this wallet isn't fully quantum-safe yet.")}
       {row(false, "Solana itself", "Its validators still use ordinary signatures. No wallet can fix that.")}
     </ul>
   );

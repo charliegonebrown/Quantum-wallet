@@ -166,6 +166,9 @@ export const span = (seconds: number) => {
   if (seconds < 172_800) return `${Math.round(seconds / 360) / 10} h`;
   return `${Math.round(seconds / 8640) / 10} days`;
 };
+/** The time now, in seconds, for what is waiting. */
+export const useNow = () => { const [now, setNow] = useState(() => Date.now() / 1000); useEffect(() => { const t = setInterval(() => setNow(Date.now() / 1000), 1000); return () => clearInterval(t); }, []); return now; };
+export const moment = (time: number) => new Date(time * 1000).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const ago = (time: number | null) => {
   if (!time) return "Just now";
   const m = Math.floor((Date.now() / 1000 - time) / 60);
