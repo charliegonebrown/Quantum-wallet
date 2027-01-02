@@ -44,7 +44,7 @@ jobs:
           mkdir -m 700 "$keys"
           trap 'rm -rf "$keys"' EXIT
           node scripts/devnet-keys.mjs "$keys" payer guardian > /dev/null
-          unset DEVNET_PAYER # What runs below needs the files, not this.
+          unset DEVNET_PAYER # The files are enough for what runs below.
           export PAYER_FILE="$keys/payer.json" GUARDIAN_FILE="$keys/guardian.json" RPC_URL=https://api.devnet.solana.com
           read -ra programs <<< "$PROGRAMS"
           bun scripts/guardian.ts give "$WALLET" "${programs[@]}"

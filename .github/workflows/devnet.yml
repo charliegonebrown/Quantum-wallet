@@ -108,7 +108,7 @@ jobs:
           upload() { echo "upload-$(sha256sum "programs-out/$1.so" | cut -c1-16)"; }
           addresses=$(node scripts/devnet-keys.mjs "$keys" payer guardian vector falcon guard "$(upload vector)" "$(upload falcon)" "$(upload guard)")
           echo "$addresses"
-          unset DEVNET_PAYER # What runs below needs the files, not this.
+          unset DEVNET_PAYER # The files are enough for what runs below.
           trap 'rm -rf "$keys"' EXIT
           solana config set --url "$DEVNET_RPC" --keypair "$keys/payer.json" > /dev/null
           export PAYER_FILE="$keys/payer.json" GUARDIAN_FILE="$keys/guardian.json" RPC_URL="$DEVNET_RPC"
