@@ -175,6 +175,14 @@ await refused("the rent going to someone else", () => send([talon.tidyToken(vaul
 await refused("tidying some other account", () => send([swap(talon.tidyToken(vault, gem, me), 2, aside)]), 10);
 await send([talon.tidyToken(vault, gem, me)]);
 check((await held(vault, gem)) === 440n && (await pocketOf(gem))!.limit === 100n, "tidying a token that is still there does nothing");
+// SOL for the vault that somebody sends to its account for wrapped SOL, as plain SOL. The Token program doesn't count that by itself.
+const SOL = new PublicKey("So11111111111111111111111111111111111111112");
+await send([createTokenAccount(payer.publicKey, vault, SOL), talon.openPocket(payer.publicKey, vault, SOL, me), fund(tokenAccount(vault, SOL), 3_000_000)]);
+const mine = await balance(me);
+check((await held(vault, SOL)) === 0n, "SOL arrives in the vault's account for wrapped SOL, and isn't counted yet");
+await send([talon.tidyToken(vault, SOL, me)]);
+check((await balance(me)) === mine && (await held(vault, SOL)) === 3_000_000n, "tidying counts it, and gives it to nobody");
+await refused("sending it at once", () => act([owner], [talon.spendToken(me, vault, SOL, shop, 1n)]), 3);
 await run({ type: "limitToken", ...on(gem), limit: "0", open: null }, owner);
 check((await pocketOf(gem))!.limit === 0n, "a lower limit is on at once");
 

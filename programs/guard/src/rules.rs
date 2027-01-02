@@ -251,7 +251,7 @@ impl Vault {
     /// Ask for a transfer of any size. It can be done once it has waited.
     pub fn request_transfer(&mut self, signer: &Key, amount: u64, to: Key, now: i64) -> Result<(), Error> {
         self.by_owner(signer)?;
-        if amount == 0 {
+        if amount == 0 || to == [0; 32] {
             return Err(Error::BadValue);
         }
         self.wait(Waiting::Transfer { amount, to }, now)
@@ -326,9 +326,8 @@ impl Vault {
         Ok(())
     }
 
-    /// Name a new owner, at once. What the old one asked for is dropped, and
-    /// the new one starts with a spent window: taking over is no way round the
-    /// limit.
+    /// Name a new owner, at once. What the old one asked for is dropped. What
+    /// was spent today stays spent: taking over is no way round the limit.
     pub fn recover(&mut self, signer: &Key, owner: Key) -> Result<(), Error> {
         self.by_recovery(signer)?;
         check_settings(&owner, &self.recovery, self.delay)?;
@@ -595,6 +594,8 @@ mod tests {
         assert_eq!(v.spend(&SAFE, 1, ALL, 1_000), Err(Error::WrongSigner));
         assert_eq!(v.spend(&OWNER, 0, ALL, 1_000), Err(Error::BadValue));
         assert_eq!(v.request_transfer(&SAFE, 1, SHOP, 1_000), Err(Error::WrongSigner));
+        assert_eq!(v.request_transfer(&OWNER, 0, SHOP, 1_000), Err(Error::BadValue));
+        assert_eq!(v.request_transfer(&OWNER, 1, [0; 32], 1_000), Err(Error::BadValue));
         assert_eq!(v.request_settings(&OWNER, 5, MIN_DELAY - 1, SAFE, 0), Err(Error::BadValue));
         assert_eq!(v.request_settings(&OWNER, 5, MAX_DELAY + 1, SAFE, 0), Err(Error::BadValue));
         assert_eq!(v.request_settings(&OWNER, 5, DAY, OWNER, 0), Err(Error::BadValue));

@@ -19,6 +19,9 @@ use crate::{
 /// The Token program, and the one that makes each wallet's usual token accounts.
 pub const TOKEN: Address = Address::from_str_const("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 pub const USUAL: Address = Address::from_str_const("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+/// SOL as a token. An account for it can be sent plain SOL too, which the Token
+/// program counts only once it is asked to.
+const WRAPPED: Address = Address::from_str_const("So11111111111111111111111111111111111111112");
 const POCKET: &[u8] = b"token";
 const MINT_LEN: usize = 82;
 
@@ -238,6 +241,10 @@ pub fn tidy(program: &Address, accounts: &mut [AccountView], data: &[u8]) -> Pro
         return Err(Error::WrongToken.into());
     }
     if from.owned_by(&TOKEN) {
+        // Count everything first: closing would hand the rest to the owner at once, past the limit and the wait.
+        if &token.mint == WRAPPED.as_array() {
+            as_vault(&state, &token, [InstructionAccount::writable(from.address())], [from], &[17])?; // SyncNative
+        }
         // More of it came in meanwhile: that is no failure, there is just nothing to tidy.
         if held(from)? > 0 {
             return Ok(());
