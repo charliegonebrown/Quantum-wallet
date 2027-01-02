@@ -71,9 +71,9 @@ async function deposit(to: string) {
   const { finish, messages } = prepareTransfer({ publicKey: owner.publicKey, nonce: await nonceOf(owner), to, lamports: 5_000_000n, validUntil: await until(), feePayer: payer.publicKey.toBase58(), given: isVaultOf(to, maker) });
   await send(finish([falcon.sign(messages[0], owner.secretKey)]));
 }
-for (const [whose, address] of [["the thief's wallet", bad], ["a vault of the thief's", theirs]] as const) {
+for (const [where, address] of [["in the thief's wallet", bad], ["where the thief has one", theirs]] as const) {
   const seen = await vaults((method, params, result) => (ofGuard(method, params) ? result.map((a: object) => ({ ...a, pubkey: address.toBase58() })) : result));
-  check(seen.address === address.toBase58(), `the node says that the owner's vault is at ${whose}'s address`);
+  check(seen.address === address.toBase58(), `the node says that the owner's vault is ${where}`);
   await refused("a deposit there", () => deposit(seen.address));
 }
 
@@ -102,11 +102,12 @@ await refused("sending a thousand times as much", () => run({ type: "spendToken"
 async function upload(code: Uint8Array, to: PublicKey) {
   const key = await Keypair.generate(), size = UPLOAD_HEADER + code.length, by: [PublicKey, boolean, boolean] = [payer.publicKey, true, false];
   await send([SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: key.publicKey, lamports: await rentOf(size), space: size, programId: LOADER }), loader(0, [[key.publicKey, false, true], [payer.publicKey, false, false]])], [key]);
-  for (let at = 0; at < code.length; at += 3_000) {
-    const part = code.subarray(at, at + 3_000), offset = new Uint8Array(4);
-    new DataView(offset.buffer).setUint32(0, at, true);
-    await send([loader(1, [[key.publicKey, false, true], by], offset, u64(BigInt(part.length)), part)]);
-  }
+  const writes = Array.from({ length: Math.ceil(code.length / 1_000) }, (_, i) => {
+    const part = code.subarray(i * 1_000, (i + 1) * 1_000), offset = new Uint8Array(4);
+    new DataView(offset.buffer).setUint32(0, i * 1_000, true);
+    return loader(1, [[key.publicKey, false, true], by], offset, u64(BigInt(part.length)), part);
+  });
+  while (writes.length) await send(writes.splice(0, 3));
   await send([loader(4, [[key.publicKey, false, true], by, [to, false, false]])]);
   return key.publicKey.toBase58();
 }
