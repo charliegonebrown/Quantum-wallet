@@ -1,8 +1,13 @@
 {
   "guard": {
-    "size": 32672,
-    "sha256": "8139e11641b7d0964afe67fc9d810a9fb6b9e5bae7a0ee75c11c2b939e34cceb",
-    "keccak": "19aaa5b3a39ed1e2c498df08341b42542b23c1d40e75e732df749430785b770b"
+    "size": 33776,
+    "sha256": "57fb4d71065fb35fd7c2d145af44f7cd40edcfa471bd9a9b377bbd2360b704fe",
+    "keccak": "0000000000000000000000000000000000000000000000000000000000000000",
+    "news": "SOL that somebody sends to the vault as wrapped SOL now follows your limit and waiting time too.",
+    "before": {
+      "size": 32672,
+      "sha256": "8139e11641b7d0964afe67fc9d810a9fb6b9e5bae7a0ee75c11c2b939e34cceb"
+    }
   },
   "vector": {
     "size": 39608,

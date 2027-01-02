@@ -284,6 +284,8 @@ live devnet after a deploy.
 - Another site could hand the vault program to a program of its own, which could then call it as the wallet,
   within the vault's daily limit. The browser and the relayer refuse that now.
 - The lock workflow didn't compare the live programs with their source.
+- SOL that somebody sent to a vault's account for wrapped SOL, as plain SOL, wasn't counted. If that account was empty otherwise,
+  closing it gave that SOL to the vault's owner at once, past the limit and the wait. It is counted first now.
 - The preview of a site's transaction read its first 40 accounts only. With enough accounts in front, a transfer of
   all of a wallet's tokens was shown as costing nothing but the fee. It did work, in a test. So did swapping one
   delegate for another unseen, taking over stake accounts, and closing a token account with its deposit to someone else.
