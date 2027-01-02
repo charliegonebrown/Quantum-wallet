@@ -14,10 +14,9 @@ import { KNOWN } from "@/lib/token";
 import { formatUnits } from "@/lib/units";
 import type { Stored } from "@/lib/vault";
 import { NETWORK_FEE } from "@/lib/account";
-import { waitFor } from "@/lib/chain";
 import { hearPhone, leavePhone, tellPhone } from "@/lib/phone";
 import { MEMOS, isNonce, noteFor, rememberSignIn } from "@/lib/sign-in";
-import { deliver, short, useWalletState } from "@/lib/wallet";
+import { deliver, outcome, short, useWalletState } from "@/lib/wallet";
 
 type Asked = { id: string } & ({ type: "connect" } | { type: "sign-in"; nonce: string } | { type: "message" } | { type: "send"; address: string; transaction: string });
 /** Only Talon's Android app says these: an app's name, which Solana the site is on, and which of several transactions this is. */
@@ -158,9 +157,9 @@ function SignIn({ wallet, origin, host, nonce, answer }: { wallet: Stored; origi
   const no = () => answer({ error: "You declined in Talon." });
   const act = async (open: () => Promise<Uint8Array>) => {
     const note = new TransactionInstruction({ programId: new PublicKey([...MEMOS][0]), keys: [{ pubkey: new PublicKey(wallet.address), isSigner: true, isWritable: false }], data: Buffer.from(await noteFor(origin, wallet.address, nonce)) });
-    const signed = await signApp(wallet, [note], null, open), signature = await deliver(signed.body, wallet.address, signed.digest);
+    const signed = await signApp(wallet, [note], null, open), signature = await deliver(signed, wallet.address);
     if (!signature) throw new Error("The note was written, but Talon lost the receipt. Try again.");
-    if ((await waitFor(signature)) === "failed") throw new Error("Solana refused the note. Try again.");
+    if ((await outcome(signature, signed, wallet.address)) === "failed") throw new Error("Solana refused the note. Try again.");
     rememberSignIn(signature, host);
     addSite(origin, wallet.address);
     answer({ address: wallet.address, signature });
@@ -235,9 +234,9 @@ function Review({ wallet, ixs, answer, signed: tell, refuse, no }: { wallet: Sto
   const approve = async (open: () => Promise<Uint8Array>) => {
     const signed = await signApp(wallet, ixs, changes, open).catch((e) => { if (e instanceof Changed) setChanges(e.now); throw e; });
     unlock(); tell();
-    const signature = await deliver(signed.body, wallet.address, signed.digest);
+    const signature = await deliver(signed, wallet.address);
     if (!signature) throw new Error("It was sent, but Talon lost the receipt. Check your activity.");
-    setSent(true); answer({ signature });
+    setSent(true); answer({ signature }); void outcome(signature, signed, wallet.address);
   };
   const symbol = (mint: string) => KNOWN[mint]?.symbol ?? `${mint.slice(0, 4)}…${mint.slice(-4)}`;
   const sign = (v: bigint, decimals: number, s: string) => `${v > 0n ? "+" : "−"}${formatUnits(v < 0n ? -v : v, decimals)} ${s}`;

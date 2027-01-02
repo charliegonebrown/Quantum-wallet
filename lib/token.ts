@@ -1,5 +1,6 @@
 /** The Token program, for an owner that is a Falcon account. */
 import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
+import { holds, type Condition } from "./expect";
 import { NETWORK } from "./network";
 import { derive } from "./pda";
 
@@ -21,6 +22,9 @@ export function largerAccount(mint: Uint8Array): number {
 export const KNOWN: Record<string, { symbol: string; name: string; decimals: number }> = {
   [NETWORK.usdc]: { symbol: "USDC", name: "USDC", decimals: 6 },
 };
+
+/** That a token divides the way it was shown, where nothing else checks it: 1 of it could be a thousand. */
+export const decimalsAre = (mint: string, decimals: number): Condition[] => [holds(mint, 44, Uint8Array.of(decimals))];
 
 /** Where `owner` keeps its `mint` tokens. */
 export const tokenAccount = (owner: PublicKey, mint: PublicKey, program = TOKEN_PROGRAM) => derive(ATA_PROGRAM, owner.toBytes(), program.toBytes(), mint.toBytes());

@@ -6,6 +6,7 @@ import { NETWORK_FEE, isAddress, prepareTransfer, type Transfer } from "./accoun
 import { recall, remember } from "./cache";
 import { expirySlot, minimumTo, tokenAccountCost, tokens, vaultAt, waitFor, walletState, type Token, type WalletState } from "./chain";
 import { fromBase64, toBase64 } from "./encoding";
+import type { Condition } from "./expect";
 import { history, type Tx } from "./history";
 import { NETWORK } from "./network";
 import { formatUnits } from "./units";
@@ -112,12 +113,12 @@ export async function activate(wallet: Stored) {
 
 export type Quote = Omit<Transfer, "publicKey"> & { symbol: string; decimals: number };
 
-/** Everything the signature will cover, checked before it is shown for review. */
-export async function quote(wallet: Stored, to: string, amount: bigint, token?: Token): Promise<Quote> {
+/** Everything the signature will cover, checked before it is shown for review. `given` is what must be so of the receiver (lib/expect.ts). */
+export async function quote(wallet: Stored, to: string, amount: bigint, token?: Token, given?: Condition[]): Promise<Quote> {
   if (!isAddress(to)) throw new Error("Enter a valid Solana address.");
   if (to === wallet.address) throw new Error("That's your own address.");
   const [state, minimum, rent, held, validUntil, { payer }, vault] = await Promise.all([
-    walletState(wallet.address),
+    stateToSign(wallet.address),
     minimumTo(to),
     token ? tokenAccountCost(to, token.mint) : 0,
     token ? tokens(wallet.address) : [],
@@ -126,7 +127,7 @@ export async function quote(wallet: Stored, to: string, amount: bigint, token?: 
     token ? vaultAt(to) : null,
   ]);
   if (!state.nonce) throw new Error("Activate this wallet before sending.");
-  const common = { to, lamports: amount, nonce: state.nonce, validUntil, feePayer: payer };
+  const common = { to, lamports: amount, nonce: state.nonce, validUntil, feePayer: payer, given };
   if (token) {
     if (vault && !vault.takesTokens) throw new Error("That address is a vault that can't hold tokens. They would be stuck there.");
     if (amount > (held.find((t) => t.mint === token.mint)?.amount ?? 0n)) throw new Error("That's more than your balance.");
@@ -139,10 +140,17 @@ export async function quote(wallet: Stored, to: string, amount: bigint, token?: 
   return { ...common, symbol: "SOL", decimals: 9 };
 }
 
-/** A transfer signed and not yet sent. */
-export type Signed = { body: Record<string, unknown>; digest: Uint8Array };
+/** Something signed and not yet sent. `what` it is, to say what became of it. */
+export type Signed = { body: Record<string, unknown>; digest: Uint8Array; what?: string };
 /** What Solana says a transfer will change, in lamports and the token's units. */
 export type Change = { who: "you" | "them"; lamports: string; units?: string };
+
+/** A transfer in a request: everything about it but who signs, and when. */
+const asked = ({ to, lamports, feePayer, token }: Quote) => ({ feePayer, to, lamports: lamports.toString(), ...(token && { token: { ...token, rent: token.rent.toString() } }) });
+
+/** Asks Solana what a transfer would do. Nothing is signed for that: whoever had it signed could send it, and its owner may still change their mind. */
+export const checkTransfer = async (wallet: Stored, q: Quote) =>
+  (await relay<{ changes: Change[] }>({ action: "check", publicKey: wallet.publicKey, ...asked(q) })).changes;
 
 export async function signTransfer(wallet: Stored, q: Quote, open: () => Promise<Uint8Array>): Promise<Signed> {
   const publicKey = fromBase64(wallet.publicKey, 897);
@@ -156,22 +164,18 @@ export async function signTransfer(wallet: Stored, q: Quote, open: () => Promise
   }
   return {
     digest: prepared.digest,
+    what: `Your payment of ${formatUnits(q.lamports, q.decimals)} ${q.symbol} to ${short(q.to)}`,
     body: {
       action: "send",
-      feePayer: q.feePayer,
       publicKey: wallet.publicKey,
-      to: q.to,
-      lamports: q.lamports.toString(),
+      ...asked(q),
+      given: q.given ?? [],
       validUntil: q.validUntil.toString(),
       nonce: toBase64(q.nonce),
       falconSignature: toBase64(signature),
-      ...(q.token && { token: { ...q.token, rent: q.token.rent.toString() } }),
     },
   };
 }
-
-/** Asks Solana what the signed transfer would do. Sends nothing. */
-export const checkTransfer = async (signed: Signed) => (await relay<{ changes: Change[] }>({ ...signed.body, preview: true })).changes;
 
 /** Whether Solana's answer is exactly what was reviewed: anything else is a reason to stop. */
 export function matches(q: Quote, changes: Change[]) {
@@ -185,30 +189,51 @@ export function matches(q: Quote, changes: Change[]) {
   return you.units === (-q.lamports).toString() && them.units === amount && you.lamports === (-q.token.rent - fee).toString() && them.lamports === "0";
 }
 
-export const sendSigned = (wallet: Stored, signed: Signed) => deliver(signed.body, wallet.address, signed.digest);
-
 /**
  * Signs and sends. `open` gives the Falcon key, from a password or a
  * fingerprint. Returns the transaction, or null if it landed but its signature
  * got lost on the way back.
  */
 export async function signAndSend(wallet: Stored, q: Quote, open: () => Promise<Uint8Array>): Promise<string | null> {
-  return sendSigned(wallet, await signTransfer(wallet, q, open));
+  return deliver(await signTransfer(wallet, q, open), wallet.address);
 }
 
 /** Sends what is signed, and finds out what happened if the answer gets lost. */
-export async function deliver(body: object, address: string, digest: Uint8Array): Promise<string | null> {
+export async function deliver(signed: Signed, address: string): Promise<string | null> {
+  // Once it lands, its digest is the account's nonce.
+  const landed = async () => { const state = await walletState(address).catch(() => null); return !!state?.nonce && toBase64(state.nonce) === toBase64(signed.digest); };
   try {
-    return (await relay<{ signature: string }>(body)).signature;
+    return (await relay<{ signature: string }>(signed.body)).signature;
   } catch (error) {
-    if (error instanceof Declined) throw error;
-    // The answer was lost, perhaps after it was sent. Doing it again could do it
-    // twice, so ask the chain: once it lands, its digest is the account's nonce.
-    for (let i = 0; i < 12; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 2500));
-      const state = await walletState(address).catch(() => null);
-      if (state?.nonce && toBase64(state.nonce) === toBase64(digest)) return null;
+    // The answer was lost, perhaps after it was sent. Doing it again could do it twice, so ask the chain.
+    for (let i = 0; i < (error instanceof Declined ? 1 : 12); i++) {
+      if (!(error instanceof Declined)) await new Promise((resolve) => setTimeout(resolve, 2500));
+      if (await landed()) return null;
     }
-    throw new Error("The connection dropped, so this may still arrive. Wait two minutes and check your balance before you send again.");
+    doubt(address, signed);
+    throw error instanceof Declined ? error : new Error("The connection dropped, so this may still arrive. Wait two minutes and check your balance before you send again.");
   }
+}
+/** What became of it, once Solana says. */
+export async function outcome(id: string | null, signed: Signed, address: string) {
+  const result = id ? await waitFor(id).catch(() => "unknown" as const) : "confirmed";
+  if (result !== "confirmed") doubt(address, signed);
+  return result;
+}
+
+/**
+ * What was signed and, as far as Talon was told, didn't go through. Whoever said so could be wrong, or lie. But if it did, the
+ * wallet's nonce is the number that was signed, and nothing else can be signed without reading it. So Talon looks for it
+ * before each signature, and nobody does the same thing twice because they were told that it had failed.
+ */
+type Doubt = { digest: string; what: string }[];
+const doubts = (address: string) => recall<Doubt>(`doubt/${address}`)?.value ?? [];
+const doubt = (address: string, { digest, what = "The last thing you signed" }: Signed) =>
+  remember(`doubt/${address}`, [...doubts(address), { digest: toBase64(digest), what }].slice(-5));
+/** The wallet as it is, to sign something with it. */
+export async function stateToSign(address: string): Promise<WalletState> {
+  const state = await walletState(address), now = state.nonce && toBase64(state.nonce), landed = doubts(address).find((d) => d.digest === now);
+  if (!landed) return state;
+  remember(`doubt/${address}`, []);
+  throw new Error(`${landed.what} went through after all. Look at Activity before you do it again.`);
 }

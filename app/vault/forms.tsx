@@ -8,7 +8,7 @@ import { AddressBlock, Avatar, Fault, Field, Notice, Screen, span } from "@/comp
 import { isAddress } from "@/lib/account";
 import { minimumTo, type Token } from "@/lib/chain";
 import { useContacts } from "@/lib/contacts";
-import { leftToday } from "@/lib/guard";
+import { isVaultOf, leftToday, rulesAre } from "@/lib/guard";
 import { useHidden } from "@/lib/hidden";
 import { formatUnits, parseUnits, plainUnits } from "@/lib/units";
 import { actOnVault, limitToken, sendToken } from "@/lib/vault-client";
@@ -43,7 +43,7 @@ export function Deposit({ wallet, vault, home, done, ...choice }: Part) {
       <Fault>{text && amount === null ? `Enter an amount in ${symbol}.` : over && "That's more than your balance."}</Fault>
       {token && !token.known && !isCollectible(token) && <Unverified />}
       <p className="mb-6 mt-4 text-sm text-mute">Goes from your wallet to your vault at once. A vault takes SOL and ordinary tokens like USDC. Token-2022 tokens would be stuck there. {token && isCollectible(token) ? `Taking it out again waits ${span(vault.delay)}.` : waits ? `Taking any of it out again waits ${span(vault.delay)}, unless you set a daily limit for it.` : "Taking it out again follows the vault's rules."}</p>
-      <Sign wallet={wallet} label="Deposit" disabled={!amount || over} act={async (open) => { await signAndSend(wallet, await quote(wallet, vault.address, amount!, token), open); await done(`${formatUnits(amount!, decimals)} ${symbol} is on its way to your vault.`); }} />
+      <Sign wallet={wallet} label="Deposit" disabled={!amount || over} act={async (open) => { await signAndSend(wallet, await quote(wallet, vault.address, amount!, token, isVaultOf(vault.address, wallet.address)), open); await done(`${formatUnits(amount!, decimals)} ${symbol} is on its way to your vault.`); }} />
     </Screen>
   );
 }
@@ -92,7 +92,7 @@ export function Rules({ wallet, vault, home, done, ...choice }: Part) {
       <Sign wallet={wallet} label="Change rules" disabled={limit === null || same || (!now && !!rules.waiting)} act={async (open) => {
         const holder = { vault: wallet, open };
         if (token) await limitToken(vault, token, limit!, holder);
-        else await actOnVault({ type: "requestSettings", vault: vault.address, limit: limit!.toString(), delay, recovery: vault.recovery }, [holder]);
+        else await actOnVault({ type: "requestSettings", vault: vault.address, limit: limit!.toString(), delay, recovery: vault.recovery }, [holder], rulesAre(vault.address, vault));
         await done(now ? "Your new limit is on." : "Asked. The new rules start once the wait is over.");
       }} />
     </Screen>

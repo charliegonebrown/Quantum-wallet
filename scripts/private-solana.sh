@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Starts a private copy of Solana on this machine, for tests: devnet's rules,
-# and the programs in programs-out at Talon's addresses. It answers on
-# http://localhost:8899. Anything after the command goes to the validator.
+# the programs in programs-out at Talon's addresses, and from devnet the one
+# that checks conditions (lib/expect.ts). It answers on http://localhost:8899.
+# Anything after the command goes to the validator.
 #
 #   VECTOR_ID=... FALCON_ID=... GUARD_ID=... scripts/private-solana.sh
 #
@@ -21,6 +22,7 @@ nohup solana-test-validator --reset \
   --upgradeable-program "$VECTOR_ID" programs-out/vector.so "$key" \
   --upgradeable-program "$FALCON_ID" programs-out/falcon.so "$key" \
   --upgradeable-program "$GUARD_ID" "${GUARD_SO:-programs-out/guard.so}" "$key" \
+  --clone-upgradeable-program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 \
   --account SysvarRent111111111111111111111111111111111 vendor/vector/fixtures/rent.json \
   --mint "$key" "$@" > validator.log 2>&1 &
 for _ in $(seq 1 90); do

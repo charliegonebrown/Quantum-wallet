@@ -7,23 +7,17 @@
 import { Keypair, PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { prepareTransfer } from "../lib/account";
-import { GUARD, POCKET_SIZE, VAULT_SIZE, readPocket, readVault } from "../lib/guard";
+import { GUARD, POCKET_SIZE, VAULT_SIZE, isVaultOf, readPocket, readVault } from "../lib/guard";
 import { TOKEN_ACCOUNT_SIZE, TOKEN_PROGRAM, createTokenAccount, tokenAccount } from "../lib/token";
-import { prepareVault, readOp, type VaultOp } from "../lib/vault-ops";
-import { act, balance, bytesAt, check, local, nonceOf, payer, program, refusals, rentOf, send, sleep, talon, until, wallet, type Wallet } from "./harness";
+import type { VaultOp } from "../lib/vault-ops";
+import { act, balance, bytesAt, check, local, nonceOf, payer, program, refusals, rentOf, run as runAs, send, sleep, talon, until, wallet, type Wallet } from "./harness";
 
 if (!program.equals(GUARD)) throw new Error("lib/guard.ts names another program");
 const DELAY = 60;
 const [vaultRent, pocketRent, accountRent] = await Promise.all([rentOf(VAULT_SIZE), rentOf(POCKET_SIZE), rentOf(TOKEN_ACCOUNT_SIZE)]);
 const fund = (to: PublicKey, lamports: number) => SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: to, lamports });
 
-/** Signs and sends an operation exactly as the app and the relayer do. */
-async function run(op: VaultOp, ...wallets: Wallet[]) {
-  const signers = [];
-  for (const w of wallets) signers.push({ publicKey: w.publicKey, nonce: await nonceOf(w) });
-  const prepared = prepareVault(readOp(JSON.parse(JSON.stringify(op))), signers, await until(), payer.publicKey.toBase58());
-  await send(prepared.finish(prepared.messages.map((message, i) => falcon.sign(message, wallets[i].secretKey))));
-}
+const run = (op: VaultOp, ...wallets: Wallet[]) => runAs(op, wallets);
 
 // Tokens of our own. The test key can make more of them.
 const u64 = (value: bigint) => { const bytes = new Uint8Array(8); new DataView(bytes.buffer).setBigUint64(0, value, true); return bytes; };
@@ -70,7 +64,7 @@ await run({ type: "create", recovery: safe.toBase58(), limit: "1000000", delay: 
 
 // In: a deposit from the owner's wallet, as the app sends any token, and tokens that others send to the vault's address.
 await send(mintTo(coin, me, 600n));
-const deposit = prepareTransfer({ publicKey: owner.publicKey, nonce: await nonceOf(owner), to: vault.toBase58(), lamports: 600n, validUntil: await until(), feePayer: payer.publicKey.toBase58(), token: { mint: coin.toBase58(), decimals: 6, rent: BigInt(accountRent) } });
+const deposit = prepareTransfer({ publicKey: owner.publicKey, nonce: await nonceOf(owner), to: vault.toBase58(), lamports: 600n, validUntil: await until(), feePayer: payer.publicKey.toBase58(), token: { mint: coin.toBase58(), decimals: 6, rent: BigInt(accountRent) }, given: isVaultOf(vault.toBase58(), me.toBase58()) });
 await send(deposit.finish([falcon.sign(deposit.messages[0], owner.secretKey)]));
 check((await held(vault, coin)) === 600n && (await held(me, coin)) === 0n, "a deposit moves tokens from the wallet to the vault");
 await send([...mintTo(coin, vault, 400n), ...mintTo(gem, vault, 500n)]);

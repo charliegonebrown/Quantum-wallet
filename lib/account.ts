@@ -4,6 +4,7 @@
  * so the relayer never runs instructions that someone else wrote.
  */
 import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
+import { asInstructions, type Condition } from "./expect";
 import { createTokenAccount, transferToken } from "./token";
 import { PROGRAM_ID, createWithdrawInstruction, prepare, vector } from "./vector/index";
 import { FALCON512, falcon512 } from "./vector/falcon512";
@@ -27,6 +28,7 @@ type Account = ReturnType<typeof falconAccount>;
  * The one way Talon prepares what its wallets sign. `repaidBy` is the wallet
  * that repays the fee: it comes first, before anything else in the
  * transaction. Null only for the few free steps, which must say so by name.
+ * `given` is what must be so for any of it to happen (lib/expect.ts).
  */
 export function prepareSigned(p: {
   signers: { account: Account; nonce: Uint8Array }[];
@@ -34,6 +36,7 @@ export function prepareSigned(p: {
   validUntil: bigint;
   instructions: TransactionInstruction[];
   repaidBy: Account | "free";
+  given?: Condition[];
 }) {
   const instructions = p.repaidBy === "free" ? p.instructions : [repay(p.repaidBy, p.feePayer), ...p.instructions];
   if (p.repaidBy !== "free" && !p.signers.some(({ account }) => account.address.equals((p.repaidBy as Account).address))) {
@@ -42,6 +45,7 @@ export function prepareSigned(p: {
   return prepare({
     signers: p.signers.map(({ account, nonce }) => account.at(nonce)),
     feePayer: new PublicKey(p.feePayer),
+    before: asInstructions(p.given ?? []),
     instructions,
     validUntil: p.validUntil,
   });
@@ -63,9 +67,11 @@ export type Transfer = {
     /** What the receiver's token account costs to make, from the sender's SOL. 0 if they have one. */
     rent: bigint;
   };
+  given?: Condition[];
 };
 
-function instructionsOf(account: ReturnType<typeof falconAccount>, { to, lamports, token }: Transfer) {
+/** What a transfer does, for its own account to sign. */
+export function transferInstructions(account: Account, { to, lamports, token }: Pick<Transfer, "to" | "lamports" | "token">) {
   const receiver = new PublicKey(to);
   if (!token) return [createWithdrawInstruction(account.address, receiver, lamports)];
   const mint = new PublicKey(token.mint);
@@ -82,9 +88,9 @@ function instructionsOf(account: ReturnType<typeof falconAccount>, { to, lamport
 }
 
 export function prepareTransfer(transfer: Transfer) {
-  const { publicKey, nonce, validUntil, feePayer } = transfer;
+  const { publicKey, nonce, validUntil, feePayer, given } = transfer;
   const account = falconAccount(publicKey);
-  return prepareSigned({ signers: [{ account, nonce }], feePayer, validUntil, instructions: instructionsOf(account, transfer), repaidBy: account });
+  return prepareSigned({ signers: [{ account, nonce }], feePayer, validUntil, instructions: transferInstructions(account, transfer), repaidBy: account, given });
 }
 
 export function isAddress(text: string) {

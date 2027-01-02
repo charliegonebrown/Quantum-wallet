@@ -2,9 +2,10 @@
 import { NETWORK_FEE, ACCOUNT_SIZE, FALCON512, PROGRAM_ID, VALID_SLOTS } from "./account";
 import { deserializeVectorAccount } from "./vector/index";
 import { PublicKey } from "@solana/web3.js";
+import type { Condition } from "./expect";
 import { GUARD, POCKET_SIZE, guard, readPocket, readVault, type GuardVault, type Pocket } from "./guard";
 import { derive } from "./pda";
-import { LIVE_HEADER, LOADER, PROGRAM_NAMES, UPLOAD_HEADER, controllerOf, programData, recognise, type ProgramName } from "./programs";
+import { LIVE_HEADER, LOADER, PROGRAM_NAMES, UPLOAD_HEADER, codeIs, controllerOf, programData, recognise, type ProgramName } from "./programs";
 import { RPC_URL } from "./rpc";
 import { KNOWN, TOKEN_ACCOUNT_SIZE, TOKEN_PROGRAM, tokenAccount } from "./token";
 
@@ -35,10 +36,17 @@ const accountInfo = async (address: string) =>
   (await rpc<{ value: Info }>("getAccountInfo", [address, { ...confirmed, encoding: "base64" }])).value;
 const bytesOf = (info: NonNullable<Info>) => Uint8Array.from(atob(info.data[0]), (c) => c.charCodeAt(0));
 
+/** The most that Solana has ever asked as the deposit for an account, per byte, of which it counts 128 more than there are. It only ever went down. */
+const MOST_RENT = 6960;
+/** What Talon pays as a deposit goes where its owner has signed for, and a node says how much that is. None may ask for more than Solana ever did. */
+export const fairRent = (size: number, rent: number) => {
+  if (!Number.isSafeInteger(rent) || rent < 0 || rent > (128 + size) * MOST_RENT) throw new Error("Solana's answer doesn't make sense, so nothing was sent. Try again later.");
+  return rent;
+};
 const rents = new Map<number, Promise<number>>();
 export function rentFor(size: number) {
   if (!rents.has(size)) {
-    const rent = rpc<number>("getMinimumBalanceForRentExemption", [size]);
+    const rent = rpc<number>("getMinimumBalanceForRentExemption", [size]).then((n) => fairRent(size, n));
     rent.catch(() => rents.delete(size));
     rents.set(size, rent);
   }
@@ -302,15 +310,16 @@ export async function livePrograms(): Promise<ProgramName[]> {
   }));
   return PROGRAM_NAMES.filter((_, i) => live[i]);
 }
-/** An upload waiting for a wallet to put it live. `program` is null if it isn't one that Talon expects. */
-export type Upload = { address: string; program: ProgramName | null; size: number };
+/** An upload waiting for a wallet to put it live. `program` is null if it isn't one that Talon expects. `given` is that it holds the code that was read from it. */
+export type Upload = { address: string; program: ProgramName | null; size: number; given: Condition[] };
 export async function uploadsFor(controller: string): Promise<Upload[]> {
   // An upload names who may use it after five bytes. Anyone can name anyone, so there may be some that aren't Talon's.
   const list = await rpc<Owned>("getProgramAccounts", [LOADER.toBase58(), { ...confirmed, encoding: "base64", dataSlice: { offset: 0, length: 0 }, filters: [{ memcmp: { offset: 5, bytes: controller } }] }]);
   const uploads = await Promise.all(list.slice(0, 10).map(async ({ pubkey }): Promise<Upload | null> => {
     const info = await accountInfo(pubkey), bytes = info && bytesOf(info);
     if (!bytes || info.owner !== LOADER.toBase58() || bytes[0] !== 1 || controllerOf(bytes) !== controller) return null;
-    return { address: pubkey, program: recognise(bytes.subarray(UPLOAD_HEADER)), size: bytes.length - UPLOAD_HEADER };
+    const code = bytes.subarray(UPLOAD_HEADER);
+    return { address: pubkey, program: recognise(code), size: code.length, given: codeIs(pubkey, code) };
   }));
   return uploads.filter((u) => u !== null);
 }

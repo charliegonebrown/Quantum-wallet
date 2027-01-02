@@ -6,6 +6,7 @@
  */
 import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { falconAccount, isAddress, prepareSigned } from "./account";
+import type { Condition } from "./expect";
 import { GUARD, guard } from "./guard";
 import { PROGRAM_NAMES, approveUpdate, declineUpdate, moveControl, type ProgramName } from "./programs";
 import { createWithSeed, deactivate, delegate, initialize, stakeAddress, withdrawStake } from "./stake";
@@ -187,8 +188,23 @@ function instructionsOf(op: VaultOp, accounts: ReturnType<typeof falconAccount>[
   }
 }
 
-export function prepareVault(op: VaultOp, signers: Signer[], validUntil: bigint, feePayer: string) {
+/**
+ * The account that a step's owner knows only from what a node said of it, when that decides what the step does: the code in an
+ * upload, the rules a vault has now, how a token divides. Such a step is signed with a condition on it, or not at all.
+ */
+function restsOn(op: VaultOp): string | null {
+  switch (op.type) {
+    case "approveUpdate": return op.upload;
+    case "requestSettings": return op.vault;
+    case "spendToken": case "requestToken": case "limitToken": return op.mint;
+    default: return null;
+  }
+}
+
+export function prepareVault(op: VaultOp, signers: Signer[], validUntil: bigint, feePayer: string, given: Condition[] = []) {
   if (signers.length !== (withWallet(op) || op.type === "moveControl" ? 2 : 1)) throw new Error("Bad operation");
+  const about = restsOn(op);
+  if (about && !given.some((c) => c.account === about)) throw new Error("Bad operation");
   const accounts = signers.map(({ publicKey }) => falconAccount(publicKey));
   return prepareSigned({
     signers: accounts.map((account, i) => ({ account, nonce: signers[i].nonce })),
@@ -196,5 +212,6 @@ export function prepareVault(op: VaultOp, signers: Signer[], validUntil: bigint,
     validUntil,
     instructions: instructionsOf(op, accounts),
     repaidBy: isFree(op) ? "free" : accounts[withWallet(op) ? 1 : 0],
+    given,
   });
 }

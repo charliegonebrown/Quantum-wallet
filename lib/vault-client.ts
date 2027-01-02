@@ -5,11 +5,13 @@ import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { ACCOUNT_SIZE } from "./account";
 import { findVaults, expirySlot, rentFor, tokenAccountCost, waitFor, walletState, type FoundVault, type VaultToken } from "./chain";
 import { fromBase64, toBase64 } from "./encoding";
+import type { Condition } from "./expect";
 import { POCKET_SIZE, VAULT_SIZE } from "./guard";
 import { NETWORK } from "./network";
+import { decimalsAre } from "./token";
 import { backupText, createVault, parseBackup, unlock, type Stored, type Vault } from "./vault";
 import { prepareVault, program, type Open, type VaultOp } from "./vault-ops";
-import { deliver, relay, sol, useLive } from "./wallet";
+import { deliver, outcome, relay, sol, stateToSign, useLive, type Signed } from "./wallet";
 import { PublicKey } from "@solana/web3.js";
 
 export type { FoundVault, VaultToken } from "./chain";
@@ -22,19 +24,19 @@ export function useVaults(address: string) {
 /** A key that signs: what it is, and how to open it. */
 type KeyHolder = { vault: Vault; open: () => Promise<Uint8Array> };
 
-/** Signs `op` with each key and sends it. Returns once the chain has confirmed it. */
-export async function actOnVault(op: VaultOp, holders: KeyHolder[]) {
+/** Signs `op` with each key and sends it. Returns once the chain has confirmed it. `given` is what must be so for it to happen (lib/expect.ts). */
+export async function actOnVault(op: VaultOp, holders: KeyHolder[], given: Condition[] = []) {
   const [validUntil, { payer }, states] = await Promise.all([
     expirySlot(),
     relay<{ payer: string }>(),
-    Promise.all(holders.map(({ vault }) => walletState(vault.address))),
+    Promise.all(holders.map(({ vault }) => stateToSign(vault.address))),
   ]);
   const signers = holders.map(({ vault }, i) => {
     const { nonce } = states[i];
     if (!nonce) throw new Error("A key this needs isn't activated on Solana yet.");
     return { publicKey: fromBase64(vault.publicKey, 897), nonce };
   });
-  const prepared = prepareVault(op, signers, validUntil, payer);
+  const prepared = prepareVault(op, signers, validUntil, payer, given);
   const signatures: string[] = [];
   for (const [i, { open }] of holders.entries()) {
     const secret = await open();
@@ -44,22 +46,21 @@ export async function actOnVault(op: VaultOp, holders: KeyHolder[]) {
       secret.fill(0);
     }
   }
-  const id = await deliver(
-    {
+  const { address } = holders[0].vault, signed: Signed = {
+    digest: prepared.digest,
+    body: {
       action: "vault",
       feePayer: payer,
       op,
+      given,
       validUntil: validUntil.toString(),
       signers: signers.map((s, i) => ({ publicKey: holders[i].vault.publicKey, nonce: toBase64(s.nonce), falconSignature: signatures[i] })),
     },
-    holders[0].vault.address,
-    prepared.digest
-  );
-  await settled(id);
+  };
+  settled(await outcome(await deliver(signed, address), signed, address));
 }
 
-async function settled(id: string | null) {
-  const result = id ? await waitFor(id) : "confirmed";
+function settled(result: "confirmed" | "failed" | "unknown") {
   if (result === "failed") throw new Error("Solana refused this. Nothing changed.");
   if (result === "unknown") throw new Error("Solana is slow to confirm. Check again in a minute.");
 }
@@ -73,7 +74,7 @@ export async function finishWaiting(vault: FoundVault, token?: VaultToken) {
     action: "vault-execute", vault: vault.address, to, id: waiting.id.toString(),
     ...(token && { token: { mint: token.mint, owner: vault.owner, moves: waiting.kind === "transfer" } }),
   });
-  await settled(signature);
+  settled(await waitFor(signature));
 }
 
 // ── Tokens ───────────────────────────────────────────────────────────
@@ -91,11 +92,11 @@ async function toOpen(vault: FoundVault, token: VaultToken, to?: string): Promis
 /** Sends a token out of the vault: now, or `later` as something that waits. */
 export async function sendToken(vault: FoundVault, token: VaultToken, to: string, amount: bigint, later: boolean, holder: KeyHolder) {
   const { open, rent } = await toOpen(vault, token, to), common = { vault: vault.address, mint: token.mint, to, amount: amount.toString(), rent };
-  await actOnVault(later ? { type: "requestToken", ...common, open } : { type: "spendToken", ...common }, [holder]);
+  await actOnVault(later ? { type: "requestToken", ...common, open } : { type: "spendToken", ...common }, [holder], decimalsAre(token.mint, token.decimals));
 }
 export async function limitToken(vault: FoundVault, token: VaultToken, limit: bigint, holder: KeyHolder) {
   const { open } = await toOpen(vault, token);
-  await actOnVault({ type: "limitToken", vault: vault.address, mint: token.mint, limit: limit.toString(), open }, [holder]);
+  await actOnVault({ type: "limitToken", vault: vault.address, mint: token.mint, limit: limit.toString(), open }, [holder], decimalsAre(token.mint, token.decimals));
 }
 
 // ── The recovery key ─────────────────────────────────────────────────
@@ -146,5 +147,5 @@ export async function openVault(wallet: Stored, recovery: Recovery, limit: bigin
 export async function activateRecovery(key: Vault) {
   if ((await walletState(key.address)).active) return;
   const { signature } = await relay<{ signature: string | null }>({ action: "activate", publicKey: key.publicKey });
-  await settled(signature);
+  settled(signature ? await waitFor(signature) : "confirmed");
 }

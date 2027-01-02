@@ -47,7 +47,7 @@ async function signed(app: string, op: VaultOp, ...signers: (Wallet & { nonce?: 
   const { payer: feePayer } = await relay(app), validUntil = BigInt(await connection.getSlot()) + BigInt(VALID_SLOTS);
   const nonces = await Promise.all(signers.map(async (w) => w.nonce ?? (await fetchVectorAccount(connection, w.account.address)).nonce));
   const { messages } = prepareVault(readOp(op), signers.map((w, i) => ({ publicKey: w.publicKey, nonce: nonces[i] })), validUntil, feePayer);
-  return { action: "vault", feePayer, op, validUntil: String(validUntil), signers: signers.map((w, i) => ({ publicKey: toBase64(w.publicKey), nonce: toBase64(nonces[i]), falconSignature: toBase64(falcon.sign(messages[i], w.secretKey)) })) };
+  return { action: "vault", feePayer, op, given: [], validUntil: String(validUntil), signers: signers.map((w, i) => ({ publicKey: toBase64(w.publicKey), nonce: toBase64(nonces[i]), falconSignature: toBase64(falcon.sign(messages[i], w.secretKey)) })) };
 }
 const operate = async (app: string, op: VaultOp, ...signers: Wallet[]) => relay(app, await signed(app, op, ...signers));
 /** Signs a note that a site asks for, and hands it to a relayer. */

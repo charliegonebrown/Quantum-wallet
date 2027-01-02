@@ -92,5 +92,12 @@ jobs:
           bun tests/upgrade.ts
         env:
           NEXT_PUBLIC_RPC_URL: http://localhost:8899
+      - name: Read from a node that lies
+        run: |
+          pkill -f solana-test-validator && sleep 4
+          scripts/private-solana.sh
+          bun tests/lies.ts
+        env:
+          NEXT_PUBLIC_RPC_URL: http://localhost:8899
       - if: failure()
         run: tail -n 100 validator.log || true

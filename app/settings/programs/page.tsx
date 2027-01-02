@@ -41,7 +41,7 @@ function Programs({ wallet }: { wallet: Stored }) {
 }
 
 function UploadCard({ wallet, upload, done }: { wallet: Stored; upload: Upload; done: (note: string) => Promise<void> }) {
-  const [answer, setAnswer] = useState<"" | "approve" | "decline">(""); const { program, address } = upload, title = program ? PROGRAMS[program].title : "";
+  const [answer, setAnswer] = useState<"" | "approve" | "decline">(""); const { program, address, given } = upload, title = program ? PROGRAMS[program].title : "";
   const holder = (open: () => Promise<Uint8Array>) => [{ vault: wallet, open }];
   return (
     <section aria-label={program ? `New version: ${title}` : "Unknown upload"} className="rounded-[24px] border border-raised p-5">
@@ -53,7 +53,7 @@ function UploadCard({ wallet, upload, done }: { wallet: Stored; upload: Upload; 
         <p className="mt-2 text-sm text-mute">Fingerprint <span className="font-mono">{fingerprint(program).slice(0, 8)}…{fingerprint(program).slice(-8)}</span></p>
       </> : <p className="mt-1 text-silver">This isn&apos;t a version that Talon expects, so it can&apos;t be approved. Decline it unless you know what it is.</p>}
       <div className="mt-4">{answer === "approve" && program
-        ? <Sign wallet={wallet} label="Approve and put it live" back={() => setAnswer("")} act={async (open) => { await actOnVault({ type: "approveUpdate", program, upload: address }, holder(open)); await done(`The new ${title.toLowerCase()} program is live.`); }} />
+        ? <Sign wallet={wallet} label="Approve and put it live" back={() => setAnswer("")} act={async (open) => { await actOnVault({ type: "approveUpdate", program, upload: address }, holder(open), given); await done(`The new ${title.toLowerCase()} program is live.`); }} />
         : answer === "decline"
           ? <Sign wallet={wallet} label="Decline and delete it" back={() => setAnswer("")} act={async (open) => { await actOnVault({ type: "declineUpdate", upload: address }, holder(open)); await done("Declined. Nothing changed."); }} />
           : <div className={program ? "grid grid-cols-2 gap-2" : ""}><Btn kind="ghost" onClick={() => setAnswer("decline")}>Decline</Btn>{program && <Btn onClick={() => setAnswer("approve")}>Approve</Btn>}</div>}</div>

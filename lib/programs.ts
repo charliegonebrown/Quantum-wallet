@@ -11,8 +11,11 @@
  */
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { sha256 } from "@noble/hashes/sha256";
+import { keccak_256 } from "@noble/hashes/sha3";
 import { bytesToHex } from "@noble/hashes/utils";
 import { FALCON512, PROGRAM_ID } from "./account";
+import { toBase64 } from "./encoding";
+import type { Condition } from "./expect";
 import { GUARD } from "./guard";
 import { NETWORK } from "./network";
 import { derive } from "./pda";
@@ -50,6 +53,11 @@ export function recognise(code: Uint8Array): ProgramName | null {
     return code.length >= size && code.subarray(size).every((b) => b === 0) && bytesToHex(sha256(code.subarray(0, size))) === hash;
   }) ?? null;
 }
+/** That an upload holds this code, all of it and nothing else. Its owner approves the address, so this is what ties it to what they were told is there. */
+export const codeIs = (upload: string, code: Uint8Array): Condition[] => [
+  { account: upload, length: UPLOAD_HEADER + code.length },
+  { account: upload, at: UPLOAD_HEADER, length: code.length, hash: toBase64(keccak_256(code)) },
+];
 export const fingerprint = (name: ProgramName) => expected[name].sha256;
 export const newsOf = (name: ProgramName) => expected[name].news;
 
