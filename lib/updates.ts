@@ -34,8 +34,13 @@ export function useUpdates(address: string, ask = true) {
 
 /** For everyone, now and then: when something can happen that was approved, and that Talon doesn't know. That is what the wait is for. */
 export function useAlarm() {
-  const load = useCallback(async () => (await councilNow(NETWORK.council!)).proposals.filter((p) => p.state === "approved" && !p.change).map((p) => p.from), []);
-  return useLive<number[]>(NETWORK.council ? load : null, 900, "alarm").value?.[0];
+  const load = useCallback(async () => {
+    const unknown = (await councilNow(NETWORK.council!, true)).proposals.filter((p) => p.state === "approved" && !p.change).map((p) => p.from);
+    // A page that was open since before an update doesn't know that one either. The newest version of Talon does.
+    if (unknown.length && performance.now() > 600_000) { location.reload(); return []; }
+    return unknown;
+  }, []);
+  return useLive<number[]>(NETWORK.council ? load : null, 900, "alarm").value?.at(-1);
 }
 
 /** The uploads this wallet can put live by itself: versions that Talon expects, of programs that it controls. */

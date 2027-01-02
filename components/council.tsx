@@ -31,7 +31,9 @@ function about({ change }: Proposal) {
   switch (change?.kind) {
     case "update": return { kind: "New version", title: PROGRAMS[change.program].title, text: newsOf(change.program) ?? "" };
     case "take": return { kind: "Who decides", title: "These wallets, together", text: `Until now, ${short(change.from)} alone could change the ${titles(change.programs)} ${change.programs.length > 1 ? "programs" : "program"}. From then on, they decide.` };
-    case "replace": return { kind: "Who decides", title: "One wallet for another", text: `${short(change.next)} takes the place of ${short(change.old)}.` };
+    case "replace": return change.votes
+      ? { kind: "Who decides", title: "One wallet for another", text: `${short(change.next)} takes the place of ${short(change.old)}.` }
+      : { kind: "Who uploads", title: "A new key for uploads", text: `${short(change.next)} takes the place of ${short(change.old)}. It can't approve anything.` };
     case "discard": return { kind: "Clean-up", title: "An upload that isn't needed", text: "It is deleted, and its deposit goes back. No program changes." };
   }
   return { kind: "Unknown change", title: "", text: "" };

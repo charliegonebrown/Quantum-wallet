@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { Keypair, PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
 import { keccak_256 } from "@noble/hashes/sha3";
 import { controllersOfPrograms, councilNow, programControl, type Proposal } from "../lib/chain";
-import { CARRY_OUT, EVERYTHING, PROPOSE, carryOut, changeAt, councilFrom, propose, seatOf, vote, voters, votesAt, type Change } from "../lib/council";
+import { EVERYTHING, NO_VOTE, carryOut, changeAt, councilFrom, propose, seatOf, vote, voters, votesAt, type Change } from "../lib/council";
 import { toBase64 } from "../lib/encoding";
 import { signMessage } from "../lib/message";
 import { NETWORK } from "../lib/network";
@@ -41,7 +41,7 @@ const words = { PROOF_1: await word(owner), PROOF_2: await word(second), PROOF_3
 check(/must say/.test(fails(["make", `${WAITS}`], { ...words, PROOF_3: await word(third, "Hello") })) && /Three different/.test(fails(["make", `${WAITS}`], { ...words, PROOF_3: words.PROOF_2 })) && /not valid/.test(fails(["make", `${WAITS}`], { ...words, PROOF_3: words.PROOF_2.replace(id(second), id(third)) })), "no council without the word of three wallets");
 console.log(`      ${script(["make", `${WAITS}`], words)}`);
 const now = async () => (await councilNow(at)).council, asked = async (index?: number) => { const { proposals } = await councilNow(at, true), p = index ? proposals.find((x) => x.index === index) : proposals[0]; if (!p) throw new Error("No such proposal"); return p; };
-{ const c = await now(); check(c.needs === 2 && c.waits === WAITS && voters(c).sort().join() === [owner, second, third].map(id).sort().join() && c.members.find((m) => m.address === github.toBase58())?.may === (PROPOSE | CARRY_OUT) && c.members.length === 4, "two of three decide, and GitHub's key has no vote"); }
+{ const c = await now(); check(c.needs === 2 && c.waits === WAITS && voters(c).sort().join() === [owner, second, third].map(id).sort().join() && c.members.find((m) => m.address === github.toBase58())?.may === NO_VOTE && c.members.length === 4, "two of three decide, and GitHub's key has no vote"); }
 
 // ── What Talon lets a wallet sign ────────────────────────────────────
 
@@ -133,10 +133,16 @@ await say(owner, mixed, "approve");
 await say(second, mixed, "approve");
 await waited(await asked(mixed.index));
 await refused("and Solana refuses it, even if two wallets had approved it", () => send([carryOut(council, mixed.index, github, { kind: "update", program: "guard", upload: bad, size: readFileSync(GOOD).length, hash: toBase64(keccak_256(readFileSync(GOOD))) })]), OTHERWISE);
-const takeover = await sneak({ kind: "replace", old: id(second), next: id(thief) });
+// Who decides, changed in ways that would do more than put one wallet in the place of another.
+const ordinary = (await Keypair.generate()).publicKey.toBase58(), odd = [];
+for (const [what, old, next, votes] of [["a vote for somebody in the place of GitHub's key", github.toBase58(), id(thief), true], ["a wallet's vote for an ordinary key", id(third), ordinary, true], ["a wallet's place without its vote", id(third), id(thief), false], ["a wallet's place for one that has a vote already", id(third), id(second), true]] as const) {
+  odd.push(await sneak({ kind: "replace", old, next, votes }));
+  check(odd.at(-1)!.change === null, `${what} is proposed, and Talon says that it doesn't know it`);
+}
+const takeover = await sneak({ kind: "replace", old: id(second), next: id(thief), votes: true });
 check(takeover.change?.kind === "replace" && takeover.change.next === id(thief), "somebody else is proposed for a wallet's place, and Talon says so");
 await refused("that, without any vote", () => send([carryOut(council, takeover.index, github, takeover.change!)]), WRONG_STATE);
-for (const p of [evil, takeover]) { await say(owner, p, "decline"); await say(third, p, "decline"); }
+for (const p of [evil, ...odd, takeover]) { await say(owner, p, "decline"); await say(third, p, "decline"); }
 await say(owner, await asked(mixed.index), "stop"); await say(second, await asked(mixed.index), "stop");
 check((await councilNow(at, true)).proposals.length === 0, "two wallets decline all that, and nothing is left to decide");
 
@@ -150,7 +156,9 @@ check(!(await bytesAt(new PublicKey(bad))), "an upload that won't be used is del
 
 // ── A wallet is lost ─────────────────────────────────────────────────
 
-const open = await sneak({ kind: "discard", upload: other });
+const open = await sneak({ kind: "discard", upload: other }), given = async (p: Proposal) => { await say(owner, p, "approve"); await say(third, await asked(p.index), "approve"); return asked(p.index); };
+// The lost one had approved two things before: they count, as far as Squads still carries them out.
+const kept = await given(await sneak({ kind: "discard", upload: handIn(OTHER) })), gone = await given(await sneak({ kind: "replace", old: id(second), next: id(thief), votes: true }));
 console.log(`      ${script(["replace", id(third)], { PROOF_1: await word(fresh) })}`);
 const swap = await asked();
 check(swap.change?.kind === "replace" && swap.change.old === id(third) && swap.change.next === id(fresh), "a new wallet is proposed for the place of a lost one");
@@ -158,13 +166,29 @@ await say(owner, swap, "approve"); await say(second, swap, "approve");
 await waited(await asked(swap.index));
 await done(second, await asked(swap.index));
 { const c = await now(); check(voters(c).sort().join() === [owner, second, fresh].map(id).sort().join() && c.needs === 2 && c.waits === WAITS && c.members.length === 4 && c.members.find((m) => m.address === id(fresh))?.may === EVERYTHING, "it has the vote now, and the lost one has none. Nothing else has changed"); }
-check(!(await councilNow(at, true)).proposals.some((p) => p.index === open.index), "what was open before that is void");
+check((await councilNow(at, true)).proposals.map((p) => p.index).join() === `${kept.index}`, "what was open before that is void, and so is another change of who decides, even approved. Only what was approved about programs isn't");
+await refused("carrying out that other change", () => send([carryOut(council, gone.index, github, gone.change!)]), STALE);
+await done(fresh, await asked(kept.index));
 await refused("a vote on it", () => say(owner, { ...open, given: open.given.slice(2) }, "approve"), STALE);
 const last = await sneak({ kind: "discard", upload: other });
 await refused("the lost wallet voting on something new", () => say(third, last, "approve"), NOT_A_MEMBER);
 await refused("a vote signed for the council as it was before", () => say(fresh, { ...last, given: [...open.given.slice(0, 2), last.given[2]] }, "approve"), OTHERWISE);
 await say(fresh, last, "approve"); await say(second, last, "approve");
+// ── GitHub gets another key ──────────────────────────────────────────
+
+const key = await Keypair.generate();
+await send([SystemProgram.transfer({ fromPubkey: github, toPubkey: key.publicKey, lamports: 1_000_000_000 })]);
+console.log(`      ${script(["rekey", key.publicKey.toBase58()])}`);
+const rekey = await asked();
+check(rekey.change?.kind === "replace" && !rekey.change.votes && rekey.change.old === github.toBase58(), "another key is proposed for GitHub's place, without a vote, and Talon says so");
+await say(owner, rekey, "approve"); await say(fresh, rekey, "approve");
+await waited(await asked(rekey.index));
+await done(owner, await asked(rekey.index));
+{ const c = await now(); check(voters(c).length === 3 && c.members.length === 4 && c.members.find((m) => m.address === key.publicKey.toBase58())?.may === NO_VOTE && !c.members.some((m) => m.address === github.toBase58()), "the wallets agree, and GitHub's old key has no place there any more"); }
+await refused("the old key proposing something", () => send(propose(council, rekey.index, github, { kind: "discard", upload: other })), NOT_A_MEMBER);
+await send(propose(council, rekey.index, key.publicKey, { kind: "discard", upload: other }), [key]);
+await sleep(1000);
+check((await asked()).index === rekey.index + 1 && (await asked()).change?.kind === "discard", "the new one can");
 console.log(script(["show"]).split("\n").map((l) => `      ${l}`).join("\n"));
-check((await connection.getAccountInfo(changeAt(council, last.index))) !== null, "the new one votes");
 console.log("\nTwo of three wallets decide, in the open, and nobody gets around them.");
 process.exit(0);

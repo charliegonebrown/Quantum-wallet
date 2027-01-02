@@ -2,6 +2,7 @@
 /** The pieces of Settings that guard the key: backup, password, fingerprint, app lock, removal. */
 import { useEffect, useState } from "react";
 import { FilePick, canShareFiles, saveFile, shareFile } from "@/components/file-pick";
+import { Link } from "@/components/link";
 import { LoadingScreen } from "@/components/loader";
 import { Btn, Chip, Fault, Field, Icon, Suggest } from "@/components/ui";
 import { programControl, type Control } from "@/lib/chain";
@@ -108,14 +109,15 @@ export function FingerprintLock({ wallet }: { wallet: Stored }) {
 export function Quantum() {
   const [control, setControl] = useState<Control | null | undefined>(undefined);
   useEffect(() => { programControl().then(setControl, () => setControl(null)); }, []);
-  const row = (ok: boolean | null, title: string, text: string) => (
-    <li className="flex gap-4 py-4"><span className={ok ? "text-bone" : "text-mute"}><Icon n={ok ? "check" : "info"} /></span><span><span className="block font-medium">{title}</span><span className="block text-sm text-mute">{text}</span></span></li>
+  const row = (ok: boolean | null, title: string, text: string, more?: React.ReactNode) => (
+    <li className="flex gap-4 py-4"><span className={ok ? "text-bone" : "text-mute"}><Icon n={ok ? "check" : "info"} /></span><span><span className="block font-medium">{title}</span><span className="block text-sm text-mute">{text}</span>{more}</span></li>
   );
   return (
     <ul className="divide-y divide-line/60 rounded-[24px] bg-panel px-5">
       {row(true, "Spending your SOL", "Needs your Falcon-512 signature, checked on chain.")}
       {row(true, "Key on this device", "Encrypted with AES-256. Only as strong as your password.")}
-      {row(!!control && control !== "ordinary", "The programs holding your SOL", control === undefined ? "Checking on chain…" : control === null ? "Couldn't check right now." : control === "locked" ? "Locked forever. Nobody can change their rules." : control === "shared" ? "Nobody can change them alone. Several wallets have to approve it, each with a Falcon-512 signature, and then it waits for everyone to see." : control === "falcon" ? "Only this app's maintainer can update them, with a Falcon-512 signature. No ordinary key can." : "An ordinary key can still replace them, so this wallet isn't fully quantum-safe yet.")}
+      {row(!!control && control !== "ordinary", "The programs holding your SOL", control === undefined ? "Checking on chain…" : control === null ? "Couldn't check right now." : control === "locked" ? "Locked forever. Nobody can change their rules." : control === "shared" ? "Nobody can change them alone. Several wallets have to approve it, each with a Falcon-512 signature, and then it waits for everyone to see." : control === "falcon" ? "Only this app's maintainer can update them, with a Falcon-512 signature. No ordinary key can." : "An ordinary key can still replace them, so this wallet isn't fully quantum-safe yet.",
+        control === "shared" && <Link href="/settings/programs" className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm text-silver">Who decides, and what is on its way<Icon n="chevron" s={14} /></Link>)}
       {row(false, "Solana itself", "Its validators still use ordinary signatures. No wallet can fix that.")}
     </ul>
   );

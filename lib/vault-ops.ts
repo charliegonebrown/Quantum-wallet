@@ -74,7 +74,7 @@ export function readOp(raw: unknown): VaultOp {
       case "update": return { kind, program: programName(c.program), upload: address(c.upload), size: whole(c.size), hash: toBase64(fromBase64(c.hash, 32)) };
       case "discard": return { kind, upload: address(c.upload) };
       case "take": return { kind, programs: names(c.programs), from: address(c.from) };
-      case "replace": return { kind, old: address(c.old), next: address(c.next) };
+      case "replace": return { kind, old: address(c.old), next: address(c.next), votes: c.votes === true };
     }
     throw new Error("Bad operation");
   };

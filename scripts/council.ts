@@ -11,6 +11,7 @@
  *   propose <program> <upload>   proposes to put an upload live (scripts/hand-in.sh made it)
  *   discard <upload>             proposes to delete one
  *   replace <wallet>             proposes that the wallet that signed PROOF_1 takes that one's place
+ *   rekey <address>              proposes that another key of GitHub's takes the place of this one
  *   finish                       carries out what was approved and has waited
  *   address                      prints the address that the one with the key in CREATE_FILE has, or will have
  *   seat                         prints the address that the council acts from, if there is one
@@ -22,7 +23,7 @@
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { keccak_256 } from "@noble/hashes/sha3";
 import { councilNow, type Proposal } from "../lib/chain";
-import { CARRY_OUT, EVERYTHING, PROPOSE, SETTINGS, carryOut, councilFrom, makeCouncil, propose, seatOf, treasuryIn, voters, type Change } from "../lib/council";
+import { EVERYTHING, NO_VOTE, SETTINGS, carryOut, councilFrom, makeCouncil, propose, seatOf, treasuryIn, voters, type Change } from "../lib/council";
 import { NETWORK } from "../lib/network";
 import { LIVE_HEADER, PROGRAM_NAMES, UPLOAD_HEADER, controllerOf, programData, type ProgramName } from "../lib/programs";
 import { toBase64 } from "../lib/encoding";
@@ -38,7 +39,7 @@ function said(change: Change | null): string {
     case "update": return `the new ${change.program} program, from ${change.upload}`;
     case "discard": return `deleting the upload ${change.upload}`;
     case "take": return `taking ${change.programs.join(", ")} over from ${change.from}`;
-    case "replace": return `${change.next} in the place of ${change.old}`;
+    case "replace": return `${change.next} in the place of ${change.old}${change.votes ? "" : ", without a vote"}`;
   }
   return "something that Talon doesn't know, or doesn't expect";
 }
@@ -51,7 +52,7 @@ async function make(waits: number) {
   for (const proof of [process.env.PROOF_1, process.env.PROOF_2, process.env.PROOF_3]) wallets.push(await pledgedBy(proof ?? ""));
   if (new Set(wallets).size !== 3) throw new Error("Three different wallets are needed");
   if (!(await bytesAt(address))) {
-    const members = [...wallets.map((w) => ({ address: w, may: EVERYTHING })), { address: payer.publicKey.toBase58() as string, may: PROPOSE | CARRY_OUT }];
+    const members = [...wallets.map((w) => ({ address: w, may: EVERYTHING })), { address: payer.publicKey.toBase58() as string, may: NO_VOTE }];
     await send([makeCouncil(payer.publicKey, create.publicKey, treasuryIn((await bytesAt(SETTINGS))!), NEEDS, waits, members)], [create]);
   }
   for (let i = 0; i < 20 && !(await bytesAt(address)); i++) await sleep(1000);
@@ -99,11 +100,12 @@ if (action === "take") {
   const code = (await bytesAt(new PublicKey(rest[1])))!.subarray(UPLOAD_HEADER);
   await ask({ kind: "update", program: program(rest[0]), upload: rest[1], size: code.length, hash: toBase64(keccak_256(code)) });
 } else if (action === "discard") await ask({ kind: "discard", upload: rest[0] });
-else if (action === "replace") await ask({ kind: "replace", old: rest[0], next: await pledgedBy(process.env.PROOF_1 ?? "") });
+else if (action === "replace") await ask({ kind: "replace", old: rest[0], next: await pledgedBy(process.env.PROOF_1 ?? ""), votes: true });
+else if (action === "rekey") await ask({ kind: "replace", old: payer.publicKey.toBase58(), next: new PublicKey(rest[0]).toBase58(), votes: false });
 else if (action === "finish") for (const p of (await now(true)).proposals.reverse()) await finish(p);
 else if (action === "show") {
   const { council, proposals } = await now(true);
   console.log(`${council.needs} of these decide, and then it waits ${council.waits} seconds: ${voters(council).join(", ")}`);
   for (const p of proposals) console.log(`Number ${p.index}, ${p.state}${p.state === "approved" ? `, from ${when(p.from)} UTC` : ""}: ${said(p.change)}. Approved by ${p.approved.map(short).join(", ") || "nobody"}.`);
-} else throw new Error("make, take, propose, discard, replace, finish, address, seat or show");
+} else throw new Error("make, take, propose, discard, replace, rekey, finish, address, seat or show");
 process.exit(0);

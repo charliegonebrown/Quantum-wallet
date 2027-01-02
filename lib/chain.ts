@@ -2,12 +2,13 @@
 import { NETWORK_FEE, ACCOUNT_SIZE, FALCON512, PROGRAM_ID, VALID_SLOTS } from "./account";
 import { deserializeVectorAccount } from "./vector/index";
 import { PublicKey } from "@solana/web3.js";
-import { SQUADS, changeAt, doesAsRead, readChange, readCouncil, readVotes, voters, votesAt, type Change, type Council, type Votes } from "./council";
+import { recall, remember } from "./cache";
+import { EVERYTHING, NO_VOTE, SQUADS, changeAt, doesAsRead, ofItself, readChange, readCouncil, readVotes, voters, votesAt, type Change, type Council, type Votes } from "./council";
 import type { Condition } from "./expect";
 import { GUARD, POCKET_SIZE, guard, readPocket, readVault, type GuardVault, type Pocket } from "./guard";
 import { NETWORK } from "./network";
 import { derive } from "./pda";
-import { LIVE_HEADER, LOADER, PROGRAM_NAMES, UPLOAD_HEADER, codeIs, controllerOf, holdsCode, programData, recognise, type ProgramName } from "./programs";
+import { LIVE_HEADER, LOADER, PROGRAM_NAMES, UPLOAD_HEADER, codeIs, controllerOf, fingerprint, holdsCode, programData, recognise, type ProgramName } from "./programs";
 import { RPC_URL } from "./rpc";
 import { KNOWN, TOKEN_ACCOUNT_SIZE, TOKEN_PROGRAM, tokenAccount } from "./token";
 
@@ -352,19 +353,30 @@ export async function councilNow(address: string, all = false): Promise<{ counci
       const [voted, asked] = [value[2 * i], value[2 * i + 1]];
       if (voted?.owner !== SQUADS.toBase58()) continue;
       const votes = readVotes(address, bytesOf(voted));
-      // What was approved before who decides has changed can still be carried out, but nothing else from then.
-      if (votes.state !== "approved" && !(["draft", "open"].includes(votes.state) && index > council.settled)) continue;
-      const bytes = asked && bytesOf(asked), change = bytes && readChange(address, index, bytes);
-      proposals.push({ ...votes, index, change: change && (await asExpected(change, council.seat)) ? change : null, from: votes.at + council.waits, given: [...council.given, ...(bytes ? doesAsRead(address, index, bytes) : [])] });
+      const bytes = asked && bytesOf(asked), before = index <= council.settled;
+      // What was approved before who decides has changed can still be carried out, unless it was a change of that too. Nothing else from then can.
+      if (votes.state === "approved" ? before && bytes && ofItself(bytes) : before || !["draft", "open"].includes(votes.state)) continue;
+      const change = bytes && readChange(address, index, bytes);
+      proposals.push({ ...votes, index, change: change && (await asExpected(change, council)) ? change : null, from: votes.at + council.waits, given: [...council.given, ...(bytes ? doesAsRead(address, index, bytes) : [])] });
     }
   }
   return { council, proposals };
 }
-/** An update is one that Talon expects only if the upload has the very code that the proposal says it must have, and nobody else may still change it. */
-async function asExpected(change: Change, seat: string) {
+/** Whether Talon expects a change, now that it knows who and what it is about. */
+async function asExpected(change: Change, { seat, members }: Council): Promise<boolean> {
+  if (change.kind === "replace") {
+    // As many have a vote after it as before: nobody gets one in the place of GitHub's key. And no ordinary key gets one.
+    const may = (address: string) => members.find((m) => m.address === address)?.may;
+    return may(change.old) === (change.votes ? EVERYTHING : NO_VOTE) && may(change.next) === undefined && (!change.votes || (await areFalcon([change.next])));
+  }
   if (change.kind !== "update") return true;
+  // The upload has the very code that the proposal says it must have, and nobody else may still change it. Looked at once: what a hash is of stays the same.
+  const key = `code/${change.hash}`, known = `${change.size} ${fingerprint(change.program)}`;
+  if (recall(key)?.value === known) return true;
   const info = await accountInfo(change.upload), bytes = info && bytesOf(info);
   if (!bytes || info.owner !== LOADER.toBase58() || bytes[0] !== 1 || controllerOf(bytes) !== seat) return false;
   const code = bytes.subarray(UPLOAD_HEADER);
-  return recognise(code) === change.program && JSON.stringify(codeIs(change.upload, code)) === JSON.stringify(holdsCode(change.upload, change.size, change.hash));
+  if (recognise(code) !== change.program || JSON.stringify(codeIs(change.upload, code)) !== JSON.stringify(holdsCode(change.upload, change.size, change.hash))) return false;
+  remember(key, known);
+  return true;
 }

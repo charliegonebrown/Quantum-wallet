@@ -42,7 +42,7 @@ function Settings({ wallet }: { wallet: Stored }) {
       </Section>
       <Section title="Talon">
         <Row icon="globe" label="Network" value={`Solana ${NETWORK.name}`} href="/settings/network" />
-        {(say || updates?.council) && <Row icon="cube" label="Program updates" value={waits ? `${waits} waiting` : updates!.proposals.some((p) => p.state === "approved") ? "On its way" : say ? "None waiting" : undefined} href="/settings/programs" />}
+        {(say || !!updates?.proposals.length) && <Row icon="cube" label="Program updates" value={waits ? `${waits} waiting` : updates!.proposals.some((p) => p.state === "approved") ? "On its way" : say ? "None waiting" : "Proposed"} href="/settings/programs" />}
         <Row icon="phone" label="Install Talon" value={local ? (local.installed ? "Installed" : "Not installed") : ""} href="/settings/install" />
         <Row icon="mail" label="Contact support" href={supportLink()} />
         <Row icon="info" label="About Talon" href="/about" />

@@ -59,8 +59,8 @@ function reader(data: Uint8Array, name: string) {
   };
 }
 
-/** What a member may do: propose, vote, carry out. */
-export const [PROPOSE, VOTE, CARRY_OUT] = [1, 2, 4], EVERYTHING = 7;
+/** What a member may do, added up: 1 is to propose, 2 to vote, 4 to carry out. A wallet may do all of it, and GitHub's key anything but vote. */
+export const VOTE = 2, CARRY_OUT = 4, EVERYTHING = 7, NO_VOTE = 5;
 export type Member = { address: string; may: number };
 export type Council = {
   address: string;
@@ -110,8 +110,8 @@ export type Change =
   | { kind: "discard"; upload: string }
   /** The council gets programs from whoever has them now, who signs too as it is carried out. */
   | { kind: "take"; programs: ProgramName[]; from: string }
-  /** One wallet's vote goes to another. */
-  | { kind: "replace"; old: string; next: string };
+  /** One member's place goes to another: a wallet's, or that of GitHub's key, which has no vote. */
+  | { kind: "replace"; old: string; next: string; votes: boolean };
 
 const key = (address: string) => new PublicKey(address);
 /** A change that the council's seat signs, unlike one of the council itself. */
@@ -144,19 +144,21 @@ function pack(instructions: TransactionInstruction[], kept: boolean): Uint8Array
     size(0, few) // No tables of addresses.
   );
 }
-/** The same for a change of the council: the new wallet comes in, with every right, and the old one goes. */
-const swap = (old: string, next: string) => concatBytes(size(2, 4), Uint8Array.of(0), key(next).toBytes(), Uint8Array.of(EVERYTHING, 1), key(old).toBytes());
+/** The same for a change of the council: the new member comes in, and the old one goes. */
+const swap = (old: string, next: string, votes: boolean) => concatBytes(size(2, 4), Uint8Array.of(0), key(next).toBytes(), Uint8Array.of(votes ? EVERYTHING : NO_VOTE, 1), key(old).toBytes());
 
+/** Whether it changes the council itself. Squads carries that out only if nothing else has changed there since. */
+export const ofItself = (data: Uint8Array) => mark("account", "ConfigTransaction").every((byte, i) => data[i] === byte);
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 /** Which change this is. Null if it is anything that Talon wouldn't have written itself. */
 export function readChange(council: string, index: number, data: Uint8Array): Change | null {
   try {
-    const own = mark("account", "ConfigTransaction").every((byte, i) => data[i] === byte), r = reader(data, own ? "ConfigTransaction" : "VaultTransaction");
+    const own = ofItself(data), r = reader(data, own ? "ConfigTransaction" : "VaultTransaction");
     const [of, , number] = [r.key(), r.key(), r.u64(), r.u8()]; // Whose, who proposed it, and which.
     if (of !== council || number !== index) return null;
     if (own) {
-      const actions = r.rest(), at = (place: number) => new PublicKey(actions.slice(place, place + 32)).toBase58(), next = at(5), old = at(39);
-      return same(actions, swap(old, next)) ? { kind: "replace", old, next } : null;
+      const actions = r.rest(), at = (place: number) => new PublicKey(actions.slice(place, place + 32)).toBase58(), next = at(5), old = at(39), votes = actions[37] === EVERYTHING;
+      return same(actions, swap(old, next, votes)) ? { kind: "replace", old, next, votes } : null;
     }
     // From the one seat that Talon knows, and with nobody else who signs.
     const [seat, , others] = [r.u8(), r.u8(), r.list(r.u8)], message = r.rest(), change = guess(r);
@@ -208,7 +210,7 @@ export function propose(council: PublicKey, proposals: number, by: PublicKey, ch
   const index = proposals + 1, keys: Meta[] = [[council, false, true], [changeAt(council, index), false, true], [by, true, false], [by, true, true], SYSTEM];
   const asked = (message: Uint8Array) => squads("vault_transaction_create", keys, Uint8Array.of(0, 0), size(message.length, 4), message, NOTHING);
   return [
-    change.kind === "replace" ? squads("config_transaction_create", keys, swap(change.old, change.next), NOTHING) : asked(pack(instructionsOf(council, change), false)),
+    change.kind === "replace" ? squads("config_transaction_create", keys, swap(change.old, change.next, change.votes), NOTHING) : asked(pack(instructionsOf(council, change), false)),
     squads("proposal_create", [[council, false, false], [votesAt(council, index), false, true], [by, true, false], [by, true, true], SYSTEM], u64(index), Uint8Array.of(0)),
   ];
 }
