@@ -7,8 +7,8 @@
  *   it pays the fee and nothing else. And the wallet's second address, which
  *   Solana's own programs take deposits from, signs for those only.
  * - Nothing that could take the wallet away: no Vector, Falcon verifier, vault or
- *   stake program calls, no program upgrades, no handing over of accounts. Nor may
- *   any of those programs be passed to another, which could then call it as this wallet.
+ *   stake program calls, no program upgrades, no votes about Talon's own programs, no handing
+ *   over of accounts. Nor may any of those be passed to another program, which could then call it as this wallet.
  * - Limits on size, so the relayer can't be made to send something huge.
  *
  * What it would do to the wallet is shown from Solana's own simulation before
@@ -23,6 +23,7 @@ import { BEYOND, LEFT_OPEN, SYSTEM, TOKEN, TOKEN_2022, WRAPPED, effects, isShare
 import { toBase64 } from "./encoding";
 import { holds, u64, type Condition } from "./expect";
 import { GUARD } from "./guard";
+import { NETWORK } from "./network";
 import { MEMOS } from "./sign-in";
 import { ATA_PROGRAM, KNOWN, closeTokenAccount, createTokenAccount, tokenAccount } from "./token";
 import { createWithdrawInstruction } from "./vector/index";
@@ -41,6 +42,8 @@ const FORBIDDEN: Record<string, string> = {
   BPFLoader1111111111111111111111111111111111: "It tries to change a program.",
   LoaderV411111111111111111111111111111111111: "It tries to change a program.",
   [COMPUTE_BUDGET]: "It sets its own fees.",
+  // Whoever votes there has to name it, also through a program of their own.
+  ...(NETWORK.council && { [NETWORK.council]: "It tries to vote on Talon's programs in your name. That is only done under Settings, Program updates." }),
 };
 /** Solana's own programs. They always do what an instruction says, whoever looks. Only Token-2022 may call one of a token's maker on the way (strangeIn). */
 const PLAIN = new Set([SYSTEM, TOKEN, TOKEN_2022, ATA_PROGRAM.toBase58(), ...MEMOS]);

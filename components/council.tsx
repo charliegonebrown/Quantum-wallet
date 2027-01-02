@@ -39,7 +39,7 @@ function about({ change }: Proposal): { kind: string; title: string; text: strin
     case "replace": return change.votes
       ? { kind: "Who decides", title: "One wallet for another", text: "", who: [["Will decide", change.next], ["Won't any more", change.old]] }
       : { kind: "Who uploads", title: "A new key for uploads", text: "It uploads and proposes new versions, and can't approve any.", who: [["From now on", change.next], ["Until now", change.old]] };
-    case "discard": return { kind: "Clean-up", title: "An upload that isn't needed", text: "It is deleted, and its deposit goes back. No program changes." };
+    case "discard": return { kind: "Clean-up", title: "An upload that isn't needed", text: "It is deleted, and its deposit goes back. No program changes.", who: [["Upload", change.upload]] };
   }
   return { kind: "Unknown change", title: "", text: "" };
 }
@@ -47,7 +47,9 @@ function about({ change }: Proposal): { kind: string; title: string; text: strin
 type Answer = "approve" | "decline" | "stop" | "carryOut";
 export function ProposalCard({ wallet, updates, proposal: p, done }: { wallet: Stored; updates: Updates; proposal: Proposal; done: (note: string) => Promise<void> }) {
   const [answer, setAnswer] = useState<Answer | null>(null), now = useNow(), { kind, title, text, who } = about(p), council = updates.council!;
-  const can = canDo(updates, p, wallet.address, now), left = p.from + 5 - now, open = p.state === "open" || p.state === "draft", yes = p.approved.includes(wallet.address);
+  /** The program that somebody would lose the new version of, if this deletes an upload that is still to go live. */
+  const wantedFor = updates.proposals.flatMap(({ change }) => (p.change?.kind === "discard" && change?.kind === "update" && change.upload === p.change.upload ? [change.program] : []))[0];
+  const can = canDo(updates, p, wallet.address, now), left = p.from + 5 - now, open = p.state === "open", yes = p.approved.includes(wallet.address);
   const state = open ? `${p.approved.length} of ${council.needs} approved` : left > 0 ? `${span(left)} left` : "Ready";
   const last = { approve: p.approved.length + 1, decline: p.declined.length + 1, stop: p.stopped.length + 1, carryOut: 0 };
   const says: Record<Answer, { label: string; done: string }> = {
@@ -64,7 +66,7 @@ export function ProposalCard({ wallet, updates, proposal: p, done }: { wallet: S
     await done(says[how].done);
   };
   const button = (how: Answer, ghost?: boolean) => <Btn key={how} kind={ghost ? "ghost" : undefined} onClick={() => setAnswer(how)}>{says[how].label}</Btn>;
-  const buttons = [...(can.decline && !yes ? [button("decline", true)] : []), ...(can.approve ? [button("approve")] : []), ...(can.stop ? [button("stop", true)] : []), ...(can.carryOut ? [button("carryOut")] : [])];
+  const buttons = [...(can.decline ? [button("decline", true)] : []), ...(can.approve ? [button("approve")] : []), ...(can.stop ? [button("stop", true)] : []), ...(can.carryOut ? [button("carryOut")] : [])];
   return (
     <section aria-label={title ? `${kind}: ${title}` : kind} className="rounded-[24px] border border-raised p-5">
       <p className="flex justify-between gap-4 text-sm text-mute"><span>{kind}</span><span role="timer">{state}</span></p>
@@ -72,15 +74,14 @@ export function ProposalCard({ wallet, updates, proposal: p, done }: { wallet: S
       {text && <p className="mt-1 text-silver">{text}</p>}
       {who?.map(([label, address]) => <div key={label} className="mt-3"><p className="mb-1 text-sm text-mute">{label}</p><AddressBlock address={address} /></div>)}
       {open && p.change?.kind === "replace" && updates.proposals.some((other) => other.state === "approved") && <p className="mt-3 text-sm text-silver">What is approved already can still happen after this. If you don&apos;t want it, stop it first.</p>}
-      {p.change?.kind === "update" && <>
-        <p className="mt-2 flex items-start gap-2 text-sm text-silver"><span className="mt-0.5"><Icon n="check" s={16} /></span>Matches this version of Talon, byte for byte.</p>
-        <p className="mt-2 text-sm text-mute">Fingerprint <span className="font-mono">{fingerprint(p.change.program).slice(0, 8)}…{fingerprint(p.change.program).slice(-8)}</span></p>
-      </>}
+      {wantedFor && <p className="mt-3 text-sm text-silver">The new {titles([wantedFor])} program is in it, which was proposed too. Without it, that can&apos;t go live.</p>}
+      {p.change?.kind === "update" && <p className="mt-2 flex items-start gap-2 text-sm text-silver"><span className="mt-0.5"><Icon n="check" s={16} /></span>Matches this version of Talon, byte for byte.</p>}
       {!p.change && <p className="mt-1 text-silver">{open ? "This isn't a change that Talon expects, so it can't be approved here. Decline it unless you know what it is." : "Talon doesn't know what this is, and it was approved."}</p>}
       {!p.change && !open && <div className="mt-3"><Notice>It can happen from {moment(p.from)}. If nobody you trust explains it, move your money out of Talon before that.</Notice></div>}
       {!open && p.change && left > 0 && <p className="mt-2 text-sm text-silver">Approved. It can go live from {moment(p.from)}.</p>}
       {p.stopped.length > 0 && <p className="mt-2 text-sm text-silver">{p.stopped.length} of {council.needs} want it stopped.</p>}
       {open && yes && <p className="mt-2 text-sm text-silver">You approved it. Another wallet has to approve it too.</p>}
+      <p className="mt-2 text-sm text-mute">Proposal {p.index}{p.change?.kind === "update" && <>, fingerprint <span className="font-mono">{fingerprint(p.change.program).slice(0, 8)}…{fingerprint(p.change.program).slice(-8)}</span></>}</p>
       {answer ? <div className="mt-4"><Sign wallet={wallet} label={says[answer].label} back={() => setAnswer(null)} act={(key) => act(answer, key)} /></div> : buttons.length > 0 && <div className={`mt-4 ${buttons.length > 1 ? "grid grid-cols-2 gap-2" : ""}`}>{buttons}</div>}
     </section>
   );

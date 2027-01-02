@@ -58,6 +58,7 @@ jobs:
           mkdir -m 700 "$keys"
           trap 'rm -rf "$keys"' EXIT
           node scripts/devnet-keys.mjs "$keys" payer "council-$NUMBER" > /dev/null
+          unset DEVNET_PAYER # What runs below needs the files, not this.
           export PAYER_FILE="$keys/payer.json" CREATE_FILE="$keys/council-$NUMBER.json" RPC_URL=https://api.devnet.solana.com
           case "$STEP" in
             make)

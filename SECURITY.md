@@ -57,7 +57,8 @@ A vault's recovery key is stronger than its owner's: whoever has the recovery fi
 its password can take the vault over, though not what is in it beyond the daily limits at once.
 Freezing or taking over a vault also voids everything that was waiting, for SOL and for tokens.
 A vault holds SOL and tokens of the original Token program. It doesn't know Token-2022, and Talon
-doesn't offer to put such tokens in.
+doesn't offer to put such tokens in. SOL belongs at the vault's own address. What somebody sends as plain SOL to one of its
+token accounts instead isn't under its rules: it goes to the owner once that account is empty and closed.
 
 ## What is trusted
 
@@ -142,8 +143,12 @@ What is left:
 - On devnet, Squads isn't the version of mainnet, and its makers can change it. There this is a rehearsal.
 - What was approved still counts after one of those who approved it lost their place. So it is stopped first (docs/RUNBOOK.md).
 - Somebody with two of the wallets can put anything live, after the wait. Somebody with GitHub's key can propose as much as
-  they pay deposits for. That decides nothing, and Talon shows what it knows first.
-- Two wallets on one phone, or with one person, are one.
+  they pay deposits for. That decides nothing. Talon shows what is approved first, then what it knows, and each proposal has a
+  number and a link, so that nobody has to find it among others.
+- Two wallets on one phone, or with one person, are one. And as long as all three sign on one website, so are they, for
+  whoever can change that. What is left then is the wait, and **Watch the programs**.
+
+No other site can have a wallet vote: Talon signs nothing for a site that names the council (`lib/app-tx.ts`).
 
 ## Other sites (Talon Connect)
 
@@ -252,6 +257,7 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 | `tests/falcon-vault.ts`, `tests/attacks.ts`, `tests/guard.ts`, `tests/tokens.ts` | The programs, and attacks on them |
 | `tests/substitution.ts` | The vault's instructions with every account swapped for every other, one at a time and several at once |
 | `tests/lies.ts` | A node that lies about everything a signature rests on |
+| `tests/proposals.ts` | Proposals that want to pass for something else, to go unseen, or to keep everybody from seeing: each byte changed, and thousands at once |
 | `tests/council.ts`, `tests/together.mjs` | Three wallets that decide together, on both versions of Squads and in the app: updates, one that is stopped, a lost wallet, and whoever has one wallet, GitHub's key, or the node |
 | `tests/upgrade.ts` | Updates approved by a wallet, a wrong one replaced, and a vault that goes on through all of it |
 | `tests/second-opinion.ts` | Talon's Falcon-512 against the C code of Falcon's designers, both ways |

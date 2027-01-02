@@ -14,7 +14,7 @@ import { sha256 } from "@noble/hashes/sha256";
 import { keccak_256 } from "@noble/hashes/sha3";
 import { bytesToHex } from "@noble/hashes/utils";
 import { FALCON512, PROGRAM_ID } from "./account";
-import { toBase64 } from "./encoding";
+import { fromBase64, toBase64 } from "./encoding";
 import type { Condition } from "./expect";
 import { GUARD } from "./guard";
 import { NETWORK } from "./network";
@@ -22,8 +22,8 @@ import { derive } from "./pda";
 import builds from "./programs.json";
 
 export type ProgramName = keyof typeof builds;
-/** `news` is what its owner reads before approving a version. */
-const expected: Record<ProgramName, { size: number; sha256: string; news?: string }> = builds;
+/** The code is named by two hashes: `keccak` is the one that programs on Solana can compute too. `news` is what its owner reads before approving a version. */
+const expected: Record<ProgramName, { size: number; sha256: string; keccak: string; news?: string }> = builds;
 export const PROGRAMS: Record<ProgramName, { address: PublicKey; title: string; what: string }> = {
   guard: { address: GUARD, title: "Vault", what: "Daily limits, waiting and recovery" },
   vector: { address: PROGRAM_ID, title: "Wallet", what: "Keeps SOL, runs what you sign" },
@@ -57,6 +57,10 @@ export function recognise(code: Uint8Array): ProgramName | null {
 export const holdsCode = (upload: string, length: number, hash: string): Condition[] => [{ account: upload, length: UPLOAD_HEADER + length }, { account: upload, at: UPLOAD_HEADER, length, hash }];
 /** The same for the code itself. Its owner approves an address, so this is what ties it to what they were told is there. */
 export const codeIs = (upload: string, code: Uint8Array) => holdsCode(upload, code.length, toBase64(keccak_256(code)));
+/** Whether one of them is so long: what isn't needs no closer look. */
+export const isSizeOfOne = (length: number) => PROGRAM_NAMES.some((name) => expected[name].size === length);
+/** Whether so much code with this hash is a program exactly as this version of Talon expects it. */
+export const isExpected = (name: ProgramName, length: number, hash: string) => expected[name].size === length && expected[name].keccak === bytesToHex(fromBase64(hash, 32));
 export const fingerprint = (name: ProgramName) => expected[name].sha256;
 export const newsOf = (name: ProgramName) => expected[name].news;
 

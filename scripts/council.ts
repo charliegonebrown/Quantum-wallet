@@ -23,15 +23,15 @@
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { keccak_256 } from "@noble/hashes/sha3";
 import { councilNow, type Proposal } from "../lib/chain";
-import { EVERYTHING, NO_VOTE, SETTINGS, carryOut, councilFrom, makeCouncil, propose, seatOf, treasuryIn, voters, type Change } from "../lib/council";
+import { EVERYTHING, NO_VOTE, SETTINGS, carryOut, councilFrom, makeCouncil, propose, seatOf, treasuryIn, voters, type Change, type Member } from "../lib/council";
 import { NETWORK } from "../lib/network";
 import { LIVE_HEADER, PROGRAM_NAMES, UPLOAD_HEADER, controllerOf, programData, type ProgramName } from "../lib/programs";
 import { toBase64 } from "../lib/encoding";
 import { bytesAt, keyIn, payer, send, sleep } from "./payer";
 import { pledgedBy } from "./pledge";
-import { said, when } from "./council-words";
+import { said, span, when } from "./council-words";
 
-const NEEDS = 2;
+const NEEDS = 2, SITE = "https://quantum-wallet-green.vercel.app";
 const program = (text: string): ProgramName => { const name = PROGRAM_NAMES.find((n) => n === text); if (!name) throw new Error(`No program ${text}`); return name; };
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const createKey = () => Keypair.fromSeed(keyIn(process.env.CREATE_FILE!).slice(0, 32));
@@ -40,13 +40,14 @@ async function make(waits: number) {
   const wallets = [];
   for (const proof of [process.env.PROOF_1, process.env.PROOF_2, process.env.PROOF_3]) wallets.push(await pledgedBy(proof ?? ""));
   if (new Set(wallets).size !== 3) throw new Error("Three different wallets are needed");
+  const members = [...wallets.map((w) => ({ address: w, may: EVERYTHING })), { address: payer.publicKey.toBase58() as string, may: NO_VOTE }], list = (all: Member[]) => all.map((m) => `${m.address} ${m.may}`).sort().join();
   if (!(await bytesAt(address))) {
-    const members = [...wallets.map((w) => ({ address: w, may: EVERYTHING })), { address: payer.publicKey.toBase58() as string, may: NO_VOTE }];
     await send([makeCouncil(payer.publicKey, create.publicKey, treasuryIn((await bytesAt(SETTINGS))!), NEEDS, waits, members)], [create]);
   }
   for (let i = 0; i < 20 && !(await bytesAt(address)); i++) await sleep(1000);
   const { council } = await councilNow(address.toBase58());
-  if (council.needs !== NEEDS || council.waits !== waits || voters(council).sort().join() !== wallets.sort().join()) throw new Error(`${address.toBase58()} is there already, and decides otherwise`);
+  // Somebody with this key could have made it first, with one member more.
+  if (council.needs !== NEEDS || council.waits !== waits || list(council.members) !== list(members)) throw new Error(`${address.toBase58()} is there already, and decides otherwise`);
   console.log(`The council is ${address.toBase58()}. Its seat is ${council.seat}.`);
 }
 
@@ -67,7 +68,7 @@ async function ask(change: Change) {
   for (let i = 0; i < 20 && !(await there()); i++) await sleep(1000);
   // As Talon will read it. If it can't, nobody could approve it.
   if (JSON.stringify((await there())?.change) !== JSON.stringify(change)) throw new Error(`Talon doesn't read number ${number} as ${said(change)}`);
-  console.log(`Number ${number}: ${said(change)}. ${council.needs} wallets have to approve it in Talon (Settings, Program updates). Then it waits ${council.waits} seconds.`);
+  console.log(`Number ${number}: ${said(change)}. ${council.needs} wallets have to approve it in Talon: ${SITE}/settings/programs?n=${number} (or Settings, Program updates). Then it waits ${span(council.waits)}.`);
 }
 async function finish({ index, change, from, state }: Proposal) {
   const what = `Number ${index}: ${said(change)}.`;
@@ -76,12 +77,12 @@ async function finish({ index, change, from, state }: Proposal) {
   if (from + 30 > Date.now() / 1000) return console.log(`${what} Approved. It waits until ${when(from)} UTC.`);
   if (!change) return console.log(`${what} Approved, and not carried out from here.`);
   if (change.kind === "take") return console.log(`${what} Approved. ${short(change.from)} carries it out in Talon.`);
-  await send([carryOut(address, index, payer.publicKey, change)]);
-  console.log(`${what} Done.`);
+  // One that fails, because its upload is gone by now, for instance, doesn't hold up the others.
+  try { await send([carryOut(address, index, payer.publicKey, change)]); console.log(`${what} Done.`); } catch (e) { console.log(`::warning::${what} Approved, and Solana refused it: ${(e as Error).message}`); }
 }
 
 if (action === "take") {
-  const programs = rest.map(program), from = [];
+  const programs = PROGRAM_NAMES.filter((name) => rest.map(program).includes(name)), from = [];
   for (const name of programs) from.push(controllerOf((await bytesAt(programData(name)))!.subarray(0, LIVE_HEADER)));
   if (!programs.length || !from[0] || from.some((f) => f !== from[0])) throw new Error("These programs aren't all in the same hands");
   await ask({ kind: "take", programs, from: from[0] });
@@ -91,10 +92,11 @@ if (action === "take") {
 } else if (action === "discard") await ask({ kind: "discard", upload: rest[0] });
 else if (action === "replace") await ask({ kind: "replace", old: rest[0], next: await pledgedBy(process.env.PROOF_1 ?? ""), votes: true });
 else if (action === "rekey") await ask({ kind: "replace", old: payer.publicKey.toBase58(), next: new PublicKey(rest[0]).toBase58(), votes: false });
-else if (action === "finish") for (const p of (await now()).proposals.reverse()) await finish(p);
+else if (action === "finish") for (const p of (await now()).proposals.sort((a, b) => a.index - b.index)) await finish(p);
 else if (action === "show") {
-  const { council, proposals } = await now();
-  console.log(`${council.needs} of these decide, and then it waits ${council.waits} seconds: ${voters(council).join(", ")}`);
+  const { council, proposals, more } = await now();
+  console.log(`${council.needs} of these decide, and then it waits ${span(council.waits)}: ${voters(council).join(", ")}`);
+  if (more) console.log(`${more} more are open than are shown here.`);
   for (const p of proposals) console.log(`Number ${p.index}, ${p.state}${p.state === "approved" ? `, from ${when(p.from)} UTC` : ""}: ${said(p.change)}. Approved by ${p.approved.map(short).join(", ") || "nobody"}.`);
 } else throw new Error("make, take, propose, discard, replace, rekey, finish, address, seat or show");
 process.exit(0);

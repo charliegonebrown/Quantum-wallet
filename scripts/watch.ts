@@ -11,13 +11,13 @@ import { appendFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { PublicKey } from "@solana/web3.js";
 import { controllersOfPrograms, councilNow, programControl, rpc, uploadsFor, type Proposal } from "../lib/chain";
-import { SQUADS, voters } from "../lib/council";
+import { SQUADS, VOTE, voters } from "../lib/council";
 import { LIGHTHOUSE } from "../lib/expect";
 import { NETWORK } from "../lib/network";
 import { derive } from "../lib/pda";
 import { LIVE_HEADER, LOADER, PROGRAMS, PROGRAM_NAMES, programData, type ProgramName } from "../lib/programs";
 import builds from "../lib/programs.json";
-import { said, when } from "./council-words";
+import { said, span, when } from "./council-words";
 
 /** The least that a change has to wait, in seconds, for people to have a chance to see it. */
 const LEAST_WAIT = 86_400;
@@ -53,10 +53,12 @@ note("How they are controlled", { locked: "nobody can change them", shared: "by 
 
 // What is on its way.
 if (council) {
-  const { needs, waits } = council.council, about = (p: Proposal) => `${said(p.change)}. ${p.approved.length} of ${needs} approved${p.state === "approved" ? `, and it can happen from ${when(p.from)} UTC` : ""}`;
-  note("The council", `${needs} of ${voters(council.council).length} decide, and then it waits ${waits / 86_400} days: ${voters(council.council).join(", ")}`, needs > 1 && waits >= LEAST_WAIT);
+  const { needs, waits, members } = council.council, others = members.filter((m) => !(m.may & VOTE)), about = (p: Proposal) => `${said(p.change)}. ${p.approved.length} of ${needs} approved${p.state === "approved" ? `, and it can happen from ${when(p.from)} UTC` : ""}`;
+  note("The council", `${needs} of ${voters(council.council).length} decide, and then it waits ${span(waits)}: ${voters(council.council).join(", ")}`, needs > 1 && waits >= LEAST_WAIT);
+  note("Who else may propose, without a vote", others.map((m) => m.address).join(", ") || "nobody", others.every((m) => m.address === NETWORK.deployer));
   for (const p of council.proposals) note(`Proposal ${p.index}, ${p.state}`, about(p), !!p.change);
   if (!council.proposals.length) note("Proposals", "none");
+  if (council.more) note("More proposals than were looked at", `${council.more}`, false);
 }
 // Anybody can name anybody for an upload, so one that Talon doesn't know is no reason for alarm here: it can only be declined.
 if (Object.values(controllers).includes(NETWORK.keeper)) for (const u of await uploadsFor(NETWORK.keeper)) note("Uploaded for the wallet that decides", `${u.address}, ${u.program ? `a new ${PROGRAMS[u.program as ProgramName].title.toLowerCase()} program` : "which Talon doesn't know, and won't let it approve"}`);

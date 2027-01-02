@@ -65,7 +65,8 @@ version of it, which its makers can change. There it is a rehearsal.
       `tests/source.ts` fails until `public/connect.js`, `public/sign-in.mjs` and the Android app say the
       same. The extension's description names the network too.
 - [ ] **A node of its own** (`NEXT_PUBLIC_RPC_URL`), and two others to compare it with (`CHECK_RPC_URLS`).
-      Solana's public one isn't meant for this.
+      Solana's public one isn't meant for this. It has to answer `getProgramAccounts` with filters for the loader and for
+      Squads, which not every company's does: that is how Talon finds uploads and what is approved.
 - [ ] **Two nodes that have to agree** before a site's transaction is signed, on which accounts within its reach are the
       wallet's. They belong to different companies. It is the one thing left that a node can lie about together with a
       site ([SECURITY.md](../SECURITY.md#a-node-that-lies)).

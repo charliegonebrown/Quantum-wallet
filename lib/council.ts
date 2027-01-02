@@ -101,6 +101,11 @@ export function readVotes(council: string, data: Uint8Array): Votes {
   return { index, state, at, approved, declined, stopped };
 }
 
+/** How to ask a node for the council's proposals in one state, however many others there are. Their numbers are in `NUMBER`. */
+export const proposalsIn = (council: string, state: Votes["state"]) => [[0, mark("account", "Proposal")], [8, new PublicKey(council).toBytes()], [48, Uint8Array.of(STATES.indexOf(state))]]
+  .map(([offset, bytes]) => ({ memcmp: { offset, bytes: toBase64(bytes as Uint8Array), encoding: "base64" } }));
+export const NUMBER = { offset: 40, length: 8 };
+
 // ── What a proposal would do ─────────────────────────────────────────
 
 export type Change =

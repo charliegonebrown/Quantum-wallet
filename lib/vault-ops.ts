@@ -209,6 +209,8 @@ function instructionsOf(op: VaultOp, accounts: ReturnType<typeof falconAccount>[
     case "vote":
       return [vote(key(op.council), op.index, me, op.vote)];
     case "carryOut":
+      // Only the wallet that has the programs gives them away. Nobody else's signature may be asked for here, the relayer's least of all.
+      if (op.change.kind === "take" && !me.equals(key(op.change.from))) throw new Error("Bad operation");
       return [carryOut(key(op.council), op.index, me, op.change)];
   }
 }

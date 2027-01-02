@@ -12,7 +12,9 @@ import { Keypair, PublicKey, SystemProgram, TransactionInstruction } from "@sola
 import { keccak_256 } from "@noble/hashes/sha3";
 import { controllersOfPrograms, councilNow, programControl, type Proposal } from "../lib/chain";
 import { EVERYTHING, NO_VOTE, carryOut, changeAt, councilFrom, propose, seatOf, vote, voters, votesAt, type Change } from "../lib/council";
+import { FALCON512, PROGRAM_ID } from "../lib/account";
 import { toBase64 } from "../lib/encoding";
+import { holds } from "../lib/expect";
 import { signMessage } from "../lib/message";
 import { NETWORK } from "../lib/network";
 import { LIVE_HEADER, LOADER, PROGRAM_NAMES, UPLOAD_HEADER, approveUpdate, moveControl, programData } from "../lib/programs";
@@ -40,7 +42,7 @@ check((await controls()).every((c) => c === id(owner)) && (await programControl(
 const words = { PROOF_1: await word(owner), PROOF_2: await word(second), PROOF_3: await word(third) };
 check(/must say/.test(fails(["make", `${WAITS}`], { ...words, PROOF_3: await word(third, "Hello") })) && /Three different/.test(fails(["make", `${WAITS}`], { ...words, PROOF_3: words.PROOF_2 })) && /not valid/.test(fails(["make", `${WAITS}`], { ...words, PROOF_3: words.PROOF_2.replace(id(second), id(third)) })), "no council without the word of three wallets");
 console.log(`      ${script(["make", `${WAITS}`], words)}`);
-const now = async () => (await councilNow(at)).council, asked = async (index?: number) => { const { proposals } = await councilNow(at), p = index ? proposals.find((x) => x.index === index) : proposals[0]; if (!p) throw new Error("No such proposal"); return p; };
+const now = async () => (await councilNow(at)).council, asked = async (index?: number) => { const { proposals } = await councilNow(at), p = index ? proposals.find((x) => x.index === index) : proposals.sort((a, b) => b.index - a.index)[0]; if (!p) throw new Error("No such proposal"); return p; };
 { const c = await now(); check(c.needs === 2 && c.waits === WAITS && voters(c).sort().join() === [owner, second, third].map(id).sort().join() && c.members.find((m) => m.address === github.toBase58())?.may === NO_VOTE && c.members.length === 4, "two of three decide, and GitHub's key has no vote"); }
 
 // ── What Talon lets a wallet sign ────────────────────────────────────
@@ -139,6 +141,8 @@ for (const [what, old, next, votes] of [["a vote for somebody in the place of Gi
   odd.push(await sneak({ kind: "replace", old, next, votes }));
   check(odd.at(-1)!.change === null, `${what} is proposed, and Talon says that it doesn't know it`);
 }
+// A node that lies about the second of these: it is a Falcon wallet, it says.
+await refused("a vote for the ordinary key by a wallet that was told it is a Falcon wallet", () => say(owner, { ...odd[1], given: [...odd[1].given, { account: ordinary, owner: PROGRAM_ID.toBase58() }, holds(ordinary, 64, FALCON512.toBytes())] }, "approve"), OTHERWISE);
 const takeover = await sneak({ kind: "replace", old: id(second), next: id(thief), votes: true });
 check(takeover.change?.kind === "replace" && takeover.change.next === id(thief), "somebody else is proposed for a wallet's place, and Talon says so");
 await refused("that, without any vote", () => send([carryOut(council, takeover.index, github, takeover.change!)]), WRONG_STATE);

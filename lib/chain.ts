@@ -2,13 +2,15 @@
 import { NETWORK_FEE, ACCOUNT_SIZE, FALCON512, PROGRAM_ID, VALID_SLOTS } from "./account";
 import { deserializeVectorAccount } from "./vector/index";
 import { PublicKey } from "@solana/web3.js";
+import { keccak_256 } from "@noble/hashes/sha3";
 import { recall, remember } from "./cache";
-import { EVERYTHING, NO_VOTE, SQUADS, changeAt, doesAsRead, ofItself, readChange, readCouncil, readVotes, voters, votesAt, type Change, type Council, type Votes } from "./council";
-import type { Condition } from "./expect";
+import { EVERYTHING, NO_VOTE, NUMBER, SQUADS, changeAt, doesAsRead, ofItself, proposalsIn, readChange, readCouncil, readVotes, voters, votesAt, type Change, type Council, type Votes } from "./council";
+import { toBase64 } from "./encoding";
+import { holds, type Condition } from "./expect";
 import { GUARD, POCKET_SIZE, guard, readPocket, readVault, type GuardVault, type Pocket } from "./guard";
 import { NETWORK } from "./network";
 import { derive } from "./pda";
-import { LIVE_HEADER, LOADER, PROGRAM_NAMES, UPLOAD_HEADER, codeIs, controllerOf, fingerprint, holdsCode, programData, recognise, type ProgramName } from "./programs";
+import { LIVE_HEADER, LOADER, PROGRAM_NAMES, UPLOAD_HEADER, codeIs, controllerOf, isExpected, isSizeOfOne, programData, recognise, type ProgramName } from "./programs";
 import { RPC_URL } from "./rpc";
 import { KNOWN, TOKEN_ACCOUNT_SIZE, TOKEN_PROGRAM, tokenAccount } from "./token";
 
@@ -34,7 +36,7 @@ export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
 }
 
 const confirmed = { commitment: "confirmed" };
-type Info = { lamports: number; owner: string; data: [string, string] } | null;
+type Info = { lamports: number; owner: string; data: [string, string]; space?: number } | null;
 const accountInfo = async (address: string) =>
   (await rpc<{ value: Info }>("getAccountInfo", [address, { ...confirmed, encoding: "base64" }])).value;
 const bytesOf = (info: NonNullable<Info>) => Uint8Array.from(atob(info.data[0]), (c) => c.charCodeAt(0));
@@ -297,11 +299,25 @@ export async function programControl(): Promise<Control> {
   }));
   return (["ordinary", "falcon", "shared", "locked"] as const).find((control) => controls.includes(control))!;
 }
-/** Whether all of these are wallets with a Falcon key. */
-async function areFalcon(addresses: string[]) {
-  const { value } = await rpc<{ value: Info[] }>("getMultipleAccounts", [addresses, { ...confirmed, encoding: "base64" }]);
-  return value.every((info) => info?.owner === PROGRAM_ID.toBase58() && deserializeVectorAccount(bytesOf(info)).verifier.equals(FALCON512));
+/** The first bytes of accounts, all at once. That is enough to know whose they are, and some of them are huge. */
+async function headsOf(addresses: string[]): Promise<Map<string, Info>> {
+  const heads = new Map<string, Info>();
+  for (let at = 0; at < addresses.length; at += 100) {
+    const some = addresses.slice(at, at + 100), { value } = await rpc<{ value: Info[] }>("getMultipleAccounts", [some, { ...confirmed, encoding: "base64", dataSlice: { offset: 0, length: 96 } }]);
+    some.forEach((address, i) => heads.set(address, value[i]));
+  }
+  return heads;
 }
+/** Whether it is a wallet with a Falcon key. Anyone can have an account made that belongs to Vector and is empty. */
+const isFalcon = (head?: Info) => head?.owner === PROGRAM_ID.toBase58() && toBase64(bytesOf(head).subarray(64, 96)) === toBase64(FALCON512.toBytes());
+async function areFalcon(addresses: string[]) { return [...(await headsOf(addresses)).values()].every(isFalcon); }
+/** Who may use an upload, if it is one. */
+function holderOf(head?: Info): string | null {
+  const bytes = head?.owner === LOADER.toBase58() ? bytesOf(head) : null;
+  return bytes && bytes.length >= UPLOAD_HEADER && bytes[0] === 1 ? controllerOf(bytes) : null;
+}
+/** Whether an upload is as long as one of Talon's programs: only then is it worth a download. A node that doesn't say how long it is leaves that open. */
+const couldBeOurs = (head?: Info) => head?.space === undefined || isSizeOfOne(head.space - UPLOAD_HEADER);
 /** Which address may change each of Talon's programs. Null if nobody can. */
 export async function controllersOfPrograms(): Promise<Record<ProgramName, string | null>> {
   const addresses = PROGRAM_NAMES.map((name) => programData(name).toBase58());
@@ -320,15 +336,14 @@ export async function livePrograms(): Promise<ProgramName[]> {
 /** An upload waiting for a wallet to put it live. `program` is null if it isn't one that Talon expects. `given` is that it holds the code that was read from it. */
 export type Upload = { address: string; program: ProgramName | null; size: number; given: Condition[] };
 export async function uploadsFor(controller: string): Promise<Upload[]> {
-  // An upload names who may use it after five bytes. Anyone can name anyone, so there may be some that aren't Talon's.
-  const list = await rpc<Owned>("getProgramAccounts", [LOADER.toBase58(), { ...confirmed, encoding: "base64", dataSlice: { offset: 0, length: 0 }, filters: [{ memcmp: { offset: 5, bytes: controller } }] }]);
-  const uploads = await Promise.all(list.slice(0, 10).map(async ({ pubkey }): Promise<Upload | null> => {
-    const info = await accountInfo(pubkey), bytes = info && bytesOf(info);
-    if (!bytes || info.owner !== LOADER.toBase58() || bytes[0] !== 1 || controllerOf(bytes) !== controller) return null;
-    const code = bytes.subarray(UPLOAD_HEADER);
-    return { address: pubkey, program: recognise(code), size: code.length, given: codeIs(pubkey, code) };
+  // An upload names who may use it after five bytes. Anyone can name anyone, so there may be some that aren't Talon's: only those of the right size are looked into.
+  const list = await rpc<Owned>("getProgramAccounts", [LOADER.toBase58(), { ...confirmed, encoding: "base64", dataSlice: { offset: 0, length: UPLOAD_HEADER }, filters: [{ memcmp: { offset: 5, bytes: controller } }] }]);
+  const all = list.filter(({ account }) => holderOf(account) === controller), known = await Promise.all(all.filter(({ account }) => couldBeOurs(account)).slice(0, 20).map(async ({ pubkey }): Promise<Upload[]> => {
+    const info = await accountInfo(pubkey), code = info && bytesOf(info).subarray(UPLOAD_HEADER), program = code && recognise(code);
+    return program ? [{ address: pubkey, program, size: code.length, given: codeIs(pubkey, code) }] : [];
   }));
-  return uploads.filter((u) => u !== null);
+  const ours = known.flat(), rest = all.filter(({ pubkey }) => !ours.some((u) => u.address === pubkey));
+  return [...ours, ...rest.slice(0, 5).map(({ pubkey, account }): Upload => ({ address: pubkey, program: null, size: (account.space ?? UPLOAD_HEADER) - UPLOAD_HEADER, given: [] }))];
 }
 
 // ── The council ──────────────────────────────────────────────────────
@@ -350,40 +365,65 @@ async function councilAt(address: string): Promise<Council> {
   if (info?.owner !== SQUADS.toBase58()) throw new NoCouncil("No such council");
   return readCouncil(address, bytesOf(info));
 }
-/** The same, and everything that it was asked and that can still happen, newest first. All of it: nothing may hide behind what came later. */
-export async function councilNow(address: string): Promise<{ council: Council; proposals: Proposal[] }> {
-  const council = await councilAt(address), key = new PublicKey(address), proposals: Proposal[] = [], looked = new Map<string, boolean>();
-  const numbers = Array.from({ length: council.proposals }, (_, i) => council.proposals - i);
-  for (let at = 0; at < numbers.length; at += 50) {
-    const some = numbers.slice(at, at + 50), { value } = await rpc<{ value: Info[] }>("getMultipleAccounts", [some.flatMap((n) => [votesAt(key, n).toBase58(), changeAt(key, n).toBase58()]), { ...confirmed, encoding: "base64" }]);
+/** The open proposals that are looked at, newest first. Anyone who may propose can do that a thousand times. */
+const MOST = 100;
+/**
+ * The same, and what it was asked and can still happen. Everything that is approved, and of what is still open the newest,
+ * and the one with the number `look`. `more` is how many open ones weren't looked at.
+ */
+export async function councilNow(address: string, look: "all" | "approved" | number = "all"): Promise<{ council: Council; proposals: Proposal[]; more: number }> {
+  const council = await councilAt(address), key = new PublicKey(address);
+  const numbers = async (state: Votes["state"]) => (await rpc<Owned>("getProgramAccounts", [SQUADS.toBase58(), { ...confirmed, encoding: "base64", dataSlice: NUMBER, filters: proposalsIn(address, state) }]))
+    .map(({ account }) => Number(new DataView(bytesOf(account).buffer).getBigUint64(0, true))).sort((a, b) => b - a);
+  const [approved, asked] = await Promise.all([numbers("approved"), look === "approved" ? [] : numbers("open")]);
+  // Nothing from before who decides has changed can be voted on any more.
+  const open = asked.filter((n) => n > council.settled), chosen = [...approved, ...open.filter((n, i) => i < MOST || n === look)], proposals: Proposal[] = [];
+  for (let at = 0; at < chosen.length; at += 50) {
+    const some = chosen.slice(at, at + 50), { value } = await rpc<{ value: Info[] }>("getMultipleAccounts", [some.flatMap((n) => [votesAt(key, n).toBase58(), changeAt(key, n).toBase58()]), { ...confirmed, encoding: "base64" }]);
     for (const [i, index] of some.entries()) {
-      const [voted, asked] = [value[2 * i], value[2 * i + 1]];
+      const [voted, what] = [value[2 * i], value[2 * i + 1]];
       if (voted?.owner !== SQUADS.toBase58()) continue;
-      const votes = readVotes(address, bytesOf(voted)), bytes = asked && bytesOf(asked), before = index <= council.settled;
-      // What was approved before who decides has changed can still be carried out, unless it was a change of that too. Nothing else from then can.
-      if (votes.state === "approved" ? before && bytes && ofItself(bytes) : before || !["draft", "open"].includes(votes.state)) continue;
-      const change = bytes && readChange(address, index, bytes), what = JSON.stringify(change);
-      if (change && !looked.has(what)) looked.set(what, await asExpected(change, council));
-      proposals.push({ ...votes, index, change: looked.get(what) ? change : null, from: votes.at + council.waits, given: [...council.given, ...(bytes ? doesAsRead(address, index, bytes) : [])] });
+      const votes = readVotes(address, bytesOf(voted)), bytes = what && bytesOf(what);
+      // What was approved before that can still be carried out, unless it was a change of who decides too.
+      if (votes.state === "approved" ? index <= council.settled && bytes && ofItself(bytes) : votes.state !== "open") continue;
+      proposals.push({ ...votes, index, change: bytes && readChange(address, index, bytes), from: votes.at + council.waits, given: [...council.given, ...(bytes ? doesAsRead(address, index, bytes) : [])] });
     }
   }
-  return { council, proposals };
-}
-/** Whether Talon expects a change, now that it knows who and what it is about. */
-async function asExpected(change: Change, { seat, members }: Council): Promise<boolean> {
-  if (change.kind === "replace") {
-    // As many have a vote after it as before: nobody gets one in the place of GitHub's key. And no ordinary key gets one.
-    const may = (address: string) => members.find((m) => m.address === address)?.may;
-    return may(change.old) === (change.votes ? EVERYTHING : NO_VOTE) && may(change.next) === undefined && (!change.votes || (await areFalcon([change.next])));
+  // What they are about, read all at once.
+  const changes = proposals.flatMap((p) => p.change ?? []), heads = await headsOf([...new Set(changes.flatMap((c) => (c.kind === "take" ? [] : c.kind === "replace" ? (c.votes ? [c.next] : []) : [c.upload])))]);
+  const controllers = changes.some((c) => c.kind === "take") ? await controllersOfPrograms() : null, looked = new Map<string, boolean>();
+  for (const p of proposals) {
+    const same = `${p.state} ${JSON.stringify(p.change)}`;
+    if (p.change && !looked.has(same)) looked.set(same, await expects(p.change, p.state === "approved", council, heads, controllers));
+    if (!looked.get(same)) p.change = null;
+    // The new wallet checks Falcon signatures: a vote for it says so too.
+    else if (p.change?.kind === "replace" && p.change.votes) p.given.push({ account: p.change.next, owner: PROGRAM_ID.toBase58() }, holds(p.change.next, 64, FALCON512.toBytes()));
   }
-  if (change.kind !== "update") return true;
-  // The upload has the very code that the proposal says it must have, and nobody else may still change it. That stays so, and once is enough.
-  const key = `code/${change.upload}`, known = `${change.hash} ${change.size} ${fingerprint(change.program)}`;
-  if (recall(key)?.value === known) return true;
-  const info = await accountInfo(change.upload), bytes = info && bytesOf(info);
-  if (!bytes || info.owner !== LOADER.toBase58() || bytes[0] !== 1 || controllerOf(bytes) !== seat) return false;
-  const code = bytes.subarray(UPLOAD_HEADER);
-  if (recognise(code) !== change.program || JSON.stringify(codeIs(change.upload, code)) !== JSON.stringify(holdsCode(change.upload, change.size, change.hash))) return false;
-  remember(key, known);
+  return { council, proposals, more: open.length - chosen.length + approved.length };
+}
+/**
+ * Whether Talon expects a change, now that it knows who and what it is about. Of one that was approved, it only has to be sure
+ * that nothing else can happen: an upload could be gone by then, or a program in other hands, and then nothing happens at all.
+ */
+async function expects(change: Change, approved: boolean, { seat, members }: Council, heads: Map<string, Info>, controllers: Record<ProgramName, string | null> | null): Promise<boolean> {
+  const may = (address: string) => members.find((m) => m.address === address)?.may;
+  switch (change.kind) {
+    // As many have a vote after it as before: nobody gets one in the place of GitHub's key. And no ordinary key gets one.
+    case "replace": return may(change.old) === (change.votes ? EVERYTHING : NO_VOTE) && may(change.next) === undefined && (!change.votes || isFalcon(heads.get(change.next)));
+    // From whoever has them, each once, in their usual order.
+    case "take": return approved || (change.from !== seat && change.programs.join() === PROGRAM_NAMES.filter((name) => change.programs.includes(name)).join() && change.programs.every((name) => controllers?.[name] === change.from));
+    case "discard": return approved || holderOf(heads.get(change.upload)) === seat;
+    // Solana compares the upload with this hash right before it goes live, so nothing else can. One that holds something else would only fail then.
+    case "update": return isExpected(change.program, change.size, change.hash) && (approved || (holderOf(heads.get(change.upload)) === seat && (await holdsIt(change.upload, change.hash, heads.get(change.upload)))));
+  }
+}
+/** Whether an upload holds the code with this hash. What it holds stays the same while nobody else may use it, so it is downloaded once. */
+async function holdsIt(upload: string, hash: string, head?: Info) {
+  const key = `code/${upload}`;
+  if (recall(key)?.value === hash) return true;
+  if (!couldBeOurs(head)) return false;
+  const info = await accountInfo(upload);
+  if (!info || toBase64(keccak_256(bytesOf(info).subarray(UPLOAD_HEADER))) !== hash) return false;
+  remember(key, hash);
   return true;
 }

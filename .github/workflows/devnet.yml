@@ -106,7 +106,9 @@ jobs:
           mkdir -m 700 "$keys"
           # Each version uploads to an address of its own, so one that waits for approval is never in the way.
           upload() { echo "upload-$(sha256sum "programs-out/$1.so" | cut -c1-16)"; }
-          node scripts/devnet-keys.mjs "$keys" payer guardian vector falcon guard "$(upload vector)" "$(upload falcon)" "$(upload guard)"
+          addresses=$(node scripts/devnet-keys.mjs "$keys" payer guardian vector falcon guard "$(upload vector)" "$(upload falcon)" "$(upload guard)")
+          echo "$addresses"
+          unset DEVNET_PAYER # What runs below needs the files, not this.
           trap 'rm -rf "$keys"' EXIT
           solana config set --url "$DEVNET_RPC" --keypair "$keys/payer.json" > /dev/null
           export PAYER_FILE="$keys/payer.json" GUARDIAN_FILE="$keys/guardian.json" RPC_URL="$DEVNET_RPC"
@@ -161,7 +163,7 @@ jobs:
           bun scripts/guardian.ts take
           # Take back the SOL of uploads that never finished.
           solana program close --buffers || true
-          test=$(node scripts/devnet-keys.mjs | sed -n 's/^test=//p')
+          test=$(sed -n 's/^test=//p' <<< "$addresses")
           if [ -z "$waiting" ] && [ "$(solana balance --lamports "$test" | cut -d' ' -f1)" -lt 300000000 ]; then
             solana transfer "$test" 0.5 --allow-unfunded-recipient
           fi

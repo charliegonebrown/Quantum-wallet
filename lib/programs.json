@@ -1,14 +1,17 @@
 {
   "guard": {
     "size": 32672,
-    "sha256": "8139e11641b7d0964afe67fc9d810a9fb6b9e5bae7a0ee75c11c2b939e34cceb"
+    "sha256": "8139e11641b7d0964afe67fc9d810a9fb6b9e5bae7a0ee75c11c2b939e34cceb",
+    "keccak": "19aaa5b3a39ed1e2c498df08341b42542b23c1d40e75e732df749430785b770b"
   },
   "vector": {
     "size": 39608,
-    "sha256": "c0dbf193c77f86a05958315229c2132ba391a2a9eab225fb86b191bd62566520"
+    "sha256": "c0dbf193c77f86a05958315229c2132ba391a2a9eab225fb86b191bd62566520",
+    "keccak": "1394573e03a88128afed2b7bd76b6dff99945af156fd223040805fc121b0863e"
   },
   "falcon": {
     "size": 103848,
-    "sha256": "a237fddd15fb7b7eaf2cbb336b4230da868dd3f65e2f687aed6b7e3919235992"
+    "sha256": "a237fddd15fb7b7eaf2cbb336b4230da868dd3f65e2f687aed6b7e3919235992",
+    "keccak": "f605fab25aa5da76c7ccccf51f3b5b5dbe93f1b71df74a528fe1a82c20066bae"
   }
 }

@@ -1,5 +1,6 @@
 "use client";
 /** Who may change Talon's programs, and what is on its way. For those who may: new versions to approve or decline, and passing control on. */
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Deciders, ProposalCard, titles } from "@/components/council";
 import { Gate } from "@/components/gate";
@@ -8,7 +9,7 @@ import { Avatar, Btn, Fault, Field, Icon, Loading, Notice, Screen, Sheet } from 
 import { useSteps } from "@/lib/back";
 import { livePrograms, type Upload } from "@/lib/chain";
 import { PROGRAMS, PROGRAM_NAMES, fingerprint, newsOf, type ProgramName } from "@/lib/programs";
-import { ready, useUpdates } from "@/lib/updates";
+import { arrange, ready, useUpdates } from "@/lib/updates";
 import { unlock, type Stored } from "@/lib/vault";
 import { actOnVault } from "@/lib/vault-client";
 import { short, useWallets } from "@/lib/wallet";
@@ -18,15 +19,16 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function Programs({ wallet }: { wallet: Stored }) {
   const { step, go, back, home } = useSteps<"home" | "move">("home");
-  const { value, error, refresh } = useUpdates(wallet.address); const [live, setLive] = useState<ProgramName[] | null>(null); const [note, setNote] = useState("");
+  // Whoever proposes something can send a link to it: nobody has to find it among others.
+  const number = Number(useSearchParams().get("n")) || undefined;
+  const { value, error, refresh } = useUpdates(wallet.address, true, number); const [live, setLive] = useState<ProgramName[] | null>(null); const [note, setNote] = useState("");
   const look = useCallback(() => livePrograms().then(setLive, () => {}), []);
   useEffect(() => { void look(); }, [look]);
   // A new version starts working a moment after it goes live.
   const done = async (text: string) => { setNote(text); if (step !== "home") home(); await pause(2500); await Promise.all([refresh(), look()]); };
   if (!value) return <Screen title="Program updates" back="/settings">{error ? <p className="text-mute">{error}</p> : <Loading rows={3} label="Asking Solana" />}</Screen>;
   const { mine, uploads, council, proposals } = value, waiting = ready(value), others = uploads.filter((u) => !waiting.some((w) => w.address === u.address)), coming = [...waiting.map((u) => u.program), ...proposals.map((p) => p.change?.kind === "update" && p.change.program)];
-  // What Talon knows comes first, so that nobody can bury it under something else.
-  const odd = proposals.filter((p) => !p.change && p.state !== "approved"), known = proposals.filter((p) => !odd.includes(p));
+  const { shown, hidden } = arrange(value, number);
   const intro = mine.length ? `Talon's ${titles(mine)} ${mine.length > 1 ? "programs" : "program"} on Solana can't change without this wallet. New versions wait here until you approve them.`
     : council?.has.length ? `Nobody can change Talon's ${titles(council.has)} ${council.has.length > 1 ? "programs" : "program"} on Solana alone.${proposals.length ? "" : " Nothing is on its way."}`
     : "Another key controls Talon's programs, so there is nothing for this wallet to approve.";
@@ -34,7 +36,7 @@ function Programs({ wallet }: { wallet: Stored }) {
     <Screen title="Program updates" back="/settings">
       <p className="mb-4 text-silver">{intro}</p>
       {note && <p role="status" className="mb-4 px-1 text-sm text-silver">{note}</p>}
-      <div className="space-y-3">{[...known, ...odd.slice(0, 3)].map((p) => <ProposalCard key={p.index} wallet={wallet} updates={value} proposal={p} done={done} />)}{odd.length > 3 && <p className="px-1 text-sm text-mute">{odd.length - 3} more were proposed that Talon doesn't know.</p>}{waiting.map((u) => <UploadCard key={u.address} wallet={wallet} upload={u} done={done} />)}{mine.length > 0 && others.map((u) => <UploadCard key={u.address} wallet={wallet} upload={{ ...u, program: null }} done={done} />)}</div>
+      <div className="space-y-3">{shown.map((p) => <ProposalCard key={p.index} wallet={wallet} updates={value} proposal={p} done={done} />)}{hidden > 0 && <p className="px-1 text-sm text-mute">{hidden} more {hidden > 1 ? "were" : "was"} proposed. If you miss one, ask whoever proposed it for a link.</p>}{waiting.map((u) => <UploadCard key={u.address} wallet={wallet} upload={u} done={done} />)}{mine.length > 0 && others.map((u) => <UploadCard key={u.address} wallet={wallet} upload={{ ...u, program: null }} done={done} />)}</div>
       <ul className="mt-3 divide-y divide-line/60 rounded-[24px] bg-panel px-5">{PROGRAM_NAMES.map((name) => (
         <li key={name} className="flex items-center gap-4 py-4"><span className="min-w-0 flex-1"><span className="block font-medium">{PROGRAMS[name].title}</span><span className="block text-sm text-mute">{PROGRAMS[name].what}</span></span>
           <span className="shrink-0 text-sm text-mute">{live === null ? "Checking…" : live.includes(name) ? "Up to date" : coming.includes(name) ? "Update waiting" : "Update coming"}</span></li>

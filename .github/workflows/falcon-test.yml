@@ -91,3 +91,7 @@ jobs:
       - run: bun tests/purse.ts
         env:
           NEXT_PUBLIC_RPC_URL: http://localhost:8990
+      # What is proposed about Talon's programs, by somebody who wants it to pass for something else, or to go unseen.
+      - run: bun tests/proposals.ts
+        env:
+          NEXT_PUBLIC_COUNCIL: HB1m8uu3j3sQ9QGh3FfEXcu5L35JYWC2B9UmFaWAYYLr
