@@ -33,7 +33,8 @@ Falcon-512 signature. `lib/programs.json` says what each should be, byte for byt
 
 Their owner's Talon wallet controls all three. **Devnet deploy** only uploads a new version, which
 goes live when the owner approves it in Talon, under Settings, Program updates. No secret of this
-repository can change them. **Verify programs** checks who controls them. See [SECURITY.md](SECURITY.md).
+repository can change them. **Verify programs** checks who controls them. Instead of that one wallet, three can
+decide together, and every change then waits for everyone to see. See [SECURITY.md](SECURITY.md).
 
 ## Browser extension
 
@@ -88,16 +89,19 @@ from their backup file, and a new version of this app.
 |---|---|
 | `.github/workflows/app.yml` | The whole app in a browser, the browser extension on sites that never heard of Talon, the first steps again on an iPhone's browser engine, then a load test. On a private copy of Solana, so it needs no secret and no test SOL. By hand, on live devnet |
 | `.github/workflows/android.yml` | The Android app is built, signed, put over the released one on an emulated phone, and used there. Sites and apps ask it for a wallet, and pay with it, on a private copy of Solana. A new version on `main` is then released |
-| `.github/workflows/programs.yml` | Attacks on the programs, every vault rule, and an update approved by a wallet, on a local validator |
+| `.github/workflows/programs.yml` | Attacks on the programs, every vault rule, and updates approved by one wallet or by two of three, on a local validator |
 | `.github/workflows/falcon-test.yml` | Talon's Falcon-512 agrees with the code of Falcon's designers. A key survives damaged files and interrupted saving. And a site's transaction takes nothing that wasn't shown: known tricks, and thousands of programs made up at random |
 | `.github/workflows/verify.yml` | That devnet runs exactly this source, and who can upgrade it. Weekly |
+| `.github/workflows/watch.yml` | Who may change the programs, what code they have, and what was proposed or approved. Every three hours, for anyone who forks this |
 | `.github/workflows/site.yml` | That the live site serves exactly what this source builds. Twice a day, and after every change |
 | `.github/workflows/dependencies.yml` | No known holes in what the app and the programs are made of. Daily |
 | `.github/workflows/gate.yml` | Every change to `main` has passed all of the above that it touches |
 | `.github/workflows/devnet.yml` | Builds and tests the programs, then deploys them, or uploads them for their owner to approve. Started by hand |
+| `.github/workflows/council.yml` | Nothing by itself. It proposes to the wallets that decide together, and carries out what they approved. Started by hand |
 
 What to do when something breaks is in [docs/RUNBOOK.md](docs/RUNBOOK.md), and what comes before mainnet in
-[docs/MAINNET.md](docs/MAINNET.md).
+[docs/MAINNET.md](docs/MAINNET.md). For auditors there is [docs/AUDIT-BRIEF.md](docs/AUDIT-BRIEF.md), and for anyone with a
+phone and ten minutes [docs/PHONE-TEST.md](docs/PHONE-TEST.md).
 
 ## Run it
 
