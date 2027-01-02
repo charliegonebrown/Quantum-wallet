@@ -388,7 +388,7 @@ try {
     held = JSON.parse(route.request().postData());
     await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "Solana refused this transaction. Review it again." }) });
   });
-  await page.goto(`${APP}/send?to=${friend.toBase58()}&amount=0.001`);
+  await page.goto(`${APP}/send?to=${friend.toBase58()}&amount=0.0015`);
   await page.getByText("Available 0.012985 SOL").waitFor({ timeout: 90_000 });
   await page.getByRole("button", { name: "Review" }).click();
   await page.getByText("Solana checked it").waitFor({ timeout: 60_000 });
@@ -397,14 +397,14 @@ try {
   await page.getByText("Solana refused this transaction").waitFor({ timeout: 60_000 });
   const [late, lateError] = await post(held);
   check(late === 200, `it is sent after all  (${lateError ?? "sent"})`);
-  for (let i = 0; i < 20 && Number(await connection.getBalance(friend)) < 8_000_000; i++) await sleep(1500);
+  for (let i = 0; i < 20 && Number(await connection.getBalance(friend)) < 8_500_000; i++) await sleep(1500);
   await sleep(1500);
   await page.getByLabel("Wallet password").fill(PASSWORD);
   await page.getByRole("button", { name: "Send now" }).click();
-  await page.getByText("Your payment of 0.001 SOL").waitFor({ timeout: 60_000 });
+  await page.getByText("Your payment of 0.0015 SOL").waitFor({ timeout: 60_000 });
   await page.getByText("went through after all").waitFor();
   await shot("7b-after-all");
-  check(Number(await connection.getBalance(friend)) === 8_000_000, "a payment that was only said to have failed isn't made twice");
+  check(Number(await connection.getBalance(friend)) === 8_500_000, "a payment that was only said to have failed isn't made twice");
   await page.unroute("**/api/relay");
   const [old, oldError] = await post({ ...held, preview: true });
   check(old === 400 && /updated meanwhile/.test(oldError), "a page from before, which only wants to look at a signed payment, doesn't send it");
