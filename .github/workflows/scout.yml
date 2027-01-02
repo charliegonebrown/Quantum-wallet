@@ -1,0 +1,84 @@
+name: Scout
+on: push
+permissions:
+  contents: read
+env:
+  VECTOR_COMMIT: fddfd82eff8a610cc5957167e9a39538f556e5e6
+  FALCON_COMMIT: 8d7ce6516b8850e304802535d7b8d6f0619ba83a
+  SOLANA_VERSION: 4.3.0
+  VECTOR_ID: 4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn
+  FALCON_ID: Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE
+  GUARD_ID: G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR
+  SQUADS: SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.2.23
+      - run: npm ci --ignore-scripts
+      - run: bun scripts/watch.ts
+  council:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        squads: [devnet, mainnet-beta]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/programs
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.2.23
+      - run: npm ci
+      - name: Three wallets decide, on Squads as it is there
+        run: |
+          for _ in 1 2 3 4; do solana program dump -u ${{ matrix.squads }} "$SQUADS" squads.so && break; sleep 10; done
+          GUARD_SO=programs-out/vector.so scripts/private-solana.sh --bpf-program "$SQUADS" squads.so --clone BSTq9w3kZwNwpBXJEvTZz2G9ZTNyKBvoSeXMvwb4cNZr
+          export CREATE_FILE=council-keypair.json
+          solana-keygen new --no-bip39-passphrase --silent --force -o "$CREATE_FILE"
+          export NEXT_PUBLIC_COUNCIL=$(bun scripts/council.ts address)
+          bun tests/council.ts
+        env:
+          NEXT_PUBLIC_RPC_URL: http://localhost:8899
+  together:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/programs
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.2.23
+      - run: npm ci
+      - run: npm run typecheck
+      - run: scripts/private-solana.sh --clone-upgradeable-program $SQUADS --clone BSTq9w3kZwNwpBXJEvTZz2G9ZTNyKBvoSeXMvwb4cNZr
+      - run: |
+          solana-keygen new --no-bip39-passphrase --silent -o council-keypair.json
+          echo "NEXT_PUBLIC_COUNCIL=$(CREATE_FILE=council-keypair.json bun scripts/council.ts address)" >> "$GITHUB_ENV"
+      - name: Build the app for it, and start it
+        run: |
+          npm run build
+          keys="$RUNNER_TEMP/keys"; mkdir -m 700 "$keys"
+          solana-keygen new --no-bip39-passphrase --silent -o "$keys/relayer.json"
+          solana airdrop 5 "$(solana-keygen pubkey "$keys/relayer.json")" --url localhost
+          RELAYER_KEY="$(cat "$keys/relayer.json")" nohup npx next start -p 3000 > server.log 2>&1 &
+          for _ in $(seq 30); do curl -sf "localhost:3000" > /dev/null && break; sleep 1; done
+        env:
+          NEXT_PUBLIC_RPC_URL: http://localhost:8899
+      - run: scripts/install-browsers.sh
+      - run: node tests/together.mjs
+        env:
+          APP_URL: http://localhost:3000
+          RPC_URL: http://localhost:8899
+          PAYER_FILE: test-keypair.json
+          CREATE_FILE: council-keypair.json
+      - if: failure()
+        run: tail -n 60 server.log validator.log || true
