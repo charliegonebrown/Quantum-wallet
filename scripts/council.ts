@@ -56,7 +56,7 @@ if (action === "address") console.log(councilFrom((await createKey()).publicKey)
 if (action === "seat" && NETWORK.council) console.log(seatOf(new PublicKey(NETWORK.council)).toBase58());
 if (["make", "address", "seat"].includes(action)) process.exit(0);
 if (!NETWORK.council) throw new Error("There is no council yet (lib/network.ts)");
-const address = new PublicKey(NETWORK.council), now = (all = false) => councilNow(address.toBase58(), all);
+const address = new PublicKey(NETWORK.council), now = () => councilNow(address.toBase58());
 
 /** Proposes it, unless the same is still to be decided. */
 async function ask(change: Change) {
@@ -91,9 +91,9 @@ if (action === "take") {
 } else if (action === "discard") await ask({ kind: "discard", upload: rest[0] });
 else if (action === "replace") await ask({ kind: "replace", old: rest[0], next: await pledgedBy(process.env.PROOF_1 ?? ""), votes: true });
 else if (action === "rekey") await ask({ kind: "replace", old: payer.publicKey.toBase58(), next: new PublicKey(rest[0]).toBase58(), votes: false });
-else if (action === "finish") for (const p of (await now(true)).proposals.reverse()) await finish(p);
+else if (action === "finish") for (const p of (await now()).proposals.reverse()) await finish(p);
 else if (action === "show") {
-  const { council, proposals } = await now(true);
+  const { council, proposals } = await now();
   console.log(`${council.needs} of these decide, and then it waits ${council.waits} seconds: ${voters(council).join(", ")}`);
   for (const p of proposals) console.log(`Number ${p.index}, ${p.state}${p.state === "approved" ? `, from ${when(p.from)} UTC` : ""}: ${said(p.change)}. Approved by ${p.approved.map(short).join(", ") || "nobody"}.`);
 } else throw new Error("make, take, propose, discard, replace, rekey, finish, address, seat or show");

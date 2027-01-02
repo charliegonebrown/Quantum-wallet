@@ -40,7 +40,7 @@ check((await controls()).every((c) => c === id(owner)) && (await programControl(
 const words = { PROOF_1: await word(owner), PROOF_2: await word(second), PROOF_3: await word(third) };
 check(/must say/.test(fails(["make", `${WAITS}`], { ...words, PROOF_3: await word(third, "Hello") })) && /Three different/.test(fails(["make", `${WAITS}`], { ...words, PROOF_3: words.PROOF_2 })) && /not valid/.test(fails(["make", `${WAITS}`], { ...words, PROOF_3: words.PROOF_2.replace(id(second), id(third)) })), "no council without the word of three wallets");
 console.log(`      ${script(["make", `${WAITS}`], words)}`);
-const now = async () => (await councilNow(at)).council, asked = async (index?: number) => { const { proposals } = await councilNow(at, true), p = index ? proposals.find((x) => x.index === index) : proposals[0]; if (!p) throw new Error("No such proposal"); return p; };
+const now = async () => (await councilNow(at)).council, asked = async (index?: number) => { const { proposals } = await councilNow(at), p = index ? proposals.find((x) => x.index === index) : proposals[0]; if (!p) throw new Error("No such proposal"); return p; };
 { const c = await now(); check(c.needs === 2 && c.waits === WAITS && voters(c).sort().join() === [owner, second, third].map(id).sort().join() && c.members.find((m) => m.address === github.toBase58())?.may === NO_VOTE && c.members.length === 4, "two of three decide, and GitHub's key has no vote"); }
 
 // ── What Talon lets a wallet sign ────────────────────────────────────
@@ -144,7 +144,7 @@ check(takeover.change?.kind === "replace" && takeover.change.next === id(thief),
 await refused("that, without any vote", () => send([carryOut(council, takeover.index, github, takeover.change!)]), WRONG_STATE);
 for (const p of [evil, ...odd, takeover]) { await say(owner, p, "decline"); await say(third, p, "decline"); }
 await say(owner, await asked(mixed.index), "stop"); await say(second, await asked(mixed.index), "stop");
-check((await councilNow(at, true)).proposals.length === 0, "two wallets decline all that, and nothing is left to decide");
+check((await councilNow(at)).proposals.length === 0, "two wallets decline all that, and nothing is left to decide");
 
 // An upload that won't be used, and its deposit.
 console.log(`      ${script(["discard", bad])}`);
@@ -166,7 +166,7 @@ await say(owner, swap, "approve"); await say(second, swap, "approve");
 await waited(await asked(swap.index));
 await done(second, await asked(swap.index));
 { const c = await now(); check(voters(c).sort().join() === [owner, second, fresh].map(id).sort().join() && c.needs === 2 && c.waits === WAITS && c.members.length === 4 && c.members.find((m) => m.address === id(fresh))?.may === EVERYTHING, "it has the vote now, and the lost one has none. Nothing else has changed"); }
-check((await councilNow(at, true)).proposals.map((p) => p.index).join() === `${kept.index}`, "what was open before that is void, and so is another change of who decides, even approved. Only what was approved about programs isn't");
+check((await councilNow(at)).proposals.map((p) => p.index).join() === `${kept.index}`, "what was open before that is void, and so is another change of who decides, even approved. Only what was approved about programs isn't");
 await refused("carrying out that other change", () => send([carryOut(council, gone.index, github, gone.change!)]), STALE);
 await done(fresh, await asked(kept.index));
 await refused("a vote on it", () => say(owner, { ...open, given: open.given.slice(2) }, "approve"), STALE);

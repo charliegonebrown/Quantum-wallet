@@ -41,7 +41,7 @@ async function codeAt(address: PublicKey) {
 }
 
 // Who may change them, and what they are.
-const council = NETWORK.council && (await councilNow(NETWORK.council, true)), controllers = await controllersOfPrograms(), allowed = [NETWORK.keeper, council?.council.seat];
+const council = NETWORK.council && (await councilNow(NETWORK.council)), controllers = await controllersOfPrograms(), allowed = [NETWORK.keeper, council?.council.seat];
 for (const name of PROGRAM_NAMES) {
   const who = controllers[name], expected: { size: number; sha256: string; before?: { size: number; sha256: string } } = builds[name], live = await codeAt(programData(name));
   note(`${PROGRAMS[name].title}: who may change it`, who === null ? "nobody, ever" : who === council?.council.seat ? "the council" : who, who === null || allowed.includes(who));

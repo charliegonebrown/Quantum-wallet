@@ -291,7 +291,7 @@ export async function programControl(): Promise<Control> {
   const controllers = [...new Set(Object.values(await controllersOfPrograms()))];
   const controls = await Promise.all(controllers.map(async (address): Promise<Control> => {
     if (!address) return "locked";
-    const council = NETWORK.council && (await councilNow(NETWORK.council).then(({ council }) => council, () => null));
+    const council = NETWORK.council && (await ifThere(councilAt(NETWORK.council)));
     if (council && council.seat === address) return council.needs > 1 && council.waits > 0 && (await areFalcon(voters(council))) ? "shared" : "ordinary";
     return (await areFalcon([address])) ? "falcon" : "ordinary";
   }));
@@ -341,23 +341,30 @@ export type Proposal = Votes & {
   /** What a vote on it is signed with: that it does what was read here, and that the same people decide. */
   given: Condition[];
 };
-/** A council, and what it still has to do. Only its last proposals are looked at, newest first, unless `all` of them are. */
-export async function councilNow(address: string, all = false): Promise<{ council: Council; proposals: Proposal[] }> {
+/** It was named, and isn't there, or not yet. Any other trouble only means that nobody knows right now. */
+class NoCouncil extends Error {}
+export const ifThere = <T>(asked: Promise<T>) => asked.catch((e): null => { if (e instanceof NoCouncil) return null; throw e; });
+/** A council: who decides, and how long that waits. */
+async function councilAt(address: string): Promise<Council> {
   const info = await accountInfo(address);
-  if (info?.owner !== SQUADS.toBase58()) throw new Error("No such council");
-  const council = readCouncil(address, bytesOf(info)), key = new PublicKey(address), proposals: Proposal[] = [];
-  const numbers = Array.from({ length: all ? council.proposals : Math.min(council.proposals, 20) }, (_, i) => council.proposals - i);
+  if (info?.owner !== SQUADS.toBase58()) throw new NoCouncil("No such council");
+  return readCouncil(address, bytesOf(info));
+}
+/** The same, and everything that it was asked and that can still happen, newest first. All of it: nothing may hide behind what came later. */
+export async function councilNow(address: string): Promise<{ council: Council; proposals: Proposal[] }> {
+  const council = await councilAt(address), key = new PublicKey(address), proposals: Proposal[] = [], looked = new Map<string, boolean>();
+  const numbers = Array.from({ length: council.proposals }, (_, i) => council.proposals - i);
   for (let at = 0; at < numbers.length; at += 50) {
     const some = numbers.slice(at, at + 50), { value } = await rpc<{ value: Info[] }>("getMultipleAccounts", [some.flatMap((n) => [votesAt(key, n).toBase58(), changeAt(key, n).toBase58()]), { ...confirmed, encoding: "base64" }]);
     for (const [i, index] of some.entries()) {
       const [voted, asked] = [value[2 * i], value[2 * i + 1]];
       if (voted?.owner !== SQUADS.toBase58()) continue;
-      const votes = readVotes(address, bytesOf(voted));
-      const bytes = asked && bytesOf(asked), before = index <= council.settled;
+      const votes = readVotes(address, bytesOf(voted)), bytes = asked && bytesOf(asked), before = index <= council.settled;
       // What was approved before who decides has changed can still be carried out, unless it was a change of that too. Nothing else from then can.
       if (votes.state === "approved" ? before && bytes && ofItself(bytes) : before || !["draft", "open"].includes(votes.state)) continue;
-      const change = bytes && readChange(address, index, bytes);
-      proposals.push({ ...votes, index, change: change && (await asExpected(change, council)) ? change : null, from: votes.at + council.waits, given: [...council.given, ...(bytes ? doesAsRead(address, index, bytes) : [])] });
+      const change = bytes && readChange(address, index, bytes), what = JSON.stringify(change);
+      if (change && !looked.has(what)) looked.set(what, await asExpected(change, council));
+      proposals.push({ ...votes, index, change: looked.get(what) ? change : null, from: votes.at + council.waits, given: [...council.given, ...(bytes ? doesAsRead(address, index, bytes) : [])] });
     }
   }
   return { council, proposals };

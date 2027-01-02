@@ -25,6 +25,8 @@ function Programs({ wallet }: { wallet: Stored }) {
   const done = async (text: string) => { setNote(text); if (step !== "home") home(); await pause(2500); await Promise.all([refresh(), look()]); };
   if (!value) return <Screen title="Program updates" back="/settings">{error ? <p className="text-mute">{error}</p> : <Loading rows={3} label="Asking Solana" />}</Screen>;
   const { mine, uploads, council, proposals } = value, waiting = ready(value), others = uploads.filter((u) => !waiting.some((w) => w.address === u.address)), coming = [...waiting.map((u) => u.program), ...proposals.map((p) => p.change?.kind === "update" && p.change.program)];
+  // What Talon knows comes first, so that nobody can bury it under something else.
+  const odd = proposals.filter((p) => !p.change && p.state !== "approved"), known = proposals.filter((p) => !odd.includes(p));
   const intro = mine.length ? `Talon's ${titles(mine)} ${mine.length > 1 ? "programs" : "program"} on Solana can't change without this wallet. New versions wait here until you approve them.`
     : council?.has.length ? `Nobody can change Talon's ${titles(council.has)} ${council.has.length > 1 ? "programs" : "program"} on Solana alone.${proposals.length ? "" : " Nothing is on its way."}`
     : "Another key controls Talon's programs, so there is nothing for this wallet to approve.";
@@ -32,7 +34,7 @@ function Programs({ wallet }: { wallet: Stored }) {
     <Screen title="Program updates" back="/settings">
       <p className="mb-4 text-silver">{intro}</p>
       {note && <p role="status" className="mb-4 px-1 text-sm text-silver">{note}</p>}
-      <div className="space-y-3">{proposals.map((p) => <ProposalCard key={p.index} wallet={wallet} updates={value} proposal={p} done={done} />)}{waiting.map((u) => <UploadCard key={u.address} wallet={wallet} upload={u} done={done} />)}{mine.length > 0 && others.map((u) => <UploadCard key={u.address} wallet={wallet} upload={{ ...u, program: null }} done={done} />)}</div>
+      <div className="space-y-3">{[...known, ...odd.slice(0, 3)].map((p) => <ProposalCard key={p.index} wallet={wallet} updates={value} proposal={p} done={done} />)}{odd.length > 3 && <p className="px-1 text-sm text-mute">{odd.length - 3} more were proposed that Talon doesn't know.</p>}{waiting.map((u) => <UploadCard key={u.address} wallet={wallet} upload={u} done={done} />)}{mine.length > 0 && others.map((u) => <UploadCard key={u.address} wallet={wallet} upload={{ ...u, program: null }} done={done} />)}</div>
       <ul className="mt-3 divide-y divide-line/60 rounded-[24px] bg-panel px-5">{PROGRAM_NAMES.map((name) => (
         <li key={name} className="flex items-center gap-4 py-4"><span className="min-w-0 flex-1"><span className="block font-medium">{PROGRAMS[name].title}</span><span className="block text-sm text-mute">{PROGRAMS[name].what}</span></span>
           <span className="shrink-0 text-sm text-mute">{live === null ? "Checking…" : live.includes(name) ? "Up to date" : coming.includes(name) ? "Update waiting" : "Update coming"}</span></li>

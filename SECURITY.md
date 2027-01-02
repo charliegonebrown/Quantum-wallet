@@ -141,8 +141,8 @@ What is left:
 
 - On devnet, Squads isn't the version of mainnet, and its makers can change it. There this is a rehearsal.
 - What was approved still counts after one of those who approved it lost their place. So it is stopped first (docs/RUNBOOK.md).
-- Somebody with two of the wallets can put anything live, after the wait. Somebody with GitHub's key can propose until nobody
-  finds anything any more. It costs them a deposit each time, and decides nothing.
+- Somebody with two of the wallets can put anything live, after the wait. Somebody with GitHub's key can propose as much as
+  they pay deposits for. That decides nothing, and Talon shows what it knows first.
 - Two wallets on one phone, or with one person, are one.
 
 ## Other sites (Talon Connect)

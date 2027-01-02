@@ -2,7 +2,7 @@
 /** Changes to Talon's programs: what waits for a wallet that decides about them, and what is on its way for everyone. */
 import { useCallback } from "react";
 import { recall } from "./cache";
-import { controllersOfPrograms, councilNow, uploadsFor, type Proposal, type Upload } from "./chain";
+import { controllersOfPrograms, councilNow, ifThere, uploadsFor, type Proposal, type Upload } from "./chain";
 import { CARRY_OUT, VOTE, type Council } from "./council";
 import { NETWORK } from "./network";
 import { PROGRAMS, PROGRAM_NAMES, type ProgramName } from "./programs";
@@ -26,7 +26,7 @@ export const hadSay = (address: string) => hasSay(recall<Updates>(key(address))?
 export function useUpdates(address: string, ask = true) {
   const load = useCallback(async (): Promise<Updates> => {
     const controllers = await controllersOfPrograms(), of = (who: string) => PROGRAM_NAMES.filter((name) => controllers[name] === who), mine = of(address);
-    const [uploads, now] = await Promise.all([mine.length ? uploadsFor(address) : [], NETWORK.council ? councilNow(NETWORK.council).catch(() => null) : null]);
+    const [uploads, now] = await Promise.all([mine.length ? uploadsFor(address) : [], NETWORK.council ? ifThere(councilNow(NETWORK.council)) : null]);
     return { mine, uploads, council: now && { ...now.council, has: of(now.council.seat) }, proposals: now?.proposals ?? [] };
   }, [address]);
   return useLive<Updates>(ask ? load : null, 120, key(address));
@@ -35,7 +35,7 @@ export function useUpdates(address: string, ask = true) {
 /** For everyone, now and then: when something can happen that was approved, and that Talon doesn't know. That is what the wait is for. */
 export function useAlarm() {
   const load = useCallback(async () => {
-    const unknown = (await councilNow(NETWORK.council!, true)).proposals.filter((p) => p.state === "approved" && !p.change).map((p) => p.from);
+    const unknown = (await councilNow(NETWORK.council!)).proposals.filter((p) => p.state === "approved" && !p.change).map((p) => p.from);
     // A page that was open since before an update doesn't know that one either. The newest version of Talon does.
     if (unknown.length && performance.now() > 600_000) { location.reload(); return []; }
     return unknown;

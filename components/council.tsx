@@ -71,6 +71,7 @@ export function ProposalCard({ wallet, updates, proposal: p, done }: { wallet: S
       {title && <p className="mt-1 text-lg font-medium">{title}</p>}
       {text && <p className="mt-1 text-silver">{text}</p>}
       {who?.map(([label, address]) => <div key={label} className="mt-3"><p className="mb-1 text-sm text-mute">{label}</p><AddressBlock address={address} /></div>)}
+      {open && p.change?.kind === "replace" && updates.proposals.some((other) => other.state === "approved") && <p className="mt-3 text-sm text-silver">What is approved already can still happen after this. If you don&apos;t want it, stop it first.</p>}
       {p.change?.kind === "update" && <>
         <p className="mt-2 flex items-start gap-2 text-sm text-silver"><span className="mt-0.5"><Icon n="check" s={16} /></span>Matches this version of Talon, byte for byte.</p>
         <p className="mt-2 text-sm text-mute">Fingerprint <span className="font-mono">{fingerprint(p.change.program).slice(0, 8)}…{fingerprint(p.change.program).slice(-8)}</span></p>
