@@ -23,6 +23,8 @@ export const LIGHTHOUSE = new PublicKey("L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA
 export type Condition =
   /** It belongs to this program. */
   | { account: string; owner: string }
+  /** It holds so many lamports. */
+  | { account: string; lamports: string }
   /** It is so long. */
   | { account: string; length: number }
   /** This is in it, from `at` on. */
@@ -42,13 +44,14 @@ function compact(value: number): number[] {
   for (; value > 127; value = Math.floor(value / 128)) bytes.push((value % 128) | 128);
   return [...bytes, value];
 }
-function u64(value: number): Uint8Array {
+export function u64(value: number | bigint | string): Uint8Array {
   const bytes = new Uint8Array(8);
   new DataView(bytes.buffer).setBigUint64(0, BigInt(value), true);
   return bytes;
 }
 function dataOf(c: Condition): Uint8Array {
   if ("owner" in c) return concatBytes(Uint8Array.of(...ACCOUNT, 2), new PublicKey(c.owner).toBytes(), Uint8Array.of(EQUAL));
+  if ("lamports" in c) return concatBytes(Uint8Array.of(...ACCOUNT, 0), u64(c.lamports), Uint8Array.of(EQUAL));
   if ("hash" in c) return concatBytes(Uint8Array.of(...ACCOUNT, 8), binary(c.hash), Uint8Array.of(...compact(c.at), ...compact(c.length)));
   if ("length" in c) return concatBytes(Uint8Array.of(...ACCOUNT, 1), u64(c.length), Uint8Array.of(EQUAL));
   const bytes = binary(c.bytes);

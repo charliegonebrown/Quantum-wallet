@@ -54,7 +54,7 @@ const operate = async (app: string, op: VaultOp, ...signers: Wallet[]) => relay(
 async function forSite(app: string, w: Wallet) {
   const { payer: feePayer } = await relay(app), validUntil = BigInt(await connection.getSlot()) + BigInt(VALID_SLOTS), { nonce } = await fetchVectorAccount(connection, w.account.address);
   const instructions = [new TransactionInstruction({ programId: new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"), keys: [], data: Buffer.from("From a site") })], limits = { sol: "0", tokens: [], shut: [] };
-  const { messages } = prepareApp({ publicKey: w.publicKey, nonce, validUntil, feePayer, instructions, limits });
+  const { messages } = prepareApp({ publicKey: w.publicKey, nonce, validUntil, feePayer, instructions, limits, stock: null });
   const answer = await relay(app, { action: "app", feePayer, publicKey: toBase64(w.publicKey), nonce: toBase64(nonce), validUntil: String(validUntil), instructions: instructions.map(encodeIx), limits, stock: null, falconSignature: toBase64(falcon.sign(messages[0], w.secretKey)) });
   if (answer.signature) await until(async () => toBase64((await fetchVectorAccount(connection, w.account.address)).nonce) !== toBase64(nonce), "a transaction for a site");
   return answer;

@@ -106,7 +106,7 @@ export async function signApp(wallet: Stored, instructions: TransactionInstructi
   if (state.sendable === 0) throw new Error(`You need ${sol(Number(NETWORK_FEE))} SOL in your wallet for the network fee.`);
   if (read && now && isWorse(now, read)) throw new Changed(now);
   const limits = read && now ? limitsOf(now, read) : { sol: String(state.sendable), tokens: [], shut: [] };
-  const prepared = prepareApp({ publicKey, nonce: state.nonce, validUntil, feePayer: payer, instructions, limits });
+  const stock = now?.stock ?? null, prepared = prepareApp({ publicKey, nonce: state.nonce, validUntil, feePayer: payer, instructions, limits, stock });
   const secret = await open();
   let signature: Uint8Array;
   try {
@@ -116,7 +116,7 @@ export async function signApp(wallet: Stored, instructions: TransactionInstructi
   }
   return {
     digest: prepared.digest,
-    body: { action: "app", feePayer: payer, publicKey: wallet.publicKey, nonce: toBase64(state.nonce), validUntil: validUntil.toString(), instructions: instructions.map(encodeIx), limits, stock: now?.stock ?? null, falconSignature: toBase64(signature) },
+    body: { action: "app", feePayer: payer, publicKey: wallet.publicKey, nonce: toBase64(state.nonce), validUntil: validUntil.toString(), instructions: instructions.map(encodeIx), limits, stock, falconSignature: toBase64(signature) },
   };
 }
 

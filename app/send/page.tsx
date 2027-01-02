@@ -94,7 +94,7 @@ function Review({ wallet, q, name, twin, send, back }: { wallet: Stored; q: Quot
   // Solana's answer counts only for what is on screen.
   const { changes, fail } = answer?.q === q ? answer : {}, ok = !!changes && matches(q, changes);
   const delta = (text: string | undefined, decimals: number, symbol: string) => { const v = BigInt(text ?? "0"); return v === 0n ? null : `${v > 0n ? "+" : "−"}${formatUnits(v < 0n ? -v : v, decimals)} ${symbol}`; };
-  const foot = fail ? <><Btn onClick={ask}>Check again</Btn><Btn kind="ghost" onClick={back}>Cancel</Btn></> : <Sign wallet={wallet} label="Send now" disabled={!ok} act={send} back={back} />;
+  const foot = fail ? <Btn onClick={ask}>Check again</Btn> : <Sign wallet={wallet} label="Send now" disabled={!ok} act={send} />;
   return (
     <Screen title="Review" back={back} foot={foot}>
       <div className="card rounded-[28px] p-5"><p className="text-sm text-silver">You send</p>

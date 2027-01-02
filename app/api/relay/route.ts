@@ -17,7 +17,7 @@ import { GUARD, GUARD_ERRORS, readVault } from "@/lib/guard";
 import { RPC_URL } from "@/lib/rpc";
 import { MEMOS, isSignIn, signInsIn } from "@/lib/sign-in";
 import { TOKEN_ACCOUNT_SIZE, tokenAccount } from "@/lib/token";
-import { Wont, changesOf, hasMoved, prepareApp, reached, readAppIxs, readLimits, type AppChanges } from "@/lib/app-tx";
+import { Wont, changesOf, hasMoved, prepareApp, reached, readAppIxs, readLimits, readStock, type AppChanges } from "@/lib/app-tx";
 import { isFree, prepareVault, program, readOp } from "@/lib/vault-ops";
 import { createV1Transaction } from "@/lib/vector/index";
 
@@ -253,11 +253,9 @@ async function appTx(body: Body, request: Request) {
   const publicKey = fromBase64(body.publicKey, 897);
   const [key, validUntil] = await Promise.all([relayer(body.feePayer), expiry(body.validUntil)]);
   const instructions = appIxs(body, publicKey, key);
-  let limits;
-  const stock = body.stock;
-  try { limits = readLimits(body.limits); } catch {}
-  if (!limits || (stock !== null && !isBody(stock))) throw outdated();
-  const feePayer = key.publicKey.toBase58(), account = falconAccount(publicKey), prepared = prepareApp({ publicKey, nonce: fromBase64(body.nonce, 32), validUntil, feePayer, instructions, limits });
+  let limits, stock;
+  try { limits = readLimits(body.limits); stock = readStock(body.stock); } catch { throw outdated(); }
+  const feePayer = key.publicKey.toBase58(), account = falconAccount(publicKey), prepared = prepareApp({ publicKey, nonce: fromBase64(body.nonce, 32), validUntil, feePayer, instructions, limits, stock });
   const built = prepared.finish([verified(body.falconSignature, prepared.messages[0], publicKey)]);
   limit(request, "app", 60);
   await afford(key, true);

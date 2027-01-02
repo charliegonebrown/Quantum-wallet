@@ -12,7 +12,8 @@
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { PROGRAM_ID, falconAccount, repay } from "../lib/account";
-import { Wont, changesOf, encodeIx, hasMoved, isWorse, limitsOf, prepareApp, reached, readAppIxs, readLimits, type AppChanges } from "../lib/app-tx";
+import { Wont, changesOf, encodeIx, hasMoved, isWorse, limitsOf, prepareApp, reached, readAppIxs, readLimits, readStock, type AppChanges } from "../lib/app-tx";
+import { LIGHTHOUSE } from "../lib/expect";
 import { SYSTEM, TOKEN, TOKEN_2022 } from "../lib/effects";
 import { ATA_PROGRAM, tokenAccount } from "../lib/token";
 import { createWithdrawInstruction } from "../lib/vector/index";
@@ -52,6 +53,10 @@ function run(world: World, calls: Call[], program: Program, landing: boolean): W
       if (d[0] !== 3 || !k[0].s || a(0) !== id(me)) fail("Vector does no more here");
       if (number(d, 1) > w.get(a(0))!.lamports - KEPT) fail("InsufficientFunds");
       return pay(a(0), a(1), number(d, 1));
+    }
+    if (called === id(LIGHTHOUSE)) { // So many lamports, or 8 bytes at the place where a token account has its amount.
+      const x = w.get(a(0)), is = d[0] === 5 && d[2] === 0 ? (x?.lamports ?? 0n) === number(d, 3) : d[0] === 2 && d[2] === 64 && d[3] === 11 && d[4] === 8 ? !!x && number(x.data, 64) === number(d, 5) : fail("no such condition");
+      return is ? undefined : fail("it isn't so");
     }
     if (called === SYSTEM) { if (d[0] !== 2 || !k[0].s || w.get(a(0))?.owner !== SYSTEM || w.get(a(0))!.data.length) fail("no transfer"); return pay(a(0), a(1), number(d, 4)); }
     if (called === ATA) {
@@ -117,10 +122,10 @@ async function look(world: World, given: TransactionInstruction[], program: Prog
   const watched = reached(built, account, id(RELAYER)).map((address) => ({ address, before: world.get(address) ?? null, after: after.get(address) ?? null }));
   return changesOf(watched, ixs, account, { wallet: KEPT, token: RENT }, async (mints) => mints.map((m) => world.get(m)));
 }
-/** What Talon signs, taken out of the one instruction that it is packed in. */
-function signed(ixs: TransactionInstruction[], limits: ReturnType<typeof limitsOf>): Call[] {
-  const pass = prepareApp({ publicKey, nonce: new Uint8Array(32).fill(5), validUntil: 1n, feePayer: id(RELAYER), instructions: ixs, limits: readLimits(JSON.parse(JSON.stringify(limits))) }).finish([new Uint8Array(600).fill(1).fill(0x39, 0, 1)]).at(-1)!;
-  const d = Uint8Array.from(pass.data), calls: Call[] = [];
+/** What Talon signs: its conditions, and the rest, taken out of the one instruction that it is packed in. */
+function signed(ixs: TransactionInstruction[], limits: ReturnType<typeof limitsOf>, stock: AppChanges["stock"]): Call[] {
+  const all = prepareApp({ publicKey, nonce: new Uint8Array(32).fill(5), validUntil: 1n, feePayer: id(RELAYER), instructions: ixs, limits: readLimits(JSON.parse(JSON.stringify(limits))), stock: readStock(JSON.parse(JSON.stringify(stock))) }).finish([new Uint8Array(600).fill(1).fill(0x39, 0, 1)]);
+  const pass = all.at(-1)!, d = Uint8Array.from(pass.data), calls: Call[] = all.filter((ix) => ix.programId.equals(LIGHTHOUSE)).map(toCall);
   let at = 2 + d[1], k = 1 + d[1];
   for (let left = d[at++]; left > 0; left--) {
     const accounts = d[at++], signs = d[at++], who = new Set(d.slice(at, at + signs)); at += signs;
@@ -141,7 +146,7 @@ async function approve(world: World, ixs: TransactionInstruction[], program: Pro
   if (!after) meanwhile(world);
   if (hasMoved(reached(ixs, account, id(RELAYER)).map((address) => ({ address, state: world.get(address) ?? null })), account, shown.stock)) return { shown, refused: "the relayer sees something new", end: null, undone: "" };
   if (after) meanwhile(world);
-  try { return { shown, refused: "", end: run(world, signed(ixs, limits), program, true), undone: "" }; } catch (e) { return { shown, refused: "", end: null, undone: (e as Error).message }; }
+  try { return { shown, refused: "", end: run(world, signed(ixs, limits, shown.stock), program, true), undone: "" }; } catch (e) { return { shown, refused: "", end: null, undone: (e as Error).message }; }
 }
 
 let checks = 0;
@@ -245,6 +250,8 @@ await trick("the same for a token that nothing names", nothing, (_, sign) => sig
 const sell = (w: World, sign: (c: Call) => void) => { sign(move(mine, theirs, usdc)); w.get(id(me))!.lamports += 1_000_000_000n; };
 await trick("what the wallet gets from elsewhere just then passes for what the site promised", sell, (_, sign) => sign(move(mine, theirs, usdc)), [all], /sees something new/, world(), (w) => { w.get(id(me))!.lamports += 1_000_000_000n; }, false);
 await trick("tokens that arrive just then are taken", nothing, (_, sign) => sign(move(mine, theirs, usdc)), [all], /sees something new/, world(), (w) => w.get(id(mine))!.data.set(u64(2n * usdc), 64), false);
+await trick("the first of these in the last second, when the relayer has looked already", sell, (_, sign) => sign(move(mine, theirs, usdc)), [all], /^$/, world(), (w) => { w.get(id(me))!.lamports += 1_000_000_000n; });
+await trick("and the second", nothing, (_, sign) => sign(move(mine, theirs, usdc)), [all], /^$/, world(), (w) => w.get(id(mine))!.data.set(u64(2n * usdc), 64));
 await trick("it opens an account that starts locked, and then one that isn't, with the thief in it", (w) => { open(w, LATER); w.get(id(later))!.data[108] = 2; }, (w, sign) => { open(w, LATER); sign(allow(later, THIEF, MAX)); }, [all], /token account of yours open/);
 { // Tokens whose owner is the wallet and somebody else, either of whom will do.
   const POT = key(40), BOTH = key(41), before = world();
