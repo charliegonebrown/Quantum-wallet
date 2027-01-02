@@ -8,7 +8,11 @@ import { Connection, Keypair, PublicKey, type TransactionInstruction } from "@so
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { createV1Transaction, execute, fetchVectorAccount, validUntil } from "../lib/vector/index";
 import { falconAccount } from "../lib/account";
-import { guard } from "../lib/guard";
+import type { Condition } from "../lib/expect";
+import { guard, readVault, rulesAre } from "../lib/guard";
+import { UPLOAD_HEADER, codeIs } from "../lib/programs";
+import { decimalsAre } from "../lib/token";
+import { prepareVault, readOp, type VaultOp } from "../lib/vault-ops";
 
 const RPC_URL = process.env.RPC_URL ?? "http://localhost:8899";
 export const local = RPC_URL.includes("localhost");
@@ -76,6 +80,21 @@ export async function act(wallets: Wallet[], instructions: TransactionInstructio
   const signers = [];
   for (const w of wallets) signers.push({ ...w.account.at(await nonceOf(w)), sign: (message: Uint8Array) => falcon.sign(message, w.secretKey) });
   return send((await execute({ signers, feePayer: payer.publicKey, instructions, validUntil: await until() })).instructions);
+}
+
+/** What Talon has from an honest node about the thing that a step rests on (lib/expect.ts). */
+async function told(op: VaultOp): Promise<Condition[]> {
+  const read = async (address: string) => (await bytesAt(new PublicKey(address)))!;
+  if (op.type === "approveUpdate") return codeIs(op.upload, (await read(op.upload)).subarray(UPLOAD_HEADER));
+  if (op.type === "requestSettings") return rulesAre(op.vault, readVault(await read(op.vault)));
+  return "mint" in op ? decimalsAre(op.mint, (await read(op.mint))[44]) : [];
+}
+/** Signs and sends a step exactly as the app and the relayer do. `given` is what its owner was told, if that wasn't the truth. */
+export async function run(op: VaultOp, wallets: Wallet[], given?: Condition[]) {
+  const signers = [];
+  for (const w of wallets) signers.push({ publicKey: w.publicKey, nonce: await nonceOf(w) });
+  const prepared = prepareVault(readOp(JSON.parse(JSON.stringify(op))), signers, await until(), payer.publicKey.toBase58(), given ?? (await told(op)));
+  await send(prepared.finish(prepared.messages.map((message, i) => falcon.sign(message, wallets[i].secretKey))));
 }
 
 export function check(ok: boolean, what: string) {

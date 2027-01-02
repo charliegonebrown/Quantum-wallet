@@ -73,10 +73,10 @@ const look = async (instructions: TransactionInstruction[]) => {
   if (answer.changes) stock = answer.changes.stock;
   return answer;
 };
-/** Signs it with what was shown, as Talon does, and has the relayer send it. `change` is made to the request after that. */
-async function approve(instructions: TransactionInstruction[], limits: Limits, change: object = {}) {
+/** Signs it with what was shown, as Talon does, and has the relayer send it. `change` is made to the request after that, but for another `stock`, which is signed as well. */
+async function approve(instructions: TransactionInstruction[], limits: Limits, change: { stock?: Record<string, string>; limits?: unknown } = {}) {
   const { payer: feePayer } = await relay(), { nonce } = await fetchVectorAccount(connection, me), validUntil = BigInt(await connection.getSlot()) + BigInt(VALID_SLOTS);
-  const { messages } = prepareApp({ publicKey, nonce, validUntil, feePayer, instructions, limits });
+  const { messages } = prepareApp({ publicKey, nonce, validUntil, feePayer, instructions, limits, stock: change.stock ?? stock });
   const answer = await relay({ action: "app", feePayer, publicKey: toBase64(publicKey), nonce: toBase64(nonce), validUntil: String(validUntil), instructions: instructions.map(encodeIx), limits, stock, falconSignature: toBase64(falcon.sign(messages[0], secretKey)), ...change });
   if (answer.signature) await until(async () => ["confirmed", "finalized"].includes((await connection.getSignatureStatuses([answer.signature])).value[0]?.confirmationStatus ?? ""), "a transaction that the wallet signed");
   return answer;

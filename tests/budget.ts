@@ -47,14 +47,14 @@ async function signed(app: string, op: VaultOp, ...signers: (Wallet & { nonce?: 
   const { payer: feePayer } = await relay(app), validUntil = BigInt(await connection.getSlot()) + BigInt(VALID_SLOTS);
   const nonces = await Promise.all(signers.map(async (w) => w.nonce ?? (await fetchVectorAccount(connection, w.account.address)).nonce));
   const { messages } = prepareVault(readOp(op), signers.map((w, i) => ({ publicKey: w.publicKey, nonce: nonces[i] })), validUntil, feePayer);
-  return { action: "vault", feePayer, op, validUntil: String(validUntil), signers: signers.map((w, i) => ({ publicKey: toBase64(w.publicKey), nonce: toBase64(nonces[i]), falconSignature: toBase64(falcon.sign(messages[i], w.secretKey)) })) };
+  return { action: "vault", feePayer, op, given: [], validUntil: String(validUntil), signers: signers.map((w, i) => ({ publicKey: toBase64(w.publicKey), nonce: toBase64(nonces[i]), falconSignature: toBase64(falcon.sign(messages[i], w.secretKey)) })) };
 }
 const operate = async (app: string, op: VaultOp, ...signers: Wallet[]) => relay(app, await signed(app, op, ...signers));
 /** Signs a note that a site asks for, and hands it to a relayer. */
 async function forSite(app: string, w: Wallet) {
   const { payer: feePayer } = await relay(app), validUntil = BigInt(await connection.getSlot()) + BigInt(VALID_SLOTS), { nonce } = await fetchVectorAccount(connection, w.account.address);
   const instructions = [new TransactionInstruction({ programId: new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"), keys: [], data: Buffer.from("From a site") })], limits = { sol: "0", tokens: [], shut: [] };
-  const { messages } = prepareApp({ publicKey: w.publicKey, nonce, validUntil, feePayer, instructions, limits });
+  const { messages } = prepareApp({ publicKey: w.publicKey, nonce, validUntil, feePayer, instructions, limits, stock: null });
   const answer = await relay(app, { action: "app", feePayer, publicKey: toBase64(w.publicKey), nonce: toBase64(nonce), validUntil: String(validUntil), instructions: instructions.map(encodeIx), limits, stock: null, falconSignature: toBase64(falcon.sign(messages[0], w.secretKey)) });
   if (answer.signature) await until(async () => toBase64((await fetchVectorAccount(connection, w.account.address)).nonce) !== toBase64(nonce), "a transaction for a site");
   return answer;

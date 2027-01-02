@@ -68,8 +68,12 @@ const readQr = async (name) => {
   return jsQR(new Uint8ClampedArray(Buffer.from(data, "base64")), width, height)?.data;
 };
 const here = () => new URL(page.url()).pathname;
-let sendBody;
-page.on("request", (r) => { if (r.url().endsWith("/api/relay") && r.method() === "POST" && r.postData()?.includes('"send"') && !r.postData()?.includes('"preview"')) sendBody = JSON.parse(r.postData()); });
+let sendBody, checkBody;
+page.on("request", (r) => {
+  const body = r.url().endsWith("/api/relay") && r.method() === "POST" ? JSON.parse(r.postData() ?? "{}") : {};
+  if (body.action === "send") sendBody = body;
+  if (body.action === "check") checkBody = body;
+});
 
 try {
   // The landing page, on a phone and on a desktop.
@@ -311,17 +315,15 @@ try {
   check((await page.getByPlaceholder("0", { exact: true }).inputValue()) === "0.005" && (await page.getByLabel("Recipient").inputValue()) === friend.toBase58(), "the phone's back button returns from Review with everything still filled in");
   await page.getByRole("button", { name: "Review" }).click();
   await page.getByText("You send").waitFor({ timeout: 60_000 });
+  await page.getByText("Solana checked it").waitFor({ timeout: 60_000 });
+  await page.getByText("−0.005005 SOL").waitFor();
+  check(Number(await connection.getBalance(friend)) === 0 && !sendBody && !!checkBody && !JSON.stringify(checkBody).includes("ignature"), "Solana shows what will change before anything is signed");
   await page.getByLabel("Wallet password").fill("not-the-password-1");
-  await page.getByRole("button", { name: "Sign and check" }).click();
+  await page.getByRole("button", { name: "Send now" }).click();
   await page.getByText("Wrong password").waitFor({ timeout: 60_000 });
   check(!sendBody, "a wrong password signs nothing");
   await page.getByLabel("Wallet password").fill(PASSWORD);
   await shot("6-review");
-  await page.getByRole("button", { name: "Sign and check" }).click();
-  await page.getByText("Solana checked it").waitFor({ timeout: 60_000 });
-  await page.getByText("−0.005005 SOL").waitFor();
-  check(Number(await connection.getBalance(friend)) === 0 && !sendBody, "Solana shows what will change, and nothing moves yet");
-  await shot("6b-checked");
   const relayerBeforeSend = Number(await connection.getBalance(relayer));
   await page.getByRole("button", { name: "Send now" }).click();
   await page.getByText("0.005 SOL sent").waitFor({ timeout: 120_000 });
@@ -347,7 +349,7 @@ try {
 
   // The answer gets lost after the transfer is sent: it must not look like a failure.
   await page.route("**/api/relay", async (route) => {
-    if (route.request().method() !== "POST" || route.request().postData()?.includes('"preview"')) return route.continue();
+    if (!route.request().postData()?.includes('"send"')) return route.continue();
     await route.fetch();
     await route.abort();
   });
@@ -372,12 +374,40 @@ try {
   check((await page.getByLabel("Recipient").inputValue()) === friend.toBase58(), "a contact fills in the address");
   await page.getByRole("button", { name: "Review" }).click();
   await page.getByText("You send").waitFor({ timeout: 60_000 });
+  await page.getByText("Solana checked it").waitFor({ timeout: 60_000 });
   await page.getByLabel("Wallet password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Sign and check" }).click();
   await page.getByRole("button", { name: "Send now" }).click();
   await page.getByText("0.002 SOL sent").waitFor({ timeout: 120_000 });
   check(Number(await connection.getBalance(friend)) === 7_000_000, "a lost answer is recognised as sent, so nobody pays twice");
   await page.unroute("**/api/relay");
+
+  // Worse: Talon is told that it failed, and it is sent all the same, a little later.
+  let held;
+  await page.route("**/api/relay", async (route) => {
+    if (held || !route.request().postData()?.includes('"send"')) return route.continue();
+    held = JSON.parse(route.request().postData());
+    await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "Solana refused this transaction. Review it again." }) });
+  });
+  await page.goto(`${APP}/send?to=${friend.toBase58()}&amount=0.0015`);
+  await page.getByText("Available 0.012985 SOL").waitFor({ timeout: 90_000 });
+  await page.getByRole("button", { name: "Review" }).click();
+  await page.getByText("Solana checked it").waitFor({ timeout: 60_000 });
+  await page.getByLabel("Wallet password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Send now" }).click();
+  await page.getByText("Solana refused this transaction").waitFor({ timeout: 60_000 });
+  const [late, lateError] = await post(held);
+  check(late === 200, `it is sent after all  (${lateError ?? "sent"})`);
+  for (let i = 0; i < 20 && Number(await connection.getBalance(friend)) < 8_500_000; i++) await sleep(1500);
+  await sleep(1500);
+  await page.getByLabel("Wallet password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Send now" }).click();
+  await page.getByText("Your payment of 0.0015 SOL").waitFor({ timeout: 60_000 });
+  await page.getByText("went through after all").waitFor();
+  await shot("7b-after-all");
+  check(Number(await connection.getBalance(friend)) === 8_500_000, "a payment that was only said to have failed isn't made twice");
+  await page.unroute("**/api/relay");
+  const [old, oldError] = await post({ ...held, preview: true });
+  check(old === 400 && /updated meanwhile/.test(oldError), "a page from before, which only wants to look at a signed payment, doesn't send it");
 
   // Tokens: a new one, ten of it for the wallet, and some sent on with a fingerprint.
   const TOKEN = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"), ATA = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
@@ -422,10 +452,9 @@ try {
   await shot("11-send-token");
   await page.getByRole("button", { name: "Review" }).click();
   await page.getByText("You send").waitFor({ timeout: 60_000 });
-  await page.getByText(/Opening their/).waitFor();
+  await page.getByText(/to open their account for this token/).waitFor({ timeout: 60_000 });
   await shot("12-review-token");
   const feeBefore = Number(await connection.getBalance(relayer));
-  await page.getByRole("button", { name: "Sign with fingerprint" }).click();
   await page.getByRole("button", { name: "Send now" }).click();
   await page.getByText(/2\.5 .* sent/).waitFor({ timeout: 120_000 });
   // The node asked here can be a moment behind the one that told the app.
@@ -504,7 +533,6 @@ try {
   await page.getByRole("button", { name: "Ada" }).click();
   await page.getByRole("button", { name: "Review" }).click();
   await page.getByText("You send").waitFor({ timeout: 60_000 });
-  await page.getByRole("button", { name: "Sign with fingerprint" }).click();
   await page.getByRole("button", { name: "Send now" }).click();
   await page.getByText(/ sent$/).waitFor({ timeout: 120_000 });
   for (let i = 0; i < 20 && !(await connection.getAccountInfo(await ata(friend, nft.publicKey))); i++) await sleep(2000);
@@ -549,7 +577,6 @@ try {
     await page.getByPlaceholder("0", { exact: true }).fill("1.01");
     await page.getByRole("button", { name: "Review" }).click();
     await page.getByText("You send").waitFor({ timeout: 60_000 });
-    await page.getByRole("button", { name: "Sign with fingerprint" }).click();
     await page.getByRole("button", { name: "Send now" }).click();
     await page.getByText(/ sent$/).waitFor({ timeout: 120_000 });
   }

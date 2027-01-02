@@ -45,6 +45,7 @@ owner to approve only that one, after comparing the whole upload with it, byte f
    limit, which starts at nothing: until its owner sets one, all of it waits.
 7. Have a wallet sign another site's transaction that takes more of its SOL or ordinary tokens than its owner was
    shown, or that lets somebody into them who wasn't shown.
+8. Have an owner sign something else than they think, by lying to Talon about what is on Solana.
 
 A vault's recovery key is stronger than its owner's: whoever has the recovery file and
 its password can take the vault over, though not what is in it beyond the daily limits at once.
@@ -64,6 +65,9 @@ doesn't offer to put such tokens in.
   file and header of it, twice a day and after each change (`scripts/check-site.mjs`). Anyone can run the
   same. It finds a change that it is given itself, after the fact. It doesn't find one that is made for a single
   visitor, or hidden from this check, nor one in what the server works out, such as the preview of a transaction.
+- **The Solana node that Talon reads from**, for what only informs: balances, history, whether something arrived. It
+  can show a wrong number, hide something, or hold a transaction back and let it land later. What an owner signs
+  doesn't depend on it, as the next part says.
 - **The owner's Talon wallet**, which controls all three programs: a new version goes live on its
   signature alone, at once. Whoever had that key could put a program live that takes what is in
   every wallet and every vault. Without that wallet's backup, nobody can change them again.
@@ -73,6 +77,35 @@ doesn't offer to put such tokens in.
   app. The app only opens the site, and holds no key.
 - **The person's device and browser.** With fingerprint signing on, also its passkey provider:
   whoever can pass the phone's screen lock can sign (`lib/passkey.ts`).
+
+## A node that lies
+
+Talon reads Solana from one node, and whoever runs that, or gets into it, could answer with anything: that an upload is
+the version Talon expects, that an address is the owner's vault, that somebody else's key is its recovery key, that a
+token divides into thousands more than it does. So whatever a step rests on goes into the transaction as a condition, and
+the owner's signature covers it (`lib/expect.ts`). Solana checks the conditions before anything else. If one isn't so, all
+of it is undone.
+
+| Step | Signed along with it |
+|---|---|
+| Putting a program's update live | The upload's length, and a hash of all of its code |
+| Putting something into a vault | That the address is a vault of this wallet's |
+| Changing a vault's rules | Its recovery key, limit and waiting time as they were shown |
+| A token's limit, or sending it from a vault | How many decimals the token has. In other transfers Solana checks that itself |
+| A site's transaction | What the wallet had in every account of its own within reach, if there is room for it |
+
+The comparing is done by [Lighthouse](https://github.com/Jac0xb/lighthouse), a program that only reads. It was audited,
+devnet and mainnet have the same code, and on mainnet nobody can change it. It gets no signature from Talon.
+
+A payment is looked at before it is signed, so there is nothing that a node could send on while its owner still reads. And
+if Talon is told that something failed, it remembers what that was. Should it go through after all, the wallet's next
+signature would start from it, and Talon says so instead of doing it twice. What Solana keeps as a deposit is never taken to be more
+than it ever was.
+
+`tests/lies.ts` puts a liar between Talon and Solana, and tries each of these.
+
+What is left: in a site's transaction, a node that works together with the site could leave out that an account is the
+wallet's. Then nothing holds that one. On mainnet, two nodes will have to agree ([docs/MAINNET.md](docs/MAINNET.md)).
 
 ## Other sites (Talon Connect)
 
@@ -95,8 +128,8 @@ So a program that behaves while it is looked at, and steals when it counts, gets
 no signature, but hides what a site's own instructions do beside it, or one that a token's maker has called at each
 transfer (Token-2022). Talon looks once more when its owner says yes, and shows it again if it got worse meanwhile.
 Right before sending, the relayer sees whether anything of the wallet's within reach has changed since: money that
-arrived meanwhile could pass for what the site promised, and somebody could have opened an account for it. What is
-left is the second between that and landing.
+arrived meanwhile could pass for what the site promised, and somebody could have opened an account for it. As it lands,
+Solana compares what the wallet has once more, unless the transaction is so large that there is no room for that.
 
 That covers SOL and ordinary tokens. It doesn't cover what Solana keeps in a token
 account as its deposit: a program with the wallet's signature could take what is above today's, about a thousandth of a
@@ -158,6 +191,7 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 |---|---|
 | `programs/guard/src/rules.rs`, then `lib.rs` and `tokens.rs` | The vault's rules, and how it reads accounts and moves SOL and tokens |
 | `lib/programs.ts`, `lib/programs.json`, `app/settings/programs/` | What the owner of the programs is shown, and signs, for an update |
+| `lib/expect.ts` | What a signature rests on, and that Solana checks it |
 | `lib/vault-ops.ts`, `lib/vault-client.ts` | What vault requests sign, and the recovery file |
 | `lib/vault.ts` | Key creation, PBKDF2 and AES-GCM use, backup parsing |
 | `lib/passkey.ts` | The second, passkey-encrypted copy of the key |
@@ -177,6 +211,7 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 |---|---|
 | `tests/falcon-vault.ts`, `tests/attacks.ts`, `tests/guard.ts`, `tests/tokens.ts` | The programs, and attacks on them |
 | `tests/substitution.ts` | The vault's instructions with every account swapped for every other, one at a time and several at once |
+| `tests/lies.ts` | A node that lies about everything a signature rests on |
 | `tests/upgrade.ts` | Updates approved by a wallet, a wrong one replaced, and a vault that goes on through all of it |
 | `tests/second-opinion.ts` | Talon's Falcon-512 against the C code of Falcon's designers, both ways |
 | `tests/vault.ts` | A key's files when they are damaged, or saving is interrupted at any point |
@@ -188,8 +223,8 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 | `tests/extension.mjs`, `android/connect.mjs`, `tests/sign-in.mjs` | The extension, the phone, and sign-in notes, with sites and apps that lie |
 | `tests/source.ts` | That nothing in the source turns text into markup or code |
 
-They run on a private copy of Solana. The programs' own, but for `upgrade.ts` and `substitution.ts`, also run on live
-devnet after a deploy.
+They run on a private copy of Solana. The programs' own, but for `upgrade.ts`, `lies.ts` and `substitution.ts`, also run on
+live devnet after a deploy.
 
 ## Found and fixed
 
@@ -212,6 +247,13 @@ devnet after a deploy.
 - The server that fetches NFT pictures checked the name in a link, not where that name leads.
 - The budget for free transactions was counted on each server alone, and there was no end to what failed ones could cost.
   Both are read from Solana now.
+- Talon believed the node that it reads from. One that lied could have had the programs' owner put any program live, which
+  Talon had said was the expected one "byte for byte". And it could have sent a deposit for a vault to somebody else, had
+  a new recovery key signed along with a new limit, or a thousand times as many tokens as were typed. What a signature
+  rests on is part of it now, and Solana refuses if it isn't so.
+- A payment was signed before Talon showed what it would do. So whoever was asked that could have sent it while its owner
+  was still reading, or after they had cancelled. It is signed when they say so, and not before.
+- A payment that was said to have failed, and hadn't, could be made twice.
 - Switching to another wallet, or adding one, could lose the one that was in use, if the page was closed between
   two writes. And a record that Talon couldn't read was written over. It is put aside now.
 - The site's host could add a script of its own to the page (Vercel's toolbar, for people who sign in there).

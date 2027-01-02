@@ -8,23 +8,16 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { Keypair, PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
-import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { controllersOfPrograms, livePrograms, uploadsFor } from "../lib/chain";
 import { POCKET_SIZE, VAULT_SIZE, readPocket, readVault } from "../lib/guard";
 import { LIVE_HEADER, LOADER, PROGRAM_NAMES, approveUpdate, moveControl, programData, type ProgramName } from "../lib/programs";
 import { createTokenAccount, tokenAccount } from "../lib/token";
-import { prepareVault, readOp, type VaultOp } from "../lib/vault-ops";
-import { act, balance, bytesAt, check, local, nonceOf, payer, refusals, rentOf, send, sleep, talon, until, wallet, type Wallet } from "./harness";
+import type { VaultOp } from "../lib/vault-ops";
+import { act, balance, bytesAt, check, local, payer, refusals, rentOf, run as runAs, send, sleep, talon, wallet, type Wallet } from "./harness";
 
 if (!local) throw new Error("This one is for a local validator.");
 const shell = (command: string, ...args: string[]) => execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
-async function run(op: VaultOp, ...wallets: Wallet[]) {
-  const signers = [];
-  for (const w of wallets) signers.push({ publicKey: w.publicKey, nonce: await nonceOf(w) });
-  const prepared = prepareVault(readOp(JSON.parse(JSON.stringify(op))), signers, await until(), payer.publicKey.toBase58());
-  await send(prepared.finish(prepared.messages.map((message, i) => falcon.sign(message, wallets[i].secretKey))));
-  await sleep(1500); // A new version works from the next block on.
-}
+const run = async (op: VaultOp, ...wallets: Wallet[]) => { await runAs(op, wallets); await sleep(1500); }; // A new version works from the next block on.
 const loader = (tag: number, keys: [PublicKey, boolean, boolean][], ...data: number[]) =>
   new TransactionInstruction({ programId: LOADER, keys: keys.map(([pubkey, isSigner, isWritable]) => ({ pubkey, isSigner, isWritable })), data: Buffer.from([tag, 0, 0, 0, ...data]) });
 

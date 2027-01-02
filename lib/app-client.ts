@@ -9,7 +9,7 @@ import { Connection, type MessageAddressTableLookup, TransactionInstruction, Tra
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { NETWORK_FEE, falconAccount } from "./account";
 import { COMPUTE_BUDGET, encodeIx, isWorse, limitsOf, prepareApp, readAppIxs, type AppChanges } from "./app-tx";
-import { expirySlot, walletState } from "./chain";
+import { expirySlot, fairRent } from "./chain";
 import { SYSTEM, TOKEN_2022 } from "./effects";
 import { fromBase64, toBase64 } from "./encoding";
 import { RPC_URL } from "./rpc";
@@ -17,7 +17,7 @@ import { MEMOS, isSignIn, signInDomain } from "./sign-in";
 import { TOKEN_ACCOUNT_SIZE, largerAccount } from "./token";
 import { createWithdrawInstruction } from "./vector/index";
 import type { Stored } from "./vault";
-import { relay, sol, type Signed } from "./wallet";
+import { relay, sol, stateToSign, type Signed } from "./wallet";
 
 const connection = new Connection(RPC_URL, "confirmed");
 const ATA = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
@@ -70,7 +70,7 @@ export async function importTransaction(wallet: Stored, bytes: Uint8Array, origi
       if (ix.data[0] === 1 && (there?.data.length || opened.has(at))) continue;
       opened.add(at);
       // Less what somebody sent to that address already: the rest is all that Solana takes.
-      const deposit = BigInt(await connection.getMinimumBalanceForRentExemption(mint ? largerAccount(mint.data) : TOKEN_ACCOUNT_SIZE)) - BigInt(there?.lamports ?? 0);
+      const size = mint ? largerAccount(mint.data) : TOKEN_ACCOUNT_SIZE, deposit = BigInt(fairRent(size, Number(await connection.getMinimumBalanceForRentExemption(size)))) - BigInt(there?.lamports ?? 0);
       if (deposit > 0n) out.push(createWithdrawInstruction(account.address, system, deposit));
       out.push(new TransactionInstruction({ programId: ix.programId, data: ix.data, keys: [{ ...ix.keys[0], pubkey: system }, ...ix.keys.slice(1)] }));
       continue;
@@ -101,12 +101,12 @@ export class Changed extends Error {
  */
 export async function signApp(wallet: Stored, instructions: TransactionInstruction[], read: AppChanges | null, open: () => Promise<Uint8Array>): Promise<Signed> {
   const publicKey = fromBase64(wallet.publicKey, 897);
-  const [state, validUntil, { payer }, now] = await Promise.all([walletState(wallet.address), expirySlot(), relay<{ payer: string }>(), read && lookAt(wallet, instructions)]);
+  const [state, validUntil, { payer }, now] = await Promise.all([stateToSign(wallet.address), expirySlot(), relay<{ payer: string }>(), read && lookAt(wallet, instructions)]);
   if (!state.nonce) throw new Error("Activate this wallet before using apps.");
   if (state.sendable === 0) throw new Error(`You need ${sol(Number(NETWORK_FEE))} SOL in your wallet for the network fee.`);
   if (read && now && isWorse(now, read)) throw new Changed(now);
   const limits = read && now ? limitsOf(now, read) : { sol: String(state.sendable), tokens: [], shut: [] };
-  const prepared = prepareApp({ publicKey, nonce: state.nonce, validUntil, feePayer: payer, instructions, limits });
+  const stock = now?.stock ?? null, prepared = prepareApp({ publicKey, nonce: state.nonce, validUntil, feePayer: payer, instructions, limits, stock });
   const secret = await open();
   let signature: Uint8Array;
   try {
@@ -116,7 +116,7 @@ export async function signApp(wallet: Stored, instructions: TransactionInstructi
   }
   return {
     digest: prepared.digest,
-    body: { action: "app", feePayer: payer, publicKey: wallet.publicKey, nonce: toBase64(state.nonce), validUntil: validUntil.toString(), instructions: instructions.map(encodeIx), limits, stock: now?.stock ?? null, falconSignature: toBase64(signature) },
+    body: { action: "app", feePayer: payer, publicKey: wallet.publicKey, nonce: toBase64(state.nonce), validUntil: validUntil.toString(), instructions: instructions.map(encodeIx), limits, stock, falconSignature: toBase64(signature) },
   };
 }
 

@@ -21,6 +21,7 @@ import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { FALCON512, NETWORK_FEE, PROGRAM_ID, falconAccount, isAddress, prepareSigned } from "./account";
 import { BEYOND, LEFT_OPEN, SYSTEM, TOKEN, TOKEN_2022, WRAPPED, effects, isShared, ownerOf, stockIn, type State, type Watched } from "./effects";
 import { toBase64 } from "./encoding";
+import { holds, u64, type Condition } from "./expect";
 import { GUARD } from "./guard";
 import { MEMOS } from "./sign-in";
 import { ATA_PROGRAM, KNOWN, closeTokenAccount, createTokenAccount, tokenAccount } from "./token";
@@ -259,7 +260,7 @@ export function readLimits(raw: unknown): Limits {
 /**
  * Whether the wallet has something else by now than the `stock` it had when it was looked at: `reach` is every account that the
  * transaction can change, as it is. What arrives meanwhile could pass for what the site promised, and nothing would hold an
- * account that somebody opened. So the relayer asks right before it sends.
+ * account that somebody opened. So the relayer asks right before it sends, and Solana as it lands (`had`).
  */
 export function hasMoved(reach: { address: string; state: State }[], { address, systemAddress }: Account, stock: Record<string, unknown>): boolean {
   const mine = new Set([address.toBase58(), systemAddress.toBase58()]);
@@ -281,7 +282,6 @@ function holdTo({ address: me, systemAddress }: Account, { sol, tokens, shut }: 
     ...tokens.flatMap((t) => {
       const account = { pubkey: new PublicKey(t.account), isSigner: false, isWritable: true }, mint = { pubkey: new PublicKey(t.mint), isSigner: false, isWritable: false };
       const token = (data: number[], ...keys: TransactionInstruction["keys"]) => new TransactionInstruction({ programId: new PublicKey(t.program), keys, data: Buffer.from(data) });
-      const u64 = (value: string) => { const bytes = new Uint8Array(8); new DataView(bytes.buffer).setBigUint64(0, BigInt(value), true); return bytes; };
       return [
         // Approve, or Revoke: whoever else was let in meanwhile is out again, and the one who was shown may spend what was shown.
         t.spender ? token([4, ...u64(t.spender.amount)], account, { pubkey: new PublicKey(t.spender.to), isSigner: false, isWritable: false }, owner) : token([5], account, owner),
@@ -300,8 +300,28 @@ export function isWorse(now: AppChanges, read: AppChanges): boolean {
     || now.warnings.some((w) => !read.warnings.includes(w));
 }
 
-/** The app's instructions, with the network fee repaid first, as for everything else the wallet signs, and then what must be left. */
-export function prepareApp(p: { publicKey: Uint8Array; nonce: Uint8Array; validUntil: bigint; feePayer: string; instructions: TransactionInstruction[]; limits: Limits }) {
+/** What the wallet had when it was looked at, as conditions (lib/expect.ts). Nothing may have come or gone since, for the reason above. */
+function had({ address, systemAddress }: Account, stock: Record<string, string>): Condition[] {
+  const mine = [address.toBase58(), systemAddress.toBase58()] as string[];
+  return Object.entries(stock).sort(([a], [b]) => (a < b ? -1 : 1)).map(([account, n]) => (mine.includes(account) ? { account, lamports: n } : holds(account, 64, u64(n))));
+}
+/** The stock in a request, with nothing else in it. Throws if it isn't one. */
+export function readStock(raw: unknown): Record<string, string> | null {
+  if (raw === null) return null;
+  const list = typeof raw === "object" && !Array.isArray(raw) ? Object.entries(raw as object) : null;
+  if (!list || list.length > MAX_IXS * MAX_KEYS + 2 || list.some(([a, n]) => !isAddress(a) || typeof n !== "string" || !/^\d{1,20}$/.test(n) || BigInt(n) >> 64n)) throw new Error("Bad stock.");
+  return Object.fromEntries(list);
+}
+
+/** The app's instructions, with the network fee repaid first, as for everything else the wallet signs, and then what must be left. Without `stock`, nobody looked. */
+export function prepareApp(p: { publicKey: Uint8Array; nonce: Uint8Array; validUntil: bigint; feePayer: string; instructions: TransactionInstruction[]; limits: Limits; stock: Record<string, string> | null }) {
   const account = falconAccount(p.publicKey);
-  return prepareSigned({ signers: [{ account, nonce: p.nonce }], feePayer: p.feePayer, validUntil: p.validUntil, instructions: [...p.instructions, ...holdTo(account, p.limits)], repaidBy: account });
+  const prepare = (given: Condition[]) => prepareSigned({ signers: [{ account, nonce: p.nonce }], feePayer: p.feePayer, validUntil: p.validUntil, instructions: [...p.instructions, ...holdTo(account, p.limits)], repaidBy: account, given });
+  try {
+    return prepare(p.stock ? had(account, p.stock) : []);
+  } catch (e) {
+    // The largest transactions have no room for that. Then the relayer's look, right before it sends, has to do.
+    if (!p.stock || !/of a V1 transaction$/.test((e as Error).message)) throw e;
+    return prepare([]);
+  }
 }

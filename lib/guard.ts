@@ -7,6 +7,7 @@
  */
 import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
 import { concatBytes } from "@noble/hashes/utils";
+import { holds, type Condition } from "./expect";
 import { NETWORK } from "./network";
 import { derive } from "./pda";
 import { TOKEN_PROGRAM, tokenAccount } from "./token";
@@ -109,6 +110,14 @@ export function readPocket(data: Uint8Array, now: number): Pocket {
     waiting: kind === 1 ? { kind: "transfer", amount: u64(144), to: key(152), ...rest } : kind === 2 ? { kind: "limit", limit: u64(144), ...rest } : null,
   };
 }
+
+/** That an address is a vault, and `owner`'s. For Solana to check before anything goes there (lib/expect.ts). */
+export const isVaultOf = (vault: string, owner: string): Condition[] => [
+  { account: vault, owner: GUARD.toBase58() }, holds(vault, 0, Uint8Array.of(1)), holds(vault, 8, new PublicKey(owner).toBytes()),
+];
+/** That a vault's rules are the ones its owner was shown. Whoever asks for other rules says all of them again, the recovery key too. */
+export const rulesAre = (vault: string, { recovery, limit, delay }: Pick<GuardVault, "recovery" | "limit" | "delay">): Condition[] =>
+  [holds(vault, 40, new PublicKey(recovery).toBytes(), u64(limit), u64(BigInt(delay)))];
 
 /** What can still be spent at once, at `now` (seconds). */
 export const leftToday = ({ limit, window, spent }: { limit: bigint; window: number; spent: bigint }, now: number) =>

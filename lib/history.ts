@@ -8,6 +8,7 @@ import { NETWORK_FEE, PROGRAM_ID, FALCON512 } from "./account";
 import { recall } from "./cache";
 import { label, rpc, tokens } from "./chain";
 import { fromBase58 } from "./encoding";
+import { LIGHTHOUSE } from "./expect";
 import { GUARD, guard } from "./guard";
 import { isSignIn, signedInTo } from "./sign-in";
 import { KNOWN } from "./token";
@@ -43,7 +44,7 @@ type Call = { program: string; accounts: string[]; data: string };
 const VECTOR = PROGRAM_ID.toBase58(), VAULTS = GUARD.toBase58();
 const STAKE = "Stake11111111111111111111111111111111111111", MEMO = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr", TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 /** Programs that ordinary transfers go through. Any other means an app was involved. */
-const PLAIN = new Set([VECTOR, FALCON512.toBase58(), STAKE, VAULTS, MEMO, TOKEN, "11111111111111111111111111111111", "ComputeBudget111111111111111111111111111111", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo", "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s"]);
+const PLAIN = new Set([VECTOR, FALCON512.toBase58(), LIGHTHOUSE.toBase58(), STAKE, VAULTS, MEMO, TOKEN, "11111111111111111111111111111111", "ComputeBudget111111111111111111111111111111", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo", "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s"]);
 
 const vaults = new Map<string, string>();
 /** The vault this wallet would open. One it recovered from another wallet has another address. */
