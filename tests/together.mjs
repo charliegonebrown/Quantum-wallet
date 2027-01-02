@@ -118,11 +118,18 @@ try {
   await onlooker.page.getByRole("link", { name: /Program updates On its way/ }).waitFor(long);
   await (await onlooker.card(update)).getByText(/^Approved\. It can go live from/).waitFor(long);
   await onlooker.shot("33-council-onlooker");
-  // For somebody whose Talon doesn't know it. Here the upload is hidden from it.
+  // And if it were something that Talon doesn't know: here one byte of it arrives changed.
   const blind = onlooker.page;
   await blind.goto(`${APP}/about`);
-  await blind.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("talon/seen/1/code/") || k.endsWith("/alarm")) localStorage.removeItem(k); });
-  await blind.route(`${RPC}/**`, (r) => ((r.request().postData() ?? "").includes(upload) ? r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, result: { context: { slot: 1 }, value: null } }) }) : r.continue()));
+  await blind.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.endsWith("/alarm")) localStorage.removeItem(k); });
+  await blind.route(`${RPC}/**`, async (r) => {
+    const asked = JSON.parse(r.request().postData() ?? "{}");
+    // The votes on a proposal, and what it would do.
+    if (asked.method !== "getMultipleAccounts" || asked.params[0].length !== 2 || asked.params[1].dataSlice) return r.continue();
+    const response = await r.fetch(), body = await response.json(), what = body.result.value[1];
+    if (what) { const bytes = Buffer.from(what.data[0], "base64"); bytes[bytes.length - 20] ^= 1; what.data[0] = bytes.toString("base64"); }
+    return r.fulfill({ response, json: body });
+  });
   await blind.goto(APP);
   const alarm = blind.getByRole("link", { name: /was approved that Talon doesn't know. It can happen from/ });
   await alarm.waitFor(long);
