@@ -25,6 +25,18 @@ who started the deploy. Take most care with Vector and the verifier. Every appro
 through those two, so a version of them that doesn't work couldn't be replaced.
 **Devnet deploy** tests the very builds that it then uploads.
 
+## A second person who approves changes to the code
+
+So that nobody can put something into Talon alone, the owner included.
+
+1. They have a GitHub account of their own, with an authenticator app or a security key. Add them: Settings, Collaborators, with the role "Write".
+2. In `.github/CODEOWNERS`, write their name behind the owner's.
+3. In `.github/rulesets/main.json`, set `required_approving_review_count` to 1, and `require_code_owner_review` and
+   `require_last_push_approval` to true. Merge that, and change the rule in GitHub the same way: Settings, Rules, Rulesets, main.
+4. Try it: a pull request that nobody has approved must not be mergeable, not by the owner either.
+
+From then on they read each change before it goes live. What an AI wrote or approved doesn't count as a second person.
+
 ## Handing the programs to a wallet
 
 Done for all three on 24 December 2026. This is for programs that are deployed anew, which
