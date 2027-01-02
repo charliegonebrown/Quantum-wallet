@@ -69,7 +69,8 @@ if (!keys.payer.equals(secret)) throw new Error("DEVNET_PAYER is damaged: its tw
 
 const [folder, ...names] = process.argv.slice(2);
 // Where a version is uploaded, named after its hash: the same each time, so a deploy that stops can go on.
-for (const name of names) if (/^upload-[0-9a-f]{16}$/.test(name)) keys[name] = derive(name);
+// And what the address of a council comes from (scripts/council.ts). Neither has any power later.
+for (const name of names) if (/^upload-[0-9a-f]{16}$|^council-[1-9]\d?$/.test(name)) keys[name] = derive(name);
 const guardian = names.includes("guardian"), android = names.includes("android");
 const wanted = names.filter((name) => name !== "guardian" && name !== "android");
 const unknown = wanted.find((name) => !(name in keys));

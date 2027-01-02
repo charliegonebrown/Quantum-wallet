@@ -47,7 +47,7 @@ jobs:
           export PAYER_FILE="$keys/payer.json" GUARDIAN_FILE="$keys/guardian.json" RPC_URL=https://api.devnet.solana.com
           read -ra programs <<< "$PROGRAMS"
           bun scripts/guardian.ts give "$WALLET" "${programs[@]}"
-          echo "\`$WALLET\` now controls: ${programs[*]}. Say so in verify.yml too." >> "$GITHUB_STEP_SUMMARY"
+          echo "\`$WALLET\` now controls: ${programs[*]}. Say so in lib/network.ts too, as \`keeper\`." >> "$GITHUB_STEP_SUMMARY"
         env:
           DEVNET_PAYER: ${{ secrets.DEVNET_PAYER }}
           WALLET: ${{ inputs.wallet }}

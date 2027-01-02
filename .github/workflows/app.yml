@@ -26,6 +26,8 @@ env:
   GUARD_ID: G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR
   # Only ever on the tests' private copy of Solana.
   HOSTILE: DJ78jWXqqWN7sKQNCNKueJ3w6gyMabzHkhPPEortYEJh
+  # Counts the votes where several wallets decide about the programs (lib/council.ts).
+  SQUADS: SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf
 
 jobs:
   # Everything, on a private copy of Solana. It costs no test SOL, touches
@@ -76,8 +78,14 @@ jobs:
           if [ "${{ matrix.start }}" = live ]; then
             export GUARD_SO=live-guard.so
             for _ in 1 2 3 4; do solana program dump -u https://api.devnet.solana.com "$GUARD_ID" "$GUARD_SO" && break; sleep 10; done
+            squads="--clone-upgradeable-program $SQUADS --clone BSTq9w3kZwNwpBXJEvTZz2G9ZTNyKBvoSeXMvwb4cNZr"
           fi
-          scripts/private-solana.sh --account - usdc.json --clone-upgradeable-program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s ${hostile:-}
+          scripts/private-solana.sh --account - usdc.json --clone-upgradeable-program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s ${hostile:-} ${squads:-}
+      # Here the app knows a council's address from the start, which is there only later (tests/together.mjs).
+      - if: matrix.start == 'live'
+        run: |
+          solana-keygen new --no-bip39-passphrase --silent -o council-keypair.json
+          echo "NEXT_PUBLIC_COUNCIL=$(CREATE_FILE=council-keypair.json bun scripts/council.ts address)" >> "$GITHUB_ENV"
       - name: Build the app for it, and start two copies
         run: |
           npm run build
@@ -126,6 +134,14 @@ jobs:
           RPC_URL: http://localhost:8899
           # The private Solana's own key, known to everyone. It funds the test and makes its USDC.
           PAYER_FILE: test-keypair.json
+      - name: Three people, who decide about the programs together
+        if: matrix.start == 'live'
+        run: node tests/together.mjs
+        env:
+          APP_URL: http://localhost:3000
+          RPC_URL: http://localhost:8899
+          PAYER_FILE: test-keypair.json
+          CREATE_FILE: council-keypair.json
       - name: And the browser extension, on sites that never heard of Talon
         if: matrix.start == 'new'
         run: |

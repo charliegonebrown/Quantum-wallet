@@ -29,22 +29,11 @@ import { LIVE_HEADER, PROGRAM_NAMES, UPLOAD_HEADER, controllerOf, programData, t
 import { toBase64 } from "../lib/encoding";
 import { bytesAt, keyIn, payer, send, sleep } from "./payer";
 import { pledgedBy } from "./pledge";
+import { said, when } from "./council-words";
 
 const NEEDS = 2;
 const program = (text: string): ProgramName => { const name = PROGRAM_NAMES.find((n) => n === text); if (!name) throw new Error(`No program ${text}`); return name; };
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
-/** A change in words. */
-function said(change: Change | null): string {
-  switch (change?.kind) {
-    case "update": return `the new ${change.program} program, from ${change.upload}`;
-    case "discard": return `deleting the upload ${change.upload}`;
-    case "take": return `taking ${change.programs.join(", ")} over from ${change.from}`;
-    case "replace": return `${change.next} in the place of ${change.old}${change.votes ? "" : ", without a vote"}`;
-  }
-  return "something that Talon doesn't know, or doesn't expect";
-}
-const when = (seconds: number) => new Date(seconds * 1000).toISOString().replace("T", " ").slice(0, 16);
-
 const createKey = () => Keypair.fromSeed(keyIn(process.env.CREATE_FILE!).slice(0, 32));
 async function make(waits: number) {
   const create = await createKey(), address = councilFrom(create.publicKey);

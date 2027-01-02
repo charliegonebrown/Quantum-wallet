@@ -2,7 +2,9 @@ name: Devnet deploy
 
 # Started by hand. Builds the programs at our addresses, tests those exact
 # builds on a local validator, uploads what changed for its owner to approve,
-# and tests what is live on devnet once nothing waits.
+# and tests what is live on devnet once nothing waits. If several wallets
+# decide together, it proposes it to them, and first puts live what they
+# approved and what has waited since (scripts/council.ts).
 on:
   workflow_dispatch:
 
@@ -94,8 +96,8 @@ jobs:
       - name: Pin the Rust toolchain for host builds and tests
         run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
       - run: node scripts/check-builds.mjs
-      # What a Talon wallet controls doesn't go live here. It is uploaded and
-      # handed to that wallet, whose owner approves it in Talon.
+      # What a Talon wallet controls, or several, doesn't go live here. It is
+      # uploaded and handed to them, and approved in Talon.
       - name: Deploy what changed
         id: deploy
         run: |
@@ -109,10 +111,12 @@ jobs:
           solana config set --url "$DEVNET_RPC" --keypair "$keys/payer.json" > /dev/null
           export PAYER_FILE="$keys/payer.json" GUARDIAN_FILE="$keys/guardian.json" RPC_URL="$DEVNET_RPC"
           guardian=$(bun scripts/guardian.ts who)
+          seat=$(bun scripts/council.ts seat)
           waiting=
           echo "Balance before: $(solana balance)"
           # What a first deploy left with the ordinary key, if it stopped halfway.
           bun scripts/guardian.ts take
+          [ -z "$seat" ] || bun scripts/council.ts finish
           for name in vector falcon guard; do
             so="programs-out/$name.so"
             id_of="${name^^}_ID"; id=${!id_of}
@@ -127,6 +131,9 @@ jobs:
               scripts/hand-in.sh "$name" "$so" "$who" "$key"
               if [ "$who" = "$guardian" ]; then
                 bun scripts/guardian.ts approve "$name" "$(solana-keygen pubkey "$key")"
+              elif [ "$who" = "$seat" ]; then
+                bun scripts/council.ts propose "$name" "$(solana-keygen pubkey "$key")" | tee -a "$GITHUB_STEP_SUMMARY"
+                waiting="$waiting $name"
               else
                 echo "**$name**: uploaded. It goes live when \`$who\` approves it in Talon: Settings, Program updates." >> "$GITHUB_STEP_SUMMARY"
                 waiting="$waiting $name"
