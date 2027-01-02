@@ -149,7 +149,9 @@ It asks Solana every three hours, and says what isn't as it should be.
 
 Solana's public node is busy at times. If it only says that, run it again.
 
-Anybody can watch too, without having to trust this account: fork the repository, and turn on Actions there. GitHub then mails them.
+Anybody can watch too, without having to trust this account: fork the repository, and turn on Actions and this workflow there.
+GitHub then mails them. It turns jobs like this one off after 60 days in which nothing happened in a repository, here as well as in a fork, and says so
+by mail. Then turn them on again: Actions, the name of the workflow, Enable.
 
 ## `ANDROID_KEY` leaks
 
