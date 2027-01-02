@@ -16,6 +16,10 @@ failures Talon can have. Contact for reports: charlieisnhk@gmail.com.
 5. Run **Devnet deploy** again. It finds nothing to deploy, and tests what is live.
 6. Take `before` and `news` out of `lib/programs.json`. **Verify programs** must pass.
 
+Where three wallets decide together, step 3 proposes the version to them. In step 4, two of them approve it, and it
+waits. After that any of the three presses "Put it live", or step 5 does it. If you think better of it while it waits, two
+press "Stop it".
+
 Never approve one that you didn't expect: decline it, which deletes it, and find out
 who started the deploy. Take most care with Vector and the verifier. Every approval runs
 through those two, so a version of them that doesn't work couldn't be replaced.
@@ -31,7 +35,25 @@ wallet can pass control on, in Talon under Program updates.
 2. In Talon, Settings, Signed messages: sign "I will approve updates to Talon".
 3. Run **Hand over the programs** with the wallet's address and that signed message.
    Start with `guard`. Do `vector falcon` after the first approval has worked.
-4. Write the wallet's address in `verify.yml`, as their owner.
+4. Write the wallet's address in `lib/network.ts`, as `keeper`.
+
+## Having three wallets decide
+
+From then on, no single wallet can change the programs, and every change waits (SECURITY.md, "Changing the programs
+together"). One wallet can't undo it.
+
+1. Three Talon wallets, each on a phone of its own. Best with three people. Each has a little test SOL, so that it is turned on,
+   and a backup file that was tested and is kept apart from the phone. The wallet that has the programs now is one of them.
+2. In each: Settings, Signed messages. Sign "I will approve updates to Talon", and copy all of it.
+3. Run **Council** with `make`, the three signed messages, and how many days a change waits. It prints an address.
+4. Write that address in `lib/network.ts`, as `council`, and merge it. Talon now shows who decides, under Program updates.
+   Check that it is the three wallets you mean.
+5. Run **Council** with `take`. It asks the three to take the programs over.
+6. Two of them approve that in Talon: Settings, Program updates.
+7. When it has waited, the wallet that has the programs now opens the same page and presses "Hand over".
+8. Run **Watch the programs**. It must say that the council may change them.
+
+Try it with a version that changes nothing that matters first, and stop one on purpose.
 
 ## Sending stops working
 
@@ -67,7 +89,8 @@ What's at risk is the test SOL on it, and the Android app's signature until that
 key of its own.
 
 1. If the Android app has no key of its own yet, give it one (`ANDROID_KEY`, in the readme).
-   This comes first, because the old key has to vouch for the new one.
+   This comes first, because the old key has to vouch for the new one. And where three wallets decide together, run
+   **Council** with `rekey` and the new key's address while GitHub still has the old one. Two of them approve it.
 2. Make a new `DEVNET_PAYER` secret in GitHub. Move the test SOL to its address, and write that
    address in `lib/network.ts` as `deployer`. Keep the old one: if devnet is ever reset, only
    it can put the programs back at the same addresses.
@@ -81,10 +104,40 @@ The wallet's password still stands between a thief and the programs.
 1. Restore the wallet from its backup file on another device. It controls the programs again.
 2. Make a new wallet there, back it up, and test the backup.
 3. Settings, Program updates, Move control to another wallet. The old one has no power after that.
-4. Write the new address in `verify.yml`.
+4. Write the new address in `lib/network.ts`, as `keeper`.
 
 Without the backup file or its password, nobody can change those programs again. They keep
 working as they are. A fix would mean new programs at new addresses.
+
+## One of the three wallets is lost, or somebody else has it
+
+One alone can do nothing. So there is time, but not for two.
+
+1. Look at Program updates. Whatever was approved and isn't wanted: the other two stop it. What the lost wallet approved still
+   counts, even after it has lost its place.
+2. Its owner restores it from the backup, if only the phone is gone. Then nothing else has to be done.
+3. Otherwise a new wallet: make it, back it up, test that, and sign "I will approve updates to Talon" in it.
+4. Run **Council** with `replace`, the lost wallet's address, and what the new one signed.
+5. The other two approve it. When it has waited, one of them presses "Put it live".
+
+If two are lost, nobody can change the programs any more. They keep working as they are. If somebody else has two, they can put
+anything live once it has waited, and everybody's Talon says when that is. Then the only thing left is to tell people to
+move what they have out of Talon before that, and why.
+
+## **Watch the programs** fails, or Talon says that it doesn't know a change
+
+It asks Solana every three hours, and says what isn't as it should be.
+
+| What it says | What to do |
+|---|---|
+| A proposal is open that Talon doesn't know | Somebody has GitHub's key, or one of the wallets. Two wallets decline it. Then find out which: the next section, or the one above |
+| One is approved that Talon doesn't know | Two wallets approved it. If it is an older version of a program: stop it, so that nobody can go back to that. If nobody can explain it: two wallets stop it before its time. If they can't, tell everyone to move out |
+| Somebody else may change a program, or its code is something else | It has happened. Tell everyone at once. Take the site back to a page that says so |
+| Lighthouse, or Squads, has changed | On devnet their makers can do that. Find out what they changed, and approve nothing until then. On mainnet neither can change |
+
+Solana's public node is busy at times. If it only says that, run it again.
+
+Anybody can watch too, without having to trust this account: fork the repository, and turn on Actions there. GitHub then mails them.
 
 ## `ANDROID_KEY` leaks
 
@@ -126,7 +179,7 @@ Somebody reported a hole in code that Talon uses.
    commits to `main` for anything you didn't write.
 4. Change `RELAYER_KEY`, `DEVNET_PAYER` and `ANDROID_KEY` (see above): treat them as leaked.
 5. In Talon, decline any new version of a program that you didn't start yourself.
-6. Run **Check the live site** and **Verify programs**. Both must pass before you tell people that it's over.
+6. Run **Check the live site**, **Watch the programs** and **Verify programs**. All must pass before you tell people that it's over.
 
 ## Devnet is reset
 

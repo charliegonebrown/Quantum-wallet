@@ -370,8 +370,8 @@ async function asExpected(change: Change, { seat, members }: Council): Promise<b
     return may(change.old) === (change.votes ? EVERYTHING : NO_VOTE) && may(change.next) === undefined && (!change.votes || (await areFalcon([change.next])));
   }
   if (change.kind !== "update") return true;
-  // The upload has the very code that the proposal says it must have, and nobody else may still change it. Looked at once: what a hash is of stays the same.
-  const key = `code/${change.hash}`, known = `${change.size} ${fingerprint(change.program)}`;
+  // The upload has the very code that the proposal says it must have, and nobody else may still change it. That stays so, and once is enough.
+  const key = `code/${change.upload}`, known = `${change.hash} ${change.size} ${fingerprint(change.program)}`;
   if (recall(key)?.value === known) return true;
   const info = await accountInfo(change.upload), bytes = info && bytesOf(info);
   if (!bytes || info.owner !== LOADER.toBase58() || bytes[0] !== 1 || controllerOf(bytes) !== seat) return false;

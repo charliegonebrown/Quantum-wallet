@@ -15,9 +15,10 @@ on:
           - show
           - make
           - take
-          - replace
-          - discard
           - finish
+          - discard
+          - replace
+          - rekey
       proof_1:
         description: "make, replace: what the first (or the new) wallet signed in Talon, all of it"
       proof_2:
@@ -31,7 +32,7 @@ on:
         description: "make: 1, or the next number for another council"
         default: "1"
       address:
-        description: "replace: the lost wallet. discard: the upload"
+        description: "discard: the upload. replace: the lost wallet. rekey: the new key that pays for deploys"
 
 permissions:
   contents: read
@@ -63,7 +64,7 @@ jobs:
               bun scripts/council.ts make "$((DAYS * 86400))" | tee -a "$GITHUB_STEP_SUMMARY"
               echo "Now name it in lib/network.ts, as \`council\`. Then run this again with \`take\`." >> "$GITHUB_STEP_SUMMARY" ;;
             take) bun scripts/council.ts take guard vector falcon | tee -a "$GITHUB_STEP_SUMMARY" ;;
-            replace | discard) bun scripts/council.ts "$STEP" "$ADDRESS" | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            discard | replace | rekey) bun scripts/council.ts "$STEP" "$ADDRESS" | tee -a "$GITHUB_STEP_SUMMARY" ;;
             finish) bun scripts/council.ts finish | tee -a "$GITHUB_STEP_SUMMARY" ;;
           esac
           [ "$STEP" = make ] || bun scripts/council.ts show | tee -a "$GITHUB_STEP_SUMMARY"

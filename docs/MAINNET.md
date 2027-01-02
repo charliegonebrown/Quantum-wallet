@@ -34,21 +34,29 @@ Whoever can change the website can change what signs. That is acceptable for tes
 
 ## 3. Who may change the programs
 
-On devnet one Talon wallet can put a new version live at once. On mainnet, whoever had that key could
-take what is in every wallet and every vault in one go. There are four ways to do this:
+Whoever may change them could take what is in every wallet and every vault in one go. So that can't be up to one
+key, and it can't happen at once.
 
 | Way | What it means |
 |---|---|
-| One wallet, as now | Fast. One stolen key is enough. Not for mainnet |
-| Several people, with a delay (Squads, for instance) | Known and audited. But its members sign with ordinary keys, so a quantum computer that can forge those could change the programs that are meant to withstand it |
-| A program like the vault, which holds the power to change the others | A new version waits for some days after a Falcon wallet approved it, for everyone to see, and a second key can stop it. No ordinary key is involved. It has to be written and audited |
+| One wallet, as on devnet now | Fast. One stolen key is enough. Not for mainnet |
+| Two of three wallets, and then a wait | No single key is enough, and everybody can see a change coming, with time to take their money out. Each approval is a Falcon-512 signature in Talon, so no ordinary key has a say |
 | Nobody | Final. Nothing can be stolen that way, and no mistake can be corrected |
 
-The proposal is the third, and the fourth once the programs have run unchanged for long enough. The delay is
-what protects people: it gives them time to take their money out before a version that they don't trust goes live.
+It starts with the second, and ends with the third once the programs have run unchanged for long enough.
 
-- [ ] Decided, built, audited, and tried on devnet with a real update and a stopped one
-- [ ] What it is, and how long an update waits, is said in the app
+The second is built (`lib/council.ts`; how it works is in [SECURITY.md](../SECURITY.md#changing-the-programs-together)). Squads v4 counts
+the votes. OtterSec, Neodyme, Trail of Bits and Certora have audited it, and on mainnet nobody can change it. Devnet has another
+version of it, which its makers can change. There it is a rehearsal.
+
+- [x] Built, and tried on private copies of Solana, with Squads as it is on devnet and as it is on mainnet: updates that go
+      live, one that is stopped, a lost wallet, a stolen one, a stolen GitHub key (`tests/council.ts`, `tests/together.mjs`)
+- [x] Who decides, how long a change waits, and what is on its way is said in the app
+- [x] Somebody looks: every Talon by itself, and **Watch the programs** every three hours, for anyone who forks this repository
+- [ ] On devnet with three real wallets, a real update and a stopped one. *The owner, with two more wallets*
+- [ ] On mainnet three people have one each, who share no home, no phone and no employer. A change waits seven days:
+      more than twice the longest wait of a vault, so that whoever sees it coming can still take everything out.
+- [ ] The auditors have looked at this part too.
 
 ## 4. Mainnet gets its own of everything
 
@@ -58,6 +66,9 @@ what protects people: it gives them time to take their money out before a versio
       same. The extension's description names the network too.
 - [ ] **A node of its own** (`NEXT_PUBLIC_RPC_URL`), and two others to compare it with (`CHECK_RPC_URLS`).
       Solana's public one isn't meant for this.
+- [ ] **Two nodes that have to agree** before a site's transaction is signed, on which accounts within its reach are the
+      wallet's. They belong to different companies. It is the one thing left that a node can lie about together with a
+      site ([SECURITY.md](../SECURITY.md#a-node-that-lies)).
 - [ ] **New keys** for deploying, for fees (`RELAYER_KEY` and a backup) and for the recovery of each. The fee
       key holds days of fees, not months. What may be given away in an hour (`lib/budget.ts`) is set again, in real money.
 - [ ] **A site of its own.** Devnet stays where it is, so that no one mixes the two up.
@@ -70,10 +81,10 @@ and a number that the account was given from that network's own blocks.
 ## 5. Going live
 
 1. Build the programs in public, from the audited commit. Somebody else builds them too, and gets the same bytes.
-2. Deploy them, and hand them to whatever section 3 came to, in the same hour. **Verify programs** then checks both, for mainnet.
+2. Deploy them, and hand them to the three wallets of section 3 in the same hour. **Verify programs** then checks both, for mainnet.
 3. Run every test against mainnet's programs on a private copy of Solana, and then the short one with a few dollars.
 4. Open it to a few people with small amounts, for weeks. Then to everyone.
-5. **Verify programs**, **Check the live site** and **Dependencies** run every day, and somebody gets their mail.
+5. **Watch the programs**, **Verify programs**, **Check the live site** and **Dependencies** run every day, and somebody gets their mail.
 6. A reward for whoever finds a hole, before the first large amount is in.
 
 ## If something is wrong after that

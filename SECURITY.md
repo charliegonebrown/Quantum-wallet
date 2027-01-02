@@ -1,9 +1,10 @@
 # Security
 
 Experimental. Devnet only. **No independent audit has been done.** The reviews so far were
-made by AI: two by Claude, which also wrote most of this code, and one of its source by ChatGPT
-on 1 January 2027, [answered point by point](docs/REVIEW-2027-01-01.md).
-What has to happen before mainnet is in [docs/MAINNET.md](docs/MAINNET.md).
+made by AI: by Claude, which also wrote most of this code, and two of its source by ChatGPT, on
+[1 January](docs/REVIEW-2027-01-01.md) and [2 January 2027](docs/REVIEW-2027-01-02.md), each answered point by point.
+What has to happen before mainnet is in [docs/MAINNET.md](docs/MAINNET.md), and what an auditor needs to start in
+[docs/AUDIT-BRIEF.md](docs/AUDIT-BRIEF.md).
 
 Report a problem privately: this repository → Security → Report a vulnerability.
 
@@ -26,12 +27,17 @@ Monday; its summary shows each program's hash, whether it matches, and who can c
 `lib/programs.json` names the version of each program that this source builds. Talon offers its
 owner to approve only that one, after comparing the whole upload with it, byte for byte.
 
+`.github/workflows/watch.yml` asks Solana every three hours who may change the programs, what code they have, and
+what was proposed or approved (`scripts/watch.ts`). Neither has a secret. Fork this repository and turn on Actions,
+and both watch for you too.
+
 ## What an attacker must not be able to do
 
 1. Move SOL out of a wallet without a signature of its Falcon-512 key.
 2. Change the receiver, amount or expiry of a signed transfer, or land it twice.
 3. Get the key from the encrypted backup without the password.
-4. Replace the on-chain programs without a Falcon-512 signature of their owner's Talon wallet.
+4. Replace the on-chain programs without a Falcon-512 signature of their owner's Talon wallet. Once several wallets decide
+   together: without two of the three, or before everybody had the time to see it.
 5. Take more from the relayer than some network fees. Every transaction a wallet signs repays its own fee to the
    relayer, inside the same signed transaction. Two steps are free: turning a wallet on, and finishing a vault's
    waiting transfer. They share a budget of 300 fees an hour, whichever server is asked, and each ends with a check
@@ -70,7 +76,8 @@ doesn't offer to put such tokens in.
   doesn't depend on it, as the next part says.
 - **The owner's Talon wallet**, which controls all three programs: a new version goes live on its
   signature alone, at once. Whoever had that key could put a program live that takes what is in
-  every wallet and every vault. Without that wallet's backup, nobody can change them again.
+  every wallet and every vault. Without that wallet's backup, nobody can change them again. Three wallets that
+  decide together end this ([below](#changing-the-programs-together)). That is built, and waits for two more of them.
 - **The `DEVNET_PAYER` secret**, which pays for deploys, and signs the Android app until that has a
   key of its own. It has no power over the programs since they were handed to their owner.
 - **The `ANDROID_KEY` secret**, once the Android app has it: whoever holds it can sign an update of the
@@ -106,6 +113,37 @@ than it ever was.
 
 What is left: in a site's transaction, a node that works together with the site could leave out that an account is the
 wallet's. Then nothing holds that one. On mainnet, two nodes will have to agree ([docs/MAINNET.md](docs/MAINNET.md)).
+
+## Changing the programs together
+
+Instead of one wallet, three can decide (`lib/council.ts`). Two of them have to approve a change, each in Talon, with a
+Falcon-512 signature. Then it waits, a day on devnet, and anybody can see it. Until it is carried out, two can stop it.
+[Squads](https://github.com/Squads-Protocol/v4) counts the votes and has the power over the programs: a program that four firms
+have audited, and that nobody can change on mainnet.
+
+| Who | What they can do | What they can't |
+|---|---|---|
+| One of the wallets | Approve, decline, want it stopped, carry out what was approved and has waited | Anything alone, or sooner |
+| GitHub's key | Upload, propose, carry out what was approved and has waited | Approve. It has no vote |
+| Everybody | See who decides, what is proposed, and when something approved can happen | |
+
+What others say of a proposal counts for nothing. Talon reads what Squads would run, and knows it only if that is, byte for
+byte, what Talon would write itself for one of four changes: a version that this source builds, an upload thrown away, the
+programs taken over from the wallet that has them, or one member's place going to another. A new member can't get more than
+the old one had, and a vote only goes to a Falcon wallet. Anything else can be declined there, and not approved. Each approval is
+signed with a hash of exactly that proposal, and with who decides and how long it waits (`lib/expect.ts`). An update also carries the
+hash of its code: if the upload holds something else, Solana refuses, even if all three have approved.
+
+If something was approved that Talon doesn't know, every Talon says so on its home screen, with when it can happen. That is what the
+wait is for. **Watch the programs** fails then, too.
+
+What is left:
+
+- On devnet, Squads isn't the version of mainnet, and its makers can change it. There this is a rehearsal.
+- What was approved still counts after one of those who approved it lost their place. So it is stopped first (docs/RUNBOOK.md).
+- Somebody with two of the wallets can put anything live, after the wait. Somebody with GitHub's key can propose until nobody
+  finds anything any more. It costs them a deposit each time, and decides nothing.
+- Two wallets on one phone, or with one person, are one.
 
 ## Other sites (Talon Connect)
 
@@ -191,6 +229,7 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 |---|---|
 | `programs/guard/src/rules.rs`, then `lib.rs` and `tokens.rs` | The vault's rules, and how it reads accounts and moves SOL and tokens |
 | `lib/programs.ts`, `lib/programs.json`, `app/settings/programs/` | What the owner of the programs is shown, and signs, for an update |
+| `lib/council.ts`, `components/council.tsx`, `scripts/council.ts` | The same for three wallets: what a proposal is taken for, and what an approval covers |
 | `lib/expect.ts` | What a signature rests on, and that Solana checks it |
 | `lib/vault-ops.ts`, `lib/vault-client.ts` | What vault requests sign, and the recovery file |
 | `lib/vault.ts` | Key creation, PBKDF2 and AES-GCM use, backup parsing |
@@ -202,7 +241,8 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 | `lib/effects.ts`, `lib/app-tx.ts`, `lib/app-client.ts`, `app/connect/`, `public/connect.js`, `extension/` | What other sites can get signed, whether what is shown is all of it, and who the answer goes to |
 | `android/src/main/java/`, `lib/phone.ts` | The same on a phone: who is asking, and that nobody else can speak for them |
 | `public/sign-in.mjs`, `lib/sign-in.ts` | What a sign-in note proves, and to whom |
-| `scripts/guardian.ts`, `scripts/hand-in.sh`, `scripts/devnet-keys.mjs` | Upgrade authority, handing it over, and key derivation |
+| `scripts/guardian.ts`, `scripts/pledge.ts`, `scripts/hand-in.sh`, `scripts/devnet-keys.mjs` | Upgrade authority, handing it over, and key derivation |
+| `scripts/watch.ts` | What it would miss |
 | `scripts/build-programs.sh`, `.github/workflows/` | Build integrity, where secrets go |
 | `proxy.ts`, `next.config.mjs` | Script injection and headers |
 | `lib/vector/` | Unchanged from upstream but for addresses and imports |
@@ -212,6 +252,7 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 | `tests/falcon-vault.ts`, `tests/attacks.ts`, `tests/guard.ts`, `tests/tokens.ts` | The programs, and attacks on them |
 | `tests/substitution.ts` | The vault's instructions with every account swapped for every other, one at a time and several at once |
 | `tests/lies.ts` | A node that lies about everything a signature rests on |
+| `tests/council.ts`, `tests/together.mjs` | Three wallets that decide together, on both versions of Squads and in the app: updates, one that is stopped, a lost wallet, and whoever has one wallet, GitHub's key, or the node |
 | `tests/upgrade.ts` | Updates approved by a wallet, a wrong one replaced, and a vault that goes on through all of it |
 | `tests/second-opinion.ts` | Talon's Falcon-512 against the C code of Falcon's designers, both ways |
 | `tests/vault.ts` | A key's files when they are damaged, or saving is interrupted at any point |
@@ -223,7 +264,7 @@ the final FN-DSA may be incompatible: accounts can migrate to a new key.
 | `tests/extension.mjs`, `android/connect.mjs`, `tests/sign-in.mjs` | The extension, the phone, and sign-in notes, with sites and apps that lie |
 | `tests/source.ts` | That nothing in the source turns text into markup or code |
 
-They run on a private copy of Solana. The programs' own, but for `upgrade.ts`, `lies.ts` and `substitution.ts`, also run on
+They run on a private copy of Solana. The programs' own, but for `upgrade.ts`, `lies.ts`, `council.ts` and `substitution.ts`, also run on
 live devnet after a deploy.
 
 ## Found and fixed
