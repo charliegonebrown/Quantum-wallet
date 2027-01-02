@@ -9,6 +9,7 @@ import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { falconAccount, isAddress } from "./account";
 import { forget } from "./cache";
 import { fromBase64, toBase64 } from "./encoding";
+import { NETWORK } from "./network";
 
 const MIN_PASSWORD = 12;
 const PUBLIC_LEN = 897;
@@ -21,7 +22,8 @@ export type Vault = {
   /** The first name of this app. It stays, so that old backups go on opening. */
   app: "quantum-wallet";
   version: 1;
-  network: "devnet";
+  /** A backup opens on the network it was made for, and on no other. */
+  network: typeof NETWORK.id;
   address: string;
   publicKey: string;
   salt: string;
@@ -31,7 +33,7 @@ export type Vault = {
 
 /** Bound to the ciphertext, so the public fields of a file can't be swapped. */
 const bound = (address: string, publicKey: string) =>
-  new TextEncoder().encode(`quantum-wallet|1|devnet|PBKDF2-SHA256-${ITERATIONS}|AES-256-GCM|${address}|${publicKey}`);
+  new TextEncoder().encode(`quantum-wallet|1|${NETWORK.id}|PBKDF2-SHA256-${ITERATIONS}|AES-256-GCM|${address}|${publicKey}`);
 
 async function passwordKey(password: string, salt: Uint8Array<ArrayBuffer>) {
   const text = new TextEncoder().encode(password.normalize("NFKC"));
@@ -45,11 +47,31 @@ async function passwordKey(password: string, salt: Uint8Array<ArrayBuffer>) {
   );
 }
 
+/** What people who guess try first, also with 0 for o and the like. */
+const GUESSED = /pass(word|wort|code|phrase)?|iloveyou|love|letmein|welcome|admin|login|master|secret|monkey|dragon|football|baseball|sunshine|princess|superman|batman|shadow|michael|jessica|charlie|jordan|liverpool|chelsea|arsenal|barcelona|madrid|jesus|blessed|nigeria|lagos|america|london|bitcoin|ethereum|solana|crypto|wallet|talon|falcon|quantum|money/g;
+const SWAPPED: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", $: "s", "!": "i" };
+/** Where the keys are on a keyboard: how far to the right, and in which row. */
+const KEYS = new Map(["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"].flatMap((row, y) => [...row].map((c, x) => [c, [x + [0, 0.5, 0.75, 1.25][y], y]] as const)));
+/** Whether a key is the next one: on the keyboard in any direction, in the alphabet, in counting, or the same again. */
+function isNext(a: string, b: string) {
+  const [p, q] = [KEYS.get(a), KEYS.get(b)];
+  return Math.abs(a.charCodeAt(0) - b.charCodeAt(0)) <= 1 || (!!p && !!q && Math.abs(p[0] - q[0]) <= 1 && Math.abs(p[1] - q[1]) <= 1);
+}
+/** How many characters a password is worth to someone who guesses. In a word or a number each counts for less, one of the first guesses or a walk over the keyboard counts as one in all, and what was there before as none. */
+function strength(password: string): number {
+  const text = password.toLowerCase(), plain = text.replace(/[013457@$!]/g, (c) => SWAPPED[c]), worth = new Array<number>(password.length).fill(1);
+  const only = (from: number, length: number, each: (i: number) => number) => { for (let i = 0; i < length; i++) worth[from + i] = Math.min(worth[from + i] ?? 0, each(i)); };
+  for (const m of password.matchAll(/\p{Lu}?\p{Ll}{5,}|\p{Lu}{6,}/gu)) only(m.index, m[0].length, (i) => (i < 8 ? 0.5 : 0.25));
+  for (const m of text.matchAll(/\d{3,}/g)) only(m.index, m[0].length, () => 0.5);
+  for (const m of plain.matchAll(GUESSED)) only(m.index, m[0].length, (i) => (i ? 0 : 1));
+  for (let i = 1, from = 0; i <= text.length; i++) if (i === text.length || !isNext(text[i - 1], text[i])) { if (i - from > 2) only(from, i - from, (n) => (!n ? 1 : i - from > 3 ? 0 : 0.5)); from = i; }
+  for (let i = 1; i + 4 <= text.length; i++) if (text.indexOf(text.slice(i, i + 4)) < i) only(i, 4, () => 0);
+  return worth.reduce((sum, w) => sum + w, 0);
+}
 /** What is wrong with a new password, if anything. The backup file can be guessed at offline, for years. */
 export function weakness(password: string): string {
   if (password.length < MIN_PASSWORD) return `Use at least ${MIN_PASSWORD} characters. A few random words work well.`;
-  if (new Set(password.toLowerCase()).size < 6 || /^[\d\s.+-]+$/.test(password)) return "Too easy to guess. Try four random words.";
-  if (/^(.{1,5})\1+$/i.test(password) || /password|qwerty|12345678/i.test(password)) return "Too easy to guess. Try four random words.";
+  if (new Set(password.toLowerCase()).size < 6 || /^[\d\s!-/:-@[-`{-~]+$/.test(password) || strength(password) < 9) return "Too easy to guess. Try six random words.";
   return "";
 }
 
@@ -70,7 +92,7 @@ async function seal(secretKey: Uint8Array, publicKeyBytes: Uint8Array, password:
   const vault: Vault = {
     app: "quantum-wallet",
     version: 1,
-    network: "devnet",
+    network: NETWORK.id,
     address,
     publicKey,
     salt: toBase64(salt),
@@ -147,7 +169,7 @@ export function parseBackup(text: string): Vault {
     value = null;
   }
   if (value?.app === "talon-recovery") throw new Error("That's a vault's recovery file. Use it under Vault, not here.");
-  if (value?.app !== "quantum-wallet" || value.version !== 1 || value.network !== "devnet") {
+  if (value?.app !== "quantum-wallet" || value.version !== 1 || value.network !== NETWORK.id) {
     throw new Error("This isn't a Talon backup file.");
   }
   const { address, publicKey, salt, iv, data } = value;
@@ -161,7 +183,7 @@ export function parseBackup(text: string): Vault {
   } catch {
     throw new Error("This backup file is damaged.");
   }
-  return { app: "quantum-wallet", version: 1, network: "devnet", address, publicKey, salt, iv, data };
+  return { app: "quantum-wallet", version: 1, network: NETWORK.id, address, publicKey, salt, iv, data };
 }
 
 export const backupText = ({ app, version, network, address, publicKey, salt, iv, data }: Vault) =>
@@ -172,7 +194,7 @@ export const backupText = ({ app, version, network, address, publicKey, salt, iv
 // The wallet in use is kept where it always was, and any others beside it.
 
 export type Stored = Vault & { backedUp: boolean; name?: string };
-const OTHERS = "quantum-wallet/others";
+const OTHERS = "quantum-wallet/others", UNREAD = "quantum-wallet/unread";
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
 
@@ -216,7 +238,7 @@ let listCache: { active: Stored | null; others: Stored[]; value: Stored[] } = { 
 export function readWallets(): Stored[] {
   const active = readStored(), others = readOthers();
   if (active !== listCache.active || others !== listCache.others) {
-    const value = (active ? [active, ...others] : others).map((w, i) => ({ ...w, name: w.name ?? `Wallet ${i + 1}` }));
+    const value = (active ? [active, ...others.filter((w) => w.address !== active.address)] : others).map((w, i) => ({ ...w, name: w.name ?? `Wallet ${i + 1}` }));
     listCache = { active, others, value };
   }
   return listCache.value;
@@ -225,9 +247,25 @@ export function readWallets(): Stored[] {
 /** Asks the browser not to clear any of this when space runs low. One that sees Talon used often agrees, without asking anyone. */
 export const askToKeep = () => void navigator.storage?.persist?.().catch(() => {});
 
+/** What is stored here and can't be read: damaged, or written by a later version of Talon. It may hold the only copy of a key, so it is put aside before anything is written over it. */
+function putAside() {
+  const list = (text: string | null): unknown[] | null => { try { const value = JSON.parse(text ?? "[]"); return Array.isArray(value) ? value : null; } catch { return null; } };
+  const active = localStorage.getItem(STORAGE_KEY), others = localStorage.getItem(OTHERS), rest = list(others);
+  const unread = [...(active && !readStored() ? [active] : []), ...(rest ? rest.filter((w) => !parseStored(w)).map((w) => JSON.stringify(w)) : [others!])];
+  if (unread.length) localStorage.setItem(UNREAD, JSON.stringify([...new Set([...(list(localStorage.getItem(UNREAD)) ?? []), ...unread])]));
+}
+
+/**
+ * The app can be stopped between any two of these lines, and a key may exist
+ * nowhere else. So every wallet is beside the one in use first, that one too.
+ * It may be there twice for a moment, and never be missing. Reading skips the copy.
+ */
 function save(active: Stored | null, others: Stored[]) {
-  if (active) localStorage.setItem(STORAGE_KEY, JSON.stringify(active));
-  else localStorage.removeItem(STORAGE_KEY);
+  putAside();
+  if (active) {
+    localStorage.setItem(OTHERS, JSON.stringify([active, ...others]));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(active));
+  } else localStorage.removeItem(STORAGE_KEY);
   if (others.length) localStorage.setItem(OTHERS, JSON.stringify(others));
   else localStorage.removeItem(OTHERS);
   askToKeep();
@@ -246,7 +284,7 @@ export function store(vault: Stored) {
     throw new Error("There is already a wallet on this device. Reload the page.");
   }
   markUnlocked(); // First: saving makes the app look again at whether it is locked.
-  save({ ...vault, name: vault.name ?? current?.name ?? freeName(readWallets()) }, readOthers());
+  save({ ...vault, name: vault.name ?? current?.name ?? freeName(readWallets()) }, readOthers().filter((w) => w.address !== vault.address));
 }
 
 /** Adds a wallet and starts using it. One already here is used instead. */

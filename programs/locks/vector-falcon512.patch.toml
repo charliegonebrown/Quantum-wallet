@@ -1,0 +1,6 @@
+
+# The verifier is built on this Vector, not on the published crates, which hold Blueshift's address.
+[patch.crates-io]
+vector-interface = { path = "../vector/crates/verifier" }
+vector-signer = { path = "../vector/sdk/rust" }
+vector-testing = { path = "../vector/crates/testing" }

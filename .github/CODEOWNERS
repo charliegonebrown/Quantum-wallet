@@ -1,0 +1,3 @@
+# Who has to look at a change. GitHub asks for it once the rules for main
+# (.github/rulesets/main.json) ask for a review, which takes a second person.
+*                   @charliegonebrown

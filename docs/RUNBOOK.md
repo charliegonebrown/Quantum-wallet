@@ -45,7 +45,9 @@ Solana has stopped.
    malformed in Vercel's environment variables.
 4. If the fee key has run out of SOL, send it devnet SOL. Its address is what
    `GET /api/relay` returns as `payer`. With `RELAYER_KEY_BACKUP` set, the
-   backup takes over by itself below 0.05 SOL.
+   backup takes over by itself below 0.05 SOL. With only 0.005 SOL left, nothing
+   but the emergency steps of vaults goes out. Taking SOL out of it counts as
+   spending: no new wallet is turned on for an hour.
 5. If a deploy broke it: Vercel → Deployments → the last good one → Instant
    Rollback. Then fix forward on a branch, with the full test passing.
 
@@ -67,7 +69,7 @@ key of its own.
 1. If the Android app has no key of its own yet, give it one (`ANDROID_KEY`, in the readme).
    This comes first, because the old key has to vouch for the new one.
 2. Make a new `DEVNET_PAYER` secret in GitHub. Move the test SOL to its address, and write that
-   address in `lib/programs.ts` as `DEPLOYER`. Keep the old one: if devnet is ever reset, only
+   address in `lib/network.ts` as `deployer`. Keep the old one: if devnet is ever reset, only
    it can put the programs back at the same addresses.
 3. Run **Verify programs**: the programs must be unchanged, and still their owner's.
 4. In Talon, decline any new version of a program that you didn't start yourself.
@@ -97,6 +99,25 @@ Without it, and without a copy of it, the app can't be updated: people would hav
 uninstall it and install a new one. Their wallets are kept by the site, not by the app, but
 have them check their backup file first.
 
+## **Check the live site** fails
+
+It says which file or page isn't what this repository builds.
+
+1. If something was merged in the last few minutes, Vercel may still be building it. Run it again.
+2. Look at what it prints. A name or a tag that Vercel adds everywhere is harmless: teach
+   `scripts/check-site.mjs` exactly that one, and no more.
+3. Anything else, and anything you can't explain, is the next section. Tell people not to open
+   Talon until it is settled. Their wallets are safe as long as they type no password.
+
+## **Dependencies** fails
+
+Somebody reported a hole in code that Talon uses.
+
+1. Follow the link of its number on osv.dev: does Talon use that part, and can a stranger reach it?
+2. Take the version that fixes it: `package.json`, a `Cargo.lock`, or `android/build.gradle`. A change in
+   what the programs are built from is a new version of them (see above).
+3. If it can't matter here, write its number and the reason in `SEEN` in `scripts/check-dependencies.mjs`.
+
 ## GitHub or Vercel account taken over
 
 1. Recover the account; turn on an authenticator app if it wasn't on.
@@ -105,6 +126,7 @@ have them check their backup file first.
    commits to `main` for anything you didn't write.
 4. Change `RELAYER_KEY`, `DEVNET_PAYER` and `ANDROID_KEY` (see above): treat them as leaked.
 5. In Talon, decline any new version of a program that you didn't start yourself.
+6. Run **Check the live site** and **Verify programs**. Both must pass before you tell people that it's over.
 
 ## Devnet is reset
 

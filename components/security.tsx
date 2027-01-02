@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { FilePick, canShareFiles, saveFile, shareFile } from "@/components/file-pick";
 import { LoadingScreen } from "@/components/loader";
-import { Btn, Chip, Fault, Field, Icon } from "@/components/ui";
+import { Btn, Chip, Fault, Field, Icon, Suggest } from "@/components/ui";
 import { programControl, type Control } from "@/lib/chain";
 import { biometric } from "@/lib/device";
 import { addPasskey, hasPasskey, passkeySupported, removePasskey } from "@/lib/passkey";
@@ -22,6 +22,7 @@ export function NewPassword({ label, busy: working, act, children }: { label: st
     <form onSubmit={(e) => { e.preventDefault(); if (!off) void go(); }}>
       <div className="space-y-5">{children}
         <Field label={children ? "New password" : "Password"} type="password" autoComplete="new-password" value={pw} onChange={(e) => { setPw(e.target.value); setFail(""); }} />
+        <Suggest use={(words) => { setPw(words); setPw2(""); setFail(""); }} />
         <Field label={children ? "Confirm new password" : "Confirm password"} type="password" autoComplete="new-password" value={pw2} onChange={(e) => { setPw2(e.target.value); setFail(""); }} /></div>
       <Fault>{fail || weak || (pw2 && pw !== pw2 && "Passwords don't match.")}</Fault>
       <div className="mt-7"><Btn disabled={off} submit>{label}</Btn></div>
@@ -97,7 +98,7 @@ export function FingerprintLock({ wallet }: { wallet: Stored }) {
       {state === "ask" && <form className="mt-5" onSubmit={(e) => { e.preventDefault(); if (pw && !busy) void add(); }}>
         <Field label="Your wallet password" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setFail(""); }} />
         <Fault>{fail}</Fault>
-        <p className="mb-4 mt-3 text-sm text-mute">Anyone who can unlock this phone will be able to send.</p>
+        <p className="mb-4 mt-3 text-sm text-mute">Anyone who can unlock this phone will be able to send. It only works on Talon&apos;s own address, but it can&apos;t tell if somebody has changed the site there.</p>
         <Btn disabled={busy || !pw} submit>{busy ? "Setting up…" : `Turn on ${biometric()}`}</Btn></form>}
     </section>
   );

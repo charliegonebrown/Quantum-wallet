@@ -24,7 +24,7 @@ export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
       return result;
     }
     // The public node limits how often it answers.
-    if (attempt === 5) throw new Error("Devnet isn't answering right now. Try again in a minute.");
+    if (attempt === 5) throw new Error("Solana isn't answering right now. Try again in a minute.");
     await sleep(700 * 2 ** attempt);
   }
 }

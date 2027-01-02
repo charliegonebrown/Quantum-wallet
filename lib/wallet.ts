@@ -7,6 +7,7 @@ import { recall, remember } from "./cache";
 import { expirySlot, minimumTo, tokenAccountCost, tokens, vaultAt, waitFor, walletState, type Token, type WalletState } from "./chain";
 import { fromBase64, toBase64 } from "./encoding";
 import { history, type Tx } from "./history";
+import { NETWORK } from "./network";
 import { formatUnits } from "./units";
 import { readStored, readWallets, subscribe, type Stored } from "./vault";
 
@@ -14,7 +15,7 @@ export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 export const sol = (lamports: number) => formatUnits(BigInt(lamports), 9);
 export type { Tx };
 export const explorer = (kind: "tx" | "address", id: string) =>
-  `https://explorer.solana.com/${kind}/${id}?cluster=devnet`;
+  `https://explorer.solana.com/${kind}/${id}${NETWORK.explorer}`;
 
 /** `undefined` until the page has read this device's storage. */
 export const useWallets = (): Stored[] => useSyncExternalStore<Stored[]>(subscribe, readWallets, () => none);

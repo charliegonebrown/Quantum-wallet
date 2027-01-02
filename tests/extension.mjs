@@ -118,8 +118,7 @@ try {
   const friend = (await Keypair.generate()).publicKey, { blockhash } = await connection.getLatestBlockhash();
   const tx = new VersionedTransaction(new TransactionMessage({ payerKey: me, recentBlockhash: blockhash, instructions: [SystemProgram.transfer({ fromPubkey: me, toPubkey: friend, lamports: 1_000_000 })] }).compileToV0Message());
   talon = await ask("pay", Buffer.from(tx.serialize()).toString("base64"));
-  await sign(talon, "Sign and check");
-  await talon.getByRole("button", { name: "Approve" }).click({ timeout: 60_000 });
+  await sign(talon, "Approve");
   check((await answer()) === "signature 64", "it asks for a payment, which its visitor approves in Talon");
   for (let i = 0; i < 30 && !Number(await connection.getBalance(friend)); i++) await sleep(1000);
   check(Number(await connection.getBalance(friend)) === 1_000_000, "and the payment arrives");
@@ -164,8 +163,7 @@ try {
       await send.click({ trial: true, timeout: 30_000 });
       if (!i) check(true, "Solana's own example app lists Talon, and connects");
       talon = await opened(() => send.click(), host);
-      await sign(talon, "Sign and check");
-      await talon.getByRole("button", { name: "Approve" }).click({ timeout: 60_000 });
+      await sign(talon, "Approve");
       await example.getByText("Transaction successful!").first().waitFor({ timeout: 120_000 });
       await shot(`32-example-${i}`, example);
       check(true, `it sends a transaction with Talon, and sees it arrive  (${await send.innerText()})`);

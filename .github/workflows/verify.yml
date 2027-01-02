@@ -9,6 +9,7 @@ name: Verify programs
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths: [".github/workflows/verify.yml", "programs/**", "lib/programs.json", "scripts/build-programs.sh"]
   schedule:
     - cron: "17 6 * * 1"

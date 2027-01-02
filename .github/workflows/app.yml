@@ -2,8 +2,13 @@ name: App
 
 on:
   push:
+    branches: [main]
     # The Android app only opens the site, and has a test of its own.
     paths-ignore: ["android/**", ".github/workflows/android*.yml", "scripts/*android*", "brand/**", "docs/**", "*.md"]
+  # Every one of these runs for a change, unless it only touches what is written about Talon (gate.yml).
+  pull_request:
+    branches: [main]
+    paths-ignore: ["docs/**", "brand/**", "*.md"]
   workflow_dispatch:
     inputs:
       app_url:
@@ -19,6 +24,8 @@ env:
   VECTOR_ID: 4hVmDpL1TDEjoscyehF6CishSAWJAjjhSn8Qwp1nNhxn
   FALCON_ID: Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE
   GUARD_ID: G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR
+  # Only ever on the tests' private copy of Solana.
+  HOSTILE: DJ78jWXqqWN7sKQNCNKueJ3w6gyMabzHkhPPEortYEJh
 
 jobs:
   # Everything, on a private copy of Solana. It costs no test SOL, touches
@@ -50,14 +57,27 @@ jobs:
       # As it goes live, first: this one must build too.
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
+      # What a site with bad intentions might bring along (tests/hostile).
+      - if: matrix.start == 'new'
+        id: hostile
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: hostile.so
+          key: hostile-${{ hashFiles('tests/hostile/**', 'scripts/install-solana.sh') }}
+      - if: matrix.start == 'new' && steps.hostile.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+          (cd tests/hostile && cargo build-sbf --arch v3 -- --locked)
+          cp tests/hostile/target/deploy/hostile.so hostile.so
       - name: Start a private copy of Solana
         run: |
           node tests/usdc.mjs > usdc.json
+          if [ -f hostile.so ]; then hostile="--bpf-program $HOSTILE hostile.so"; fi
           if [ "${{ matrix.start }}" = live ]; then
             export GUARD_SO=live-guard.so
             for _ in 1 2 3 4; do solana program dump -u https://api.devnet.solana.com "$GUARD_ID" "$GUARD_SO" && break; sleep 10; done
           fi
-          scripts/private-solana.sh --account - usdc.json --clone-upgradeable-program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s
+          scripts/private-solana.sh --account - usdc.json --clone-upgradeable-program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s ${hostile:-}
       - name: Build the app for it, and start two copies
         run: |
           npm run build
@@ -70,15 +90,33 @@ jobs:
           for port in 3000 3001; do for _ in $(seq 30); do curl -sf "localhost:$port" > /dev/null && break; sleep 1; done; done
         env:
           NEXT_PUBLIC_RPC_URL: http://localhost:8899
-      - name: Transactions that sites try to hide something in
+      - name: Transactions that sites try to hide something in, and links that lead inside
         if: matrix.start == 'new'
         run: |
-          bun tests/effects.ts
           bun tests/hostile.ts
+          bun tests/outside.ts
         env:
           APP_URL: http://localhost:3000
           RPC_URL: http://localhost:8899
+          NEXT_PUBLIC_RPC_URL: http://localhost:8899
           PAYER_FILE: test-keypair.json
+      # Two servers with one fee key, as on Vercel, where each request may meet another one.
+      - name: What the relayer gives away, over all servers
+        if: matrix.start == 'new'
+        run: |
+          key="$RUNNER_TEMP/keys/shared.json"; solana-keygen new --no-bip39-passphrase --silent -o "$key"
+          solana airdrop 1 "$(solana-keygen pubkey "$key")" --url localhost
+          for port in 3002 3003; do RELAYER_KEY="$(cat "$key")" nohup npx next start -p $port > "server-$port.log" 2>&1 & done
+          for port in 3002 3003; do for _ in $(seq 30); do curl -sf "localhost:$port" > /dev/null && break; sleep 1; done; done
+          bun tests/budget.ts || { tail -20 server-3002.log server-3003.log; false; }
+          pkill -f "next start -p 300[23]" || true
+        env:
+          APP_URL: http://localhost:3000
+          ONE_URL: http://localhost:3002
+          TWO_URL: http://localhost:3003
+          RPC_URL: http://localhost:8899
+          PAYER_FILE: test-keypair.json
+          SPENT_FILE: ${{ runner.temp }}/keys/shared.json
       - run: scripts/install-browsers.sh
       - name: Test the app in a browser
         run: node tests/app.mjs
@@ -114,8 +152,7 @@ jobs:
           path: shots/*.png
 
   # The browser extension as people get it: the files in extension/ and the
-  # script that sites can load themselves. Nothing is compiled or fetched, so
-  # whoever packs them gets the same archive, to the last byte.
+  # script that sites can load themselves.
   extension:
     if: ${{ !inputs.app_url }}
     runs-on: ubuntu-24.04
@@ -125,22 +162,18 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - name: Pack it
-        run: |
-          scripts/pack-extension.sh talon-extension
-          find talon-extension -exec touch -d 2026-01-01T00:00:00Z {} +
-          (cd talon-extension && find . -type f | LC_ALL=C sort | TZ=UTC zip -X -9 ../talon-extension.zip -@)
-          sha256sum talon-extension.zip
-      - name: Check it by the rules of a browser's store
-        run: npx --yes web-ext@8 lint --source-dir talon-extension
+      - run: scripts/pack-extension.sh talon-extension
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: talon-extension
           path: talon-extension.zip
           if-no-files-found: error
+      - name: Check it by the rules of a browser's store
+        run: npx --yes web-ext@8 lint --source-dir talon-extension
 
-  # A new version of it on main, once all of the above has passed. Not as the
-  # latest release: that is the Android app's, which /apk downloads.
+  # A new version of it on main, once all of the above has passed. Packed anew,
+  # where nobody else's code has run. Not as the latest release: that is the
+  # Android app's, which /apk downloads.
   release-extension:
     needs: [test, extension]
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -148,13 +181,12 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
-      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: |
           version=$(node -p "require('./extension/manifest.json').version"); tag="extension-v$version"
           if gh release view "$tag" > /dev/null 2>&1; then echo "$tag is out already."; exit 0; fi
-          gh run download "$GITHUB_RUN_ID" -n talon-extension
+          scripts/pack-extension.sh talon-extension
           gh release create "$tag" talon-extension.zip --target "$GITHUB_SHA" --latest=false --title "Talon browser extension $version" --notes "Puts Talon in the wallet list of every Solana site. For Chrome, Edge, Brave and other browsers on a computer. How to add it: https://quantum-wallet-green.vercel.app/extension
 
           SHA-256: \`$(sha256sum talon-extension.zip | cut -c1-64)\`"

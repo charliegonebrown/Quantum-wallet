@@ -15,6 +15,7 @@ programs-out/
 shots/
 server.log
 *.tsbuildinfo
-programs/guard/target/
+target/
+*.so
 new/
 *.apk

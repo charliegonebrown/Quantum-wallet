@@ -187,7 +187,20 @@ try {
   await shot("3b-quantum");
 
   const csp = (await page.request.get(APP)).headers()["content-security-policy"];
-  check(/script-src 'self' 'nonce-[^']+' 'strict-dynamic';/.test(csp), "only this page's own scripts may run");
+  check(/script-src 'self' 'nonce-[^']+';/.test(csp), "only this site's own scripts may run");
+  // Not even if one of them added another, as the loader of the toolbar does that the site's host puts in.
+  const added = await page.evaluate(async () => {
+    let refused = 0;
+    document.addEventListener("securitypolicyviolation", () => refused++);
+    for (const [how, what] of [["textContent", "window.ran = 1"], ["src", "data:text/javascript,window.ran = 1"], ["src", "https://vercel.live/_next-live/feedback/feedback.js"]]) {
+      const script = document.createElement("script");
+      script[how] = what;
+      document.head.append(script);
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+    return { refused, ran: window.ran };
+  });
+  check(added.refused === 3 && !added.ran, "and one added to the page doesn't, whether written there, packed in a link or from another site");
   const ran = await page.evaluate(() => { const s = document.createElement("div"); s.innerHTML = "<img src=x onerror='window.hacked=1'>"; document.body.append(s); return new Promise((r) => setTimeout(() => r(window.hacked === 1), 1500)); });
   check(!ran, "injected code doesn't run");
   problems.length = 0; // The browser reports the injection it just blocked.
@@ -460,7 +473,7 @@ try {
   const nft = await Keypair.generate(), nftHeld = await ata(me, nft.publicKey);
   const metadata = (await PublicKey.findProgramAddress([new TextEncoder().encode("metadata"), META.toBytes(), nft.publicKey.toBytes()], META))[0];
   const str = (t) => { const b = new TextEncoder().encode(t); return [...new Uint8Array(new Uint32Array([b.length]).buffer), ...b]; };
-  const uri = `https://raw.githubusercontent.com/charliegonebrown/Quantum-wallet/${process.env.GITHUB_REF_NAME ?? "main"}/public/nft-test.json`;
+  const uri = "https://raw.githubusercontent.com/charliegonebrown/Quantum-wallet/main/public/nft-test.json";
   const mintNft = new VersionedTransaction(new TransactionMessage({
     payerKey: payer.publicKey, recentBlockhash: (await connection.getLatestBlockhash()).blockhash,
     instructions: [
@@ -643,13 +656,25 @@ try {
   popup = await talonWindow("#s");
   await popup.getByRole("region", { name: "Note" }).getByText("Paid through Talon Connect").waitFor({ timeout: 30_000 });
   check(true, "Talon shows the note that a site's transaction writes, before anyone signs");
-  await withPassword(popup, "Sign and check");
   await popup.getByText("Solana checked it").waitFor({ timeout: 60_000 });
   await popup.getByText("−0.001005 SOL").waitFor();
-  check(Number(await connection.getBalance(friend)) === friendBefore, "Solana shows what the site's transaction does, and nothing moves yet");
+  check(Number(await connection.getBalance(friend)) === friendBefore, "Solana shows what the site's transaction does, before any password");
   await shot("24-app-check", popup);
   const relayerBeforeApp = Number(await connection.getBalance(relayer));
-  await popup.getByRole("button", { name: "Approve" }).click();
+  // It gets worse while its owner is reading, as prices do. Here the relayer's second answer is changed on the way.
+  let worse = true;
+  await popup.route("**/api/relay", async (route) => {
+    if (!worse || !route.request().postData()?.includes('"look"')) return route.fallback();
+    worse = false;
+    const response = await route.fetch(), { changes } = await response.json();
+    return route.fulfill({ response, json: { changes: { ...changes, sol: "-900005000" } } });
+  });
+  await withPassword(popup, "Approve");
+  await popup.getByText("It has changed meanwhile").waitFor({ timeout: 60_000 });
+  await shot("24b-app-changed", popup);
+  check((await popup.getByText("−0.900005 SOL").isVisible()) && Number(await connection.getBalance(friend)) === friendBefore, "if it got worse while its owner was reading, Talon shows that, and signs nothing");
+  await popup.getByLabel("Wallet password").fill(PASSWORD);
+  await popup.getByRole("button", { name: "Approve", exact: true }).click();
   await site.locator("#sig", { hasText: "signature 64" }).waitFor({ timeout: 120_000 });
   for (let i = 0; i < 10 && Number(await connection.getBalance(relayer)) !== relayerBeforeApp; i++) await sleep(1500);
   check(Number(await connection.getBalance(relayer)) === relayerBeforeApp, "a site's transaction repays its fee too: the relayer ends where it began");
@@ -667,8 +692,7 @@ try {
   await appTx([new TransactionInstruction({ programId: memo.programId, keys: [], data: Buffer.from("Nobody signed this note") })]);
   await site.evaluate(() => { document.getElementById("sig").textContent = ""; });
   popup = await talonWindow("#s");
-  await withPassword(popup, "Sign and check");
-  await popup.getByRole("button", { name: "Approve" }).click({ timeout: 60_000 });
+  await withPassword(popup, "Approve");
   await site.waitForFunction(() => /signature 64/.test(document.getElementById("sig").textContent), null, { timeout: 120_000 });
   check(true, "a transaction that only has the wallet pay for it works too");
 

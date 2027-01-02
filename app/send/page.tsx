@@ -147,7 +147,7 @@ function Sent({ wallet, q, id }: { wallet: Stored; q: Quote; id: string }) {
       <div className="flex flex-col items-center pt-6 text-center">
         <div className="grid h-28 place-items-center">{result === "confirmed" || result === "failed" ? <span className={`grid h-20 w-20 place-items-center rounded-full text-ink ${result === "failed" ? "bg-warn" : "bg-bone"}`}><Icon n={result === "failed" ? "close" : "check"} s={34} /></span> : <DotMark size={112} blinks={result === "pending"} />}</div>
         <p role="status" className="mt-6 break-all font-display text-3xl font-semibold">{result === "confirmed" ? `${what} sent` : result === "failed" ? "This transfer failed" : `${what} on its way`}</p>
-        <p className="mt-2 text-mute">{result === "failed" ? "Nothing left your wallet." : result === "unknown" ? "Devnet is slow to confirm. Check Activity before you send again." : `To ${contact?.name ?? short(q.to)}`}</p>
+        <p className="mt-2 text-mute">{result === "failed" ? "Nothing left your wallet." : result === "unknown" ? "Solana is slow to confirm. Check Activity before you send again." : `To ${contact?.name ?? short(q.to)}`}</p>
         <a href={id ? explorer("tx", id) : explorer("address", wallet.address)} target="_blank" rel="noreferrer" className="mt-3 flex items-center gap-2 py-2 text-sm text-silver">See it on Solana Explorer<Icon n="out" s={15} /></a>
       </div>
       {result === "confirmed" && !contact && <form className="mt-8 rounded-[24px] border border-raised p-5" onSubmit={(e) => { e.preventDefault(); try { saveContact(name, q.to); } catch (x) { setFail((x as Error).message); } }}>

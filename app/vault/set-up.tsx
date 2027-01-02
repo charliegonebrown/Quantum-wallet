@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { FilePick, saveFile } from "@/components/file-pick";
 import { Sign } from "@/components/sign";
-import { Btn, Fault, Field, Icon, Notice, Screen, span } from "@/components/ui";
+import { Btn, Fault, Field, Icon, Notice, Screen, Suggest, span } from "@/components/ui";
 import { formatUnits, parseUnits } from "@/lib/units";
 import { weakness, type Stored } from "@/lib/vault";
 import { createRecovery, openRecovery, openVault, recoveryText, vaultCost, type Recovery } from "@/lib/vault-client";
@@ -26,6 +26,7 @@ export function SetUp({ wallet, step, go, back, done }: { wallet: Stored; step: 
         <div><p className="mb-2 text-sm text-mute">Anything bigger waits</p><Waits value={delay} onChange={setDelay} /></div></div>
       <Fault>{limit && amount === null && "Enter an amount in SOL."}</Fault>
       <p className="mt-5 text-sm text-mute">Pick a wait long enough for you to notice a theft. You can change both later, and give each token a limit of its own.</p>
+      <p className="mt-3 text-sm text-mute">A day ends 24 hours after its first payment. The limits of two days can go out close together, at the end of one and the start of the next.</p>
     </Screen>
   );
   if (step === "file" && amount) return (
@@ -34,7 +35,7 @@ export function SetUp({ wallet, step, go, back, done }: { wallet: Stored; step: 
       : <><Btn disabled={busy || !file.name || !again} onClick={() => run(async () => { const opened = await openRecovery(file.text, again); if (opened.key.address !== recovery.key.address) throw new Error("That's a different recovery file. Choose the one you just saved."); setAgain(""); setTested(true); go("open"); })}>{busy ? "Opening…" : "Test recovery file"}</Btn><Btn kind="ghost" disabled={busy} onClick={() => saveFile(recoveryText(recovery), name!)}>Save the file again</Btn></>}>
       <Heading>{recovery ? "Test your recovery file" : "Make your recovery file"}</Heading>
       <p className="mb-6 mt-3 text-silver">{recovery ? "Choose the file you just saved and enter its password. Then keep it somewhere away from this phone." : "It's a second key for emergencies. Use a different password from your wallet's, and never keep the file on this phone."}</p>
-      {!recovery ? <div className="space-y-5"><Field label="Recovery password" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /><Field label="Confirm recovery password" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></div>
+      {!recovery ? <div className="space-y-5"><Field label="Recovery password" type="password" autoComplete="new-password" value={pw} onChange={(e) => { setPw(e.target.value); setFail(""); }} /><Suggest use={(words) => { setPw(words); setPw2(""); setFail(""); }} /><Field label="Confirm recovery password" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></div>
         : <div className="space-y-5"><FilePick label="Recovery file" name={file.name} onText={(text, name) => { setFile({ text, name }); setFail(""); }} /><Field label="Recovery password" type="password" autoComplete="off" value={again} onChange={(e) => setAgain(e.target.value)} /></div>}
       <Fault>{fail || (pw && weakness(pw)) || (pw2 && pw !== pw2 && "Passwords don't match.")}</Fault>
     </Screen>

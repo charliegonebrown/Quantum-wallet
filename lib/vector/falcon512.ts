@@ -8,6 +8,7 @@
  */
 import { PublicKey } from "@solana/web3.js";
 
+import { NETWORK } from "../network";
 import { verifierKey, type Key } from "./key";
 
 /** A view of `bytes` for reading and writing little-endian numbers. */
@@ -21,7 +22,7 @@ export const FALCON512_IDENTITY_LEN = 1024;
 export const FALCON512_SIGNATURE_LEN = 666;
 
 /** Falcon-512. The identity is {@link falcon512Identity} of the wire public key. */
-export const FALCON512 = new PublicKey("Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE");
+export const FALCON512 = new PublicKey(NETWORK.programs.falcon);
 
 // ── The prepared key ─────────────────────────────────────────────────
 //

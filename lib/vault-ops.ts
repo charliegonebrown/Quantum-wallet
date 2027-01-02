@@ -33,7 +33,7 @@ export type VaultOp =
   | { type: "stake"; seed: string; vote: string; lamports: string; rent: string }
   | { type: "unstake"; stake: string }
   | { type: "withdrawStake"; stake: string; lamports: string }
-  /** Signed by the recovery key, then by the new owner. */
+  /** Signed by the recovery key, then by the new owner. So is thawing a vault, above, by the wallet that has it. */
   | { type: "recover"; vault: string }
   /** Talon's own programs, for the wallet that controls them (lib/programs.ts). `moveControl` is signed by the next one too. */
   | { type: "approveUpdate"; program: ProgramName; upload: string }
@@ -107,8 +107,14 @@ export function readOp(raw: unknown): VaultOp {
 }
 
 type Signer = { publicKey: Uint8Array; nonce: Uint8Array };
-/** Signed with the recovery key, in an emergency: the relayer pays these. */
-export const SPONSORED: VaultOp["type"][] = ["freeze", "cancel", "cancelToken", "recover"];
+/**
+ * The relayer pays for these: steps in an emergency, which the recovery key signs alone, and it holds no SOL.
+ * Each stops something that the vault's owner paid for. Anything that could be done again and again at the
+ * relayer's cost, a wallet signs too, and repays.
+ */
+export const isFree = (op: VaultOp) => op.type === "cancel" || op.type === "cancelToken" || (op.type === "freeze" && op.frozen);
+/** Signed by the recovery key and then by the wallet that repays; or by the wallet that controls the programs and the next one. */
+const withWallet = (op: VaultOp) => op.type === "recover" || (op.type === "freeze" && !op.frozen);
 
 function instructionsOf(op: VaultOp, accounts: ReturnType<typeof falconAccount>[]): TransactionInstruction[] {
   const [{ address: me, systemAddress }] = accounts;
@@ -182,14 +188,13 @@ function instructionsOf(op: VaultOp, accounts: ReturnType<typeof falconAccount>[
 }
 
 export function prepareVault(op: VaultOp, signers: Signer[], validUntil: bigint, feePayer: string) {
-  if (signers.length !== (op.type === "recover" || op.type === "moveControl" ? 2 : 1)) throw new Error("Bad operation");
+  if (signers.length !== (withWallet(op) || op.type === "moveControl" ? 2 : 1)) throw new Error("Bad operation");
   const accounts = signers.map(({ publicKey }) => falconAccount(publicKey));
   return prepareSigned({
     signers: accounts.map((account, i) => ({ account, nonce: signers[i].nonce })),
     feePayer,
     validUntil,
     instructions: instructionsOf(op, accounts),
-    // The owner repays the network fee. Emergency steps taken with the recovery key are free.
-    repaidBy: SPONSORED.includes(op.type) ? "free" : accounts[0],
+    repaidBy: isFree(op) ? "free" : accounts[withWallet(op) ? 1 : 0],
   });
 }

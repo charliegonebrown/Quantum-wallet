@@ -14,6 +14,7 @@ import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex } from "@noble/hashes/utils";
 import { FALCON512, PROGRAM_ID } from "./account";
 import { GUARD } from "./guard";
+import { NETWORK } from "./network";
 import { derive } from "./pda";
 import builds from "./programs.json";
 
@@ -28,8 +29,7 @@ export const PROGRAMS: Record<ProgramName, { address: PublicKey; title: string; 
 export const PROGRAM_NAMES = Object.keys(PROGRAMS) as ProgramName[];
 
 export const LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
-/** GitHub's key for fees. It paid for an upload, so what the upload held goes back to it. */
-const DEPLOYER = new PublicKey("7YK6p2FDr4TBueKxxa6HaknNv9FH8GGkzasJtYXaHZ7i");
+const DEPLOYER = new PublicKey(NETWORK.deployer);
 const RENT = new PublicKey("SysvarRent111111111111111111111111111111111"), CLOCK = new PublicKey("SysvarC1ock11111111111111111111111111111111");
 /** Where a program's code is, and who may change it. */
 export const programData = (name: ProgramName) => derive(LOADER, PROGRAMS[name].address.toBytes());

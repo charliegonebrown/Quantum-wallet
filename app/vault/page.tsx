@@ -64,7 +64,7 @@ function Manage({ wallet, vault, note, open, done }: { wallet: Stored; vault: Fo
       const rules = rulesOf(t);
       return <button key={t.mint} type="button" onClick={() => open("token", t.mint)} className="flex w-full items-center gap-3 py-3 text-left"><Coin mint={t.mint} /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{nameOf(t)}</span><span className="block truncate text-sm text-mute">{!t.known && !isCollectible(t) ? "Unverified. Could be a scam." : rules.limit ? `${brief(leftToday(rules, now), t.decimals)} left to spend today` : `Waits ${span(vault.delay)}`}</span></span><span className="shrink-0 font-medium">{hide ? DOTS : brief(t.amount, t.decimals)}{t.known && <span className="font-normal text-mute"> {t.symbol}</span>}</span></button>;
     })}</section>}
-    <Rows rows={[["Anything bigger waits", span(vault.delay)], ["Recovery key", <span key="r" className="font-mono text-sm">{short(vault.recovery)}</span>]]} />
+    <Rows rows={[["A day's limit ends", "24 hours after its first payment"], ["Anything bigger waits", span(vault.delay)], ["Recovery key", <span key="r" className="font-mono text-sm">{short(vault.recovery)}</span>]]} />
   </>);
 }
 

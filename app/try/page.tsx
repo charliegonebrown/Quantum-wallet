@@ -7,6 +7,7 @@ import { Connection, PublicKey, SystemProgram, TransactionInstruction, Transacti
 import { useEffect, useRef, useState } from "react";
 import { Btn, Fault, Field, Icon, Screen } from "@/components/ui";
 import { isAddress } from "@/lib/account";
+import { NETWORK } from "@/lib/network";
 import { RPC_URL } from "@/lib/rpc";
 import { parseUnits } from "@/lib/units";
 import { explorer, short } from "@/lib/wallet";
@@ -49,7 +50,7 @@ export default function Try() {
   const send = (ixs: TransactionInstruction[]) => run("Waiting for Talon…", async () => {
     const me = new PublicKey(address), { blockhash } = await connection.getLatestBlockhash();
     const tx = new VersionedTransaction(new TransactionMessage({ payerKey: me, recentBlockhash: blockhash, instructions: ixs }).compileToV0Message());
-    const [out] = await talon.current!.features["solana:signAndSendTransaction"].signAndSendTransaction({ account: talon.current!.accounts[0], chain: "solana:devnet", transaction: tx.serialize() });
+    const [out] = await talon.current!.features["solana:signAndSendTransaction"].signAndSendTransaction({ account: talon.current!.accounts[0], chain: NETWORK.chain, transaction: tx.serialize() });
     const A = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"; let n = 0n; for (const b of out.signature) n = n * 256n + BigInt(b);
     let s = ""; while (n > 0n) { s = A[Number(n % 58n)] + s; n /= 58n; } for (const b of out.signature) { if (b) break; s = "1" + s; }
     setSig(s);

@@ -7,11 +7,11 @@
  */
 import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
 import { concatBytes } from "@noble/hashes/utils";
+import { NETWORK } from "./network";
 import { derive } from "./pda";
 import { TOKEN_PROGRAM, tokenAccount } from "./token";
 
-/** Our devnet deployment of programs/guard. */
-export const GUARD = new PublicKey("G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR");
+export const GUARD = new PublicKey(NETWORK.programs.guard);
 export const VAULT_SIZE = 216;
 /** The first vaults don't say who their first owner was. */
 const FIRST_VAULT_SIZE = 184;

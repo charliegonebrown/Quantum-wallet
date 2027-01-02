@@ -17,15 +17,7 @@ done
 grep -rlE "$VECTOR|$FALCON" vector vector-falcon512 --include='*.rs' --include='*.ts' --exclude-dir=node_modules |
   xargs sed -i "s/$VECTOR/$1/g; s/$FALCON/$2/g"
 
-# The verifier must be built on this Vector, not the published crates, which
-# hold Blueshift's address.
-cat >> vector-falcon512/Cargo.toml <<'TOML'
-
-[patch.crates-io]
-vector-interface = { path = "../vector/crates/verifier" }
-vector-signer = { path = "../vector/sdk/rust" }
-vector-testing = { path = "../vector/crates/testing" }
-TOML
+cat ../programs/locks/vector-falcon512.patch.toml >> vector-falcon512/Cargo.toml
 # The exact dependency versions, committed, so every build uses the same code.
 cp ../programs/locks/vector-falcon512.Cargo.lock vector-falcon512/Cargo.lock
 (cd vector-falcon512 && cargo tree -p vector-falcon512-program -e normal | grep -E 'vector-interface .*vendor/vector/crates/verifier')

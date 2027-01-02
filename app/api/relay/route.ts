@@ -9,15 +9,15 @@
  */
 import { Connection, Keypair, PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
-import { ACCOUNT_SIZE, PROGRAM_ID, VALID_SLOTS, falconAccount, isAddress, prepareTransfer } from "@/lib/account";
-import { fromBase58, fromBase64 } from "@/lib/encoding";
-import { GUARD, GUARD_ERRORS } from "@/lib/guard";
+import { ACCOUNT_SIZE, PROGRAM_ID, VALID_SLOTS, falconAccount, isAddress, prepareTransfer, repay } from "@/lib/account";
+import { fromBase58, fromBase64, toBase64 } from "@/lib/encoding";
+import { Spent, free, mayGo } from "@/lib/budget";
+import { GUARD, GUARD_ERRORS, readVault } from "@/lib/guard";
 import { RPC_URL } from "@/lib/rpc";
 import { MEMOS, isSignIn, signInsIn } from "@/lib/sign-in";
-import { tokenAccount } from "@/lib/token";
-import { prepareApp, readAppIxs, type AppChanges } from "@/lib/app-tx";
-import { effects } from "@/lib/effects";
-import { SPONSORED, prepareVault, program, readOp } from "@/lib/vault-ops";
+import { TOKEN_ACCOUNT_SIZE, tokenAccount } from "@/lib/token";
+import { Wont, changesOf, hasMoved, prepareApp, reached, readAppIxs, readLimits, type AppChanges } from "@/lib/app-tx";
+import { isFree, prepareVault, program, readOp } from "@/lib/vault-ops";
 import { createV1Transaction } from "@/lib/vector/index";
 
 export const runtime = "nodejs";
@@ -96,19 +96,44 @@ function limit(request: Request, action: string, most: number) {
   calls.set(`${action}/${ip}`, [...recent, now]);
 }
 
+/** Before something is sent that repays its fee: too many of those that failed have cost the relayer theirs. */
+async function afford(key: Keypair, site = false) {
+  const may = await mayGo(key.publicKey);
+  if (may === "nothing") throw new Refused("Talon can't send anything right now. Try again later. Nothing left your wallet.", 429);
+  if (may === "payments" && site) throw new Refused("Talon can't send anything for sites right now. Try again in an hour. Your own payments still work.", 429);
+}
+
 /**
- * Most transactions repay their own fee. A few are free: activating a wallet,
- * finishing a vault's waiting transfer, and the recovery key's emergency
- * steps. Those share one budget per hour, so nobody can spend the relayer's
- * SOL on them faster than that.
+ * Most transactions repay their own fee. Two kinds can't, and the relayer pays:
+ *
+ * - Turning a wallet on, and finishing what has waited in a vault. These share
+ *   one budget per hour, over all servers, that Solana keeps (lib/budget.ts).
+ * - Steps in an emergency, signed with a vault's recovery key, which holds no
+ *   SOL (isFree). They have no budget, because someone else could use it up.
+ *   They need none: each undoes something that its vault's owner paid for, so
+ *   nobody can make the relayer spend more here than they spend themselves.
+ *   The same one sent many times at once doesn't count (once).
  */
-const SPONSOR_PER_HOUR = 300;
-let sponsored: number[] = [];
-function sponsor() {
-  const now = Date.now();
-  sponsored = sponsored.filter((t) => now - t < 3_600_000);
-  if (sponsored.length >= SPONSOR_PER_HOUR) throw new Refused("Talon's free actions are busy right now. Try again in an hour.", 429);
-  sponsored.push(now);
+async function sendFree(instructions: TransactionInstruction[]) {
+  const key = await current();
+  try {
+    return await send(await free(key.publicKey, instructions), key);
+  } catch (e) {
+    if (e instanceof Spent) throw new Refused("Talon's free actions are busy right now. Try again in an hour.", 429);
+    throw e;
+  }
+}
+
+/** What has just gone out, by who signed it and the nonce that it used up. Only one of each can go through, and Solana tells the next one so after a moment. */
+const going = new Map<string, { digest: string; signature: Promise<string> }>();
+function once(id: string, digest: string, work: () => Promise<string>) {
+  const other = going.get(id);
+  if (other && other.digest !== digest) throw new Refused("Another step is on its way. Try again in a moment.", 429);
+  if (other) return other.signature;
+  const signature = work(), end = () => void going.delete(id);
+  going.set(id, { digest, signature });
+  signature.then(() => setTimeout(end, 5_000), end);
+  return signature;
 }
 
 /** A request, before anything in it is trusted: every field is read through `text` or checked by type. */
@@ -133,6 +158,10 @@ async function send(instructions: TransactionInstruction[], key: Keypair) {
   return connection.sendTransaction(tx);
 }
 
+/** In plain text. Solana's answers have numbers that JSON doesn't know. */
+const plain = (value: unknown) => JSON.stringify(value, (_, v) => (typeof v === "bigint" ? `${v}` : v));
+const failed = ({ err, logs }: { err: unknown; logs: string[] | null }) => Object.assign(new Error(`simulation failed: ${plain(err)}`), { logs: logs ?? [] });
+
 /**
  * What a signed transfer would change, from Solana itself, without sending it.
  * The same signature still works afterwards: nothing was used up.
@@ -146,7 +175,7 @@ async function simulate(key: Keypair, instructions: TransactionInstruction[], wa
     connection.getMultipleAccountsInfo(addresses, "confirmed"),
     connection.simulateTransaction(tx, { sigVerify: true, commitment: "confirmed", accounts: { encoding: "base64", addresses: addresses.map(String) } }),
   ]);
-  if (value.err) throw Object.assign(new Error(`simulation failed: ${JSON.stringify(value.err)}`), { logs: value.logs ?? [] });
+  if (value.err) throw failed(value);
   const units = (data?: Uint8Array | null) => (data && data.length >= 72 ? Buffer.from(data).readBigUInt64LE(64) : 0n);
   let i = 0;
   return watch.map(({ who, token }) => {
@@ -160,63 +189,84 @@ async function simulate(key: Keypair, instructions: TransactionInstruction[], wa
   });
 }
 
-/** What an app's transaction does to this wallet: SOL, tokens, and anything that hands control away. */
-async function appChanges(key: Keypair, instructions: TransactionInstruction[], account: ReturnType<typeof falconAccount>, built: TransactionInstruction[]): Promise<AppChanges> {
-  const { blockhash } = await connection.getLatestBlockhash();
+/**
+ * What an app's transaction would do to this wallet: SOL, tokens, and anything
+ * that hands control away. Solana simulates it as if the wallet had signed it.
+ * It hasn't, so this can't be sent.
+ */
+async function appChanges(key: Keypair, instructions: TransactionInstruction[], account: ReturnType<typeof falconAccount>): Promise<AppChanges> {
+  const feePayer = key.publicKey.toBase58(), built = [repay(account, feePayer), ...instructions], watch = reached(built, account, feePayer);
+  const [{ blockhash }, wallet, token, { value: before, context }] = await Promise.all([
+    connection.getLatestBlockhash(),
+    connection.getMinimumBalanceForRentExemption(ACCOUNT_SIZE),
+    connection.getMinimumBalanceForRentExemption(TOKEN_ACCOUNT_SIZE),
+    connection.getMultipleAccountsInfoAndContext(watch.map((a) => new PublicKey(a)), "confirmed"),
+  ]);
   const tx = createV1Transaction({ feePayer: key.publicKey, instructions: built, recentBlockhash: blockhash });
-  await tx.sign([key]);
-  const wallet = { vector: account.address.toBase58(), system: account.systemAddress.toBase58() };
-  // Every account that it can write to: Solana lets it change no other. All of them, however many. What isn't looked at can't be shown.
-  const watch = [...new Set([wallet.vector, wallet.system, ...built.flatMap((ix) => ix.keys.filter((k) => k.isWritable).map((k) => k.pubkey.toBase58()))])].filter((a) => a !== key.publicKey.toBase58());
-  const { value: before, context } = await connection.getMultipleAccountsInfoAndContext(watch.map((a) => new PublicKey(a)), "confirmed");
   // From the same block as what was read, or a later one.
-  const { value } = await connection.simulateTransaction(tx, { sigVerify: true, commitment: "confirmed", minContextSlot: context.slot, accounts: { encoding: "base64", addresses: watch } });
-  if (value.err) throw Object.assign(new Error(`simulation failed: ${JSON.stringify(value.err)}`), { logs: value.logs ?? [] });
+  const { value } = await connection.simulateTransaction(tx, { sigVerify: false, commitment: "confirmed", minContextSlot: context.slot, accounts: { encoding: "base64", addresses: watch } });
+  if (value.err) throw failed(value);
   if (before.length !== watch.length || value.accounts?.length !== watch.length) throw new Refused("Solana didn't say what this does to every account. Try again.", 502);
   // A program that a site brought along could write a note with the wallet's signature. The browser checks only the ones it can see.
   const seen = instructions.filter((ix) => MEMOS.has(ix.programId.toBase58()) && isSignIn(new TextDecoder().decode(ix.data))).length;
   if (signInsIn(value.logs ?? []) > seen) throw new Refused("Talon won't sign this. A program in it writes a sign-in note.");
-  const after = value.accounts;
-  const { sol, tokens, allows, refusal, warnings } = effects(watch.map((address, i) => {
-    const b = before[i], a = after[i];
+  const watched = watch.map((address, i) => {
+    const b = before[i], a = value.accounts![i];
     return {
       address,
       before: b && { lamports: BigInt(b.lamports), owner: b.owner.toBase58(), data: b.data },
       after: a && { lamports: BigInt(a.lamports), owner: a.owner, data: Buffer.from(a.data[0], "base64") },
     };
-  }), wallet);
-  if (refusal) throw new Refused(`Talon won't sign this. ${refusal}`);
-  const moved = new Map<string, bigint>();
-  for (const t of tokens) moved.set(t.mint, (moved.get(t.mint) ?? 0n) + t.after - t.before);
-  const mints = [...new Set([...moved.keys(), ...allows.map((a) => a.mint)])];
-  const infos = await connection.getMultipleAccountsInfo(mints.map((m) => new PublicKey(m)), "confirmed");
-  const decimals = (mint: string) => infos[mints.indexOf(mint)]?.data[44] ?? 0;
-  return {
-    sol: String(sol),
-    tokens: [...moved].filter(([, change]) => change !== 0n).map(([mint, change]) => ({ mint, change: String(change), decimals: decimals(mint) })),
-    allows: allows.map(({ mint, to, amount }) => ({ mint, to, amount: String(amount), decimals: decimals(mint) })),
-    warnings,
-  };
+  });
+  try {
+    return await changesOf(watched, instructions, account, { wallet: BigInt(wallet), token: BigInt(token) }, (mints) => connection.getMultipleAccountsInfo(mints.map((m) => new PublicKey(m)), "confirmed"));
+  } catch (e) {
+    throw e instanceof Wont ? new Refused(e.message) : e;
+  }
 }
 
-/** A transaction another app wrote. Checked here as in the browser, then signed for by Falcon. */
-async function appTx(body: Body, request: Request) {
-  const publicKey = fromBase64(body.publicKey, 897), account = falconAccount(publicKey);
-  const [key, validUntil] = await Promise.all([relayer(body.feePayer), expiry(body.validUntil)]);
-  let instructions;
+/** The instructions that another app wrote. Checked here as in the browser. */
+function appIxs(body: Body, publicKey: Uint8Array, key: Keypair) {
   try {
-    instructions = readAppIxs(body.instructions, publicKey, key.publicKey.toBase58());
+    return readAppIxs(body.instructions, publicKey, key.publicKey.toBase58());
   } catch (e) {
     throw new Refused((e as Error).message);
   }
-  const prepared = prepareApp({ publicKey, nonce: fromBase64(body.nonce, 32), validUntil, feePayer: key.publicKey.toBase58(), instructions });
-  const built = prepared.finish([verified(body.falconSignature, prepared.messages[0], publicKey)]);
-  if (body.preview === true) {
-    limit(request, "preview", 120);
-    return { changes: await appChanges(key, instructions, account, built) };
+}
+async function look(body: Body, request: Request) {
+  const publicKey = fromBase64(body.publicKey, 897), key = await relayer(body.feePayer);
+  const instructions = appIxs(body, publicKey, key);
+  limit(request, "preview", 120);
+  try {
+    return { changes: await appChanges(key, instructions, falconAccount(publicKey)) };
+  } catch (e) {
+    if (e instanceof Refused || !/simulation|instruction|custom program/i.test(String((e as Error)?.message))) throw e;
+    throw new Refused("Solana says that this transaction would fail, so there is nothing to approve. Ask for it again on the site.");
   }
+}
+/** A transaction another app wrote, signed for by Falcon, with what it may do to the wallet. */
+async function appTx(body: Body, request: Request) {
+  const publicKey = fromBase64(body.publicKey, 897);
+  const [key, validUntil] = await Promise.all([relayer(body.feePayer), expiry(body.validUntil)]);
+  const instructions = appIxs(body, publicKey, key);
+  let limits;
+  const stock = body.stock;
+  try { limits = readLimits(body.limits); } catch {}
+  if (!limits || (stock !== null && !isBody(stock))) throw new Refused("Talon was updated meanwhile. Close this, reload the site, and try again.");
+  const feePayer = key.publicKey.toBase58(), account = falconAccount(publicKey), prepared = prepareApp({ publicKey, nonce: fromBase64(body.nonce, 32), validUntil, feePayer, instructions, limits });
+  const built = prepared.finish([verified(body.falconSignature, prepared.messages[0], publicKey)]);
   limit(request, "app", 60);
-  return { signature: await send(built, key) };
+  await afford(key, true);
+  // Talon's own notes are sent without having been looked at. They touch nothing.
+  const reach = stock ? reached(instructions, account, feePayer) : [], now = stock ? await connection.getMultipleAccountsInfo(reach.map((a) => new PublicKey(a)), "confirmed") : [];
+  if (stock && hasMoved(reach.map((address, i) => ({ address, state: now[i] && { lamports: BigInt(now[i].lamports), owner: now[i].owner.toBase58(), data: now[i].data } })), account, stock)) throw new Refused("Something in your wallet has just changed, so nothing was sent. Try again.");
+  try {
+    return { signature: await send(built, key) };
+  } catch (e) {
+    if (!/simulation|instruction|custom program/i.test(String((e as Error)?.message))) throw e;
+    console.error("relay:", String((e as Error).message).slice(0, 500));
+    throw new Refused("Solana refused this, so nothing was sent. It may no longer do what you saw. Ask for it again on the site.");
+  }
 }
 
 async function activate(body: Body, request: Request) {
@@ -231,9 +281,7 @@ async function activate(body: Body, request: Request) {
     throw new Refused(`Receive at least ${deposit / 1e9} SOL first. Solana keeps it as this wallet's deposit.`);
   }
   limit(request, "activate", 10);
-  sponsor();
-  const key = await current();
-  return { signature: await send(account.initialize(key.publicKey), key) };
+  return { signature: await sendFree(account.initialize((await current()).publicKey)) };
 }
 
 async function expiry(text: unknown) {
@@ -266,8 +314,16 @@ async function vaultOp(body: Body, request: Request) {
   const prepared = prepareVault(op, signers, validUntil, key.publicKey.toBase58());
   const signatures = prepared.messages.map((message, i) => verified(given[i].falconSignature, message, signers[i].publicKey));
   limit(request, "vault", 60);
-  if (SPONSORED.includes(op.type)) sponsor();
-  return { signature: await send(prepared.finish(signatures), key) };
+  // Freezing what is frozen would change nothing, for a fee that is ours.
+  if (op.type === "freeze" && op.frozen) {
+    const vault = await connection.getAccountInfo(new PublicKey(op.vault));
+    if (vault?.owner.equals(GUARD) && readVault(vault.data).frozen) throw new Refused("The vault is frozen already.");
+  }
+  const go = () => send(prepared.finish(signatures), key);
+  // An emergency waits for nothing.
+  if (isFree(op)) return { signature: await once(signers.map((s) => `${falconAccount(s.publicKey).address}/${toBase64(s.nonce)}`).join(), toBase64(prepared.digest), go) };
+  await afford(key);
+  return { signature: await go() };
 }
 
 /** What has waited needs no signature: its owner signed when they asked. */
@@ -281,8 +337,7 @@ async function vaultExecute(body: Body, request: Request) {
     instructions = body.token.moves ? [program.executeToken(vault, mint, id, to), program.tidyToken(vault, mint, owner)] : [program.executeToken(vault, mint, id)];
   }
   limit(request, "vault", 60);
-  sponsor();
-  return { signature: await send(instructions, await current()) };
+  return { signature: await sendFree(instructions) };
 }
 
 async function transfer(body: Body, request: Request) {
@@ -320,6 +375,7 @@ async function transfer(body: Body, request: Request) {
     };
   }
   limit(request, "send", 60);
+  await afford(key);
   return { signature: await send(prepared.finish([signature]), key) };
 }
 
@@ -331,13 +387,13 @@ const respond = async (work: () => Promise<object>) => {
     const message = String((error as Error)?.message ?? error);
     console.error("relay:", message.slice(0, 500));
     // Our vault program says which rule it was. A program it called may have failed first, with numbers of its own.
-    const logs = [message, ...((error as any)?.logs ?? (error as any)?.transactionLogs ?? []), JSON.stringify((error as any)?.cause ?? (error as any)?.context ?? {}, (_, v) => (typeof v === "bigint" ? `${v}` : v))].join(" ");
+    const logs = [message, ...((error as any)?.logs ?? (error as any)?.transactionLogs ?? []), plain((error as any)?.cause ?? (error as any)?.context ?? {})].join(" ");
     const rule = /Program (\w+) failed: custom program error: 0x([0-9a-f]+)/.exec(logs);
     if (rule?.[1] === GUARD.toBase58() && GUARD_ERRORS[parseInt(rule[2], 16)]) return Response.json({ error: GUARD_ERRORS[parseInt(rule[2], 16)] }, { status: 400 });
     if (/simulation|instruction|custom program/i.test(message)) {
       return Response.json({ error: "Solana refused this transaction. Review it again." }, { status: 400 });
     }
-    return Response.json({ error: "Couldn't reach devnet. Try again shortly." }, { status: 502 });
+    return Response.json({ error: "Couldn't reach Solana. Try again shortly." }, { status: 502 });
   }
 };
 
@@ -361,6 +417,7 @@ export const POST = (request: Request) =>
       if (body.action === "activate") return await activate(body, request);
       if (body.action === "send") return await transfer(body, request);
       if (body.action === "vault") return await vaultOp(body, request);
+      if (body.action === "look") return await look(body, request);
       if (body.action === "app") return await appTx(body, request);
       if (body.action === "vault-execute") return await vaultExecute(body, request);
     } catch (error) {
