@@ -18,6 +18,10 @@ const DEVNET = {
     falcon: "Gix6vAHxfo3KAa1Pym61gEjLkT4PKnJQa1esyAA4G8FE",
     guard: "G8dtfQmV9DgN3edUKEZCuR2z5RZX3i4uNokfFJn9YFrR",
   },
+  /** Who may put a new version of these live: their owner's Talon wallet. */
+  keeper: "8WDw6t9t7QmRJcMNG9jRAZ9nDSjP5Nwh5jZ2b8pGdJyp",
+  /** The wallets that decide about that together (lib/council.ts). None yet. A test can name its own. */
+  council: process.env.NEXT_PUBLIC_COUNCIL || null,
   /** GitHub's key for fees. It paid for an upload, so what the upload held goes back to it. */
   deployer: "7YK6p2FDr4TBueKxxa6HaknNv9FH8GGkzasJtYXaHZ7i",
   /** Circle's USDC. */

@@ -6,6 +6,8 @@
  */
 import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { falconAccount, isAddress, prepareSigned } from "./account";
+import { carryOut, changeAt, vote, type Change, type Vote } from "./council";
+import { fromBase64, toBase64 } from "./encoding";
 import type { Condition } from "./expect";
 import { GUARD, guard } from "./guard";
 import { PROGRAM_NAMES, approveUpdate, declineUpdate, moveControl, type ProgramName } from "./programs";
@@ -39,7 +41,10 @@ export type VaultOp =
   /** Talon's own programs, for the wallet that controls them (lib/programs.ts). `moveControl` is signed by the next one too. */
   | { type: "approveUpdate"; program: ProgramName; upload: string }
   | { type: "declineUpdate"; upload: string }
-  | { type: "moveControl"; programs: ProgramName[] };
+  | { type: "moveControl"; programs: ProgramName[] }
+  /** The same, for wallets that decide about them together (lib/council.ts). */
+  | { type: "vote"; council: string; index: number; vote: Vote }
+  | { type: "carryOut"; council: string; index: number; change: Change };
 /** The token's pocket, opened first if the vault has none for it: the vault's first owner, and the pocket's rent. */
 export type Open = { maker: string; rent: string } | null;
 
@@ -49,7 +54,7 @@ export function readOp(raw: unknown): VaultOp {
   const value = raw as Record<string, unknown>;
   const address = (v: unknown) => { if (typeof v !== "string" || !isAddress(v)) throw new Error("Bad operation"); return v; };
   const amount = (v: unknown) => { if (typeof v !== "string" || !/^\d{1,19}$/.test(v)) throw new Error("Bad operation"); return v; };
-  const seconds = (v: unknown) => { if (!Number.isSafeInteger(v) || (v as number) < 0) throw new Error("Bad operation"); return v as number; };
+  const whole = (v: unknown) => { if (!Number.isSafeInteger(v) || (v as number) < 0) throw new Error("Bad operation"); return v as number; };
   const open = (v: unknown): Open => {
     if (v === null) return null;
     if (typeof v !== "object" || Array.isArray(v)) throw new Error("Bad operation");
@@ -62,14 +67,26 @@ export function readOp(raw: unknown): VaultOp {
     if (!name) throw new Error("Bad operation");
     return name;
   };
+  const names = (v: unknown) => { if (!Array.isArray(v) || v.length < 1 || new Set(v).size !== v.length) throw new Error("Bad operation"); return v.map(programName); };
+  const change = (v: unknown): Change => {
+    const { kind, ...c } = (v ?? {}) as Record<string, unknown>;
+    switch (kind) {
+      case "update": return { kind, program: programName(c.program), upload: address(c.upload), size: whole(c.size), hash: toBase64(fromBase64(c.hash, 32)) };
+      case "discard": return { kind, upload: address(c.upload) };
+      case "take": return { kind, programs: names(c.programs), from: address(c.from) };
+      case "replace": return { kind, old: address(c.old), next: address(c.next) };
+    }
+    throw new Error("Bad operation");
+  };
+  const proposal = () => ({ council: address(value.council), index: whole(value.index) });
   switch (value?.type) {
     case "create":
-      return { type: "create", recovery: address(value.recovery), limit: amount(value.limit), delay: seconds(value.delay), rent: amount(value.rent), deposit: amount(value.deposit) };
+      return { type: "create", recovery: address(value.recovery), limit: amount(value.limit), delay: whole(value.delay), rent: amount(value.rent), deposit: amount(value.deposit) };
     case "spend":
     case "requestTransfer":
       return { type: value.type, vault: address(value.vault), to: address(value.to), amount: amount(value.amount) };
     case "requestSettings":
-      return { type: "requestSettings", vault: address(value.vault), limit: amount(value.limit), delay: seconds(value.delay), recovery: address(value.recovery) };
+      return { type: "requestSettings", vault: address(value.vault), limit: amount(value.limit), delay: whole(value.delay), recovery: address(value.recovery) };
     case "cancel":
       return { type: "cancel", vault: address(value.vault), id: amount(value.id) };
     case "freeze":
@@ -90,8 +107,12 @@ export function readOp(raw: unknown): VaultOp {
     case "declineUpdate":
       return { type: "declineUpdate", upload: address(value.upload) };
     case "moveControl":
-      if (!Array.isArray(value.programs) || value.programs.length < 1 || new Set(value.programs).size !== value.programs.length) break;
-      return { type: "moveControl", programs: value.programs.map(programName) };
+      return { type: "moveControl", programs: names(value.programs) };
+    case "vote":
+      if (value.vote !== "approve" && value.vote !== "decline" && value.vote !== "stop") break;
+      return { type: "vote", ...proposal(), vote: value.vote };
+    case "carryOut":
+      return { type: "carryOut", ...proposal(), change: change(value.change) };
     case "stake":
       if (typeof value.seed !== "string" || !/^[a-z0-9-]{1,32}$/.test(value.seed)) break;
       return { type: "stake", seed: value.seed, vote: address(value.vote), lamports: amount(value.lamports), rent: amount(value.rent) };
@@ -185,18 +206,25 @@ function instructionsOf(op: VaultOp, accounts: ReturnType<typeof falconAccount>[
       return [declineUpdate(me, key(op.upload))];
     case "moveControl":
       return op.programs.map((name) => moveControl(me, accounts[1].address, name));
+    case "vote":
+      return [vote(key(op.council), op.index, me, op.vote)];
+    case "carryOut":
+      return [carryOut(key(op.council), op.index, me, op.change)];
   }
 }
 
 /**
  * The account that a step's owner knows only from what a node said of it, when that decides what the step does: the code in an
- * upload, the rules a vault has now, how a token divides. Such a step is signed with a condition on it, or not at all.
+ * upload, what a proposal would do, the rules a vault has now, how a token divides. Such a step is signed with a condition on
+ * it, or not at all.
  */
 function restsOn(op: VaultOp): string | null {
   switch (op.type) {
     case "approveUpdate": return op.upload;
     case "requestSettings": return op.vault;
     case "spendToken": case "requestToken": case "limitToken": return op.mint;
+    case "carryOut": return changeAt(new PublicKey(op.council), op.index).toBase58();
+    case "vote": return op.vote === "approve" ? changeAt(new PublicKey(op.council), op.index).toBase58() : null;
     default: return null;
   }
 }

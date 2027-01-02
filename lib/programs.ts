@@ -53,11 +53,10 @@ export function recognise(code: Uint8Array): ProgramName | null {
     return code.length >= size && code.subarray(size).every((b) => b === 0) && bytesToHex(sha256(code.subarray(0, size))) === hash;
   }) ?? null;
 }
-/** That an upload holds this code, all of it and nothing else. Its owner approves the address, so this is what ties it to what they were told is there. */
-export const codeIs = (upload: string, code: Uint8Array): Condition[] => [
-  { account: upload, length: UPLOAD_HEADER + code.length },
-  { account: upload, at: UPLOAD_HEADER, length: code.length, hash: toBase64(keccak_256(code)) },
-];
+/** That an upload holds so much code, with this hash, and nothing else. */
+export const holdsCode = (upload: string, length: number, hash: string): Condition[] => [{ account: upload, length: UPLOAD_HEADER + length }, { account: upload, at: UPLOAD_HEADER, length, hash }];
+/** The same for the code itself. Its owner approves an address, so this is what ties it to what they were told is there. */
+export const codeIs = (upload: string, code: Uint8Array) => holdsCode(upload, code.length, toBase64(keccak_256(code)));
 export const fingerprint = (name: ProgramName) => expected[name].sha256;
 export const newsOf = (name: ProgramName) => expected[name].news;
 

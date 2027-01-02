@@ -2,10 +2,12 @@
 import { NETWORK_FEE, ACCOUNT_SIZE, FALCON512, PROGRAM_ID, VALID_SLOTS } from "./account";
 import { deserializeVectorAccount } from "./vector/index";
 import { PublicKey } from "@solana/web3.js";
+import { SQUADS, changeAt, doesAsRead, readChange, readCouncil, readVotes, voters, votesAt, type Change, type Council, type Votes } from "./council";
 import type { Condition } from "./expect";
 import { GUARD, POCKET_SIZE, guard, readPocket, readVault, type GuardVault, type Pocket } from "./guard";
+import { NETWORK } from "./network";
 import { derive } from "./pda";
-import { LIVE_HEADER, LOADER, PROGRAM_NAMES, UPLOAD_HEADER, codeIs, controllerOf, programData, recognise, type ProgramName } from "./programs";
+import { LIVE_HEADER, LOADER, PROGRAM_NAMES, UPLOAD_HEADER, codeIs, controllerOf, holdsCode, programData, recognise, type ProgramName } from "./programs";
 import { RPC_URL } from "./rpc";
 import { KNOWN, TOKEN_ACCOUNT_SIZE, TOKEN_PROGRAM, tokenAccount } from "./token";
 
@@ -278,22 +280,26 @@ export async function waitFor(signature: string): Promise<"confirmed" | "failed"
 }
 
 /**
- * Who can replace our programs: nobody ("locked"), only the holder of a Falcon
- * key ("falcon"), or an ordinary Ed25519 key ("ordinary"). Read from the chain,
- * not from what this app claims.
+ * Who can replace our programs: nobody ("locked"), some wallets together, each
+ * with a Falcon key, after a wait ("shared"), only the holder of a Falcon key
+ * ("falcon"), or an ordinary Ed25519 key ("ordinary"). Read from the chain, not
+ * from what this app claims.
  */
-export type Control = "locked" | "falcon" | "ordinary";
+export type Control = "locked" | "shared" | "falcon" | "ordinary";
 export async function programControl(): Promise<Control> {
   const controllers = [...new Set(Object.values(await controllersOfPrograms()))];
-  const controls = await Promise.all(
-    controllers.map(async (address): Promise<Control> => {
-      if (!address) return "locked";
-      const account = await accountInfo(address);
-      if (account?.owner !== PROGRAM_ID.toBase58()) return "ordinary";
-      return deserializeVectorAccount(bytesOf(account)).verifier.equals(FALCON512) ? "falcon" : "ordinary";
-    })
-  );
-  return (["ordinary", "falcon", "locked"] as const).find((control) => controls.includes(control))!;
+  const controls = await Promise.all(controllers.map(async (address): Promise<Control> => {
+    if (!address) return "locked";
+    const council = NETWORK.council && (await councilNow(NETWORK.council).then(({ council }) => council, () => null));
+    if (council && council.seat === address) return council.needs > 1 && council.waits > 0 && (await areFalcon(voters(council))) ? "shared" : "ordinary";
+    return (await areFalcon([address])) ? "falcon" : "ordinary";
+  }));
+  return (["ordinary", "falcon", "shared", "locked"] as const).find((control) => controls.includes(control))!;
+}
+/** Whether all of these are wallets with a Falcon key. */
+async function areFalcon(addresses: string[]) {
+  const { value } = await rpc<{ value: Info[] }>("getMultipleAccounts", [addresses, { ...confirmed, encoding: "base64" }]);
+  return value.every((info) => info?.owner === PROGRAM_ID.toBase58() && deserializeVectorAccount(bytesOf(info)).verifier.equals(FALCON512));
 }
 /** Which address may change each of Talon's programs. Null if nobody can. */
 export async function controllersOfPrograms(): Promise<Record<ProgramName, string | null>> {
@@ -322,4 +328,43 @@ export async function uploadsFor(controller: string): Promise<Upload[]> {
     return { address: pubkey, program: recognise(code), size: code.length, given: codeIs(pubkey, code) };
   }));
   return uploads.filter((u) => u !== null);
+}
+
+// ── The council ──────────────────────────────────────────────────────
+
+/** Something that a council was asked, and that could still happen. `change` is null if it is anything but what Talon itself would ask, or expects. */
+export type Proposal = Votes & {
+  change: Change | null;
+  /** When it could be carried out, in seconds, once it is approved. */
+  from: number;
+  /** What a vote on it is signed with: that it does what was read here, and that the same people decide. */
+  given: Condition[];
+};
+/** A council, and what it still has to do. Only its last proposals are looked at, newest first, unless `all` of them are. */
+export async function councilNow(address: string, all = false): Promise<{ council: Council; proposals: Proposal[] }> {
+  const info = await accountInfo(address);
+  if (info?.owner !== SQUADS.toBase58()) throw new Error("No such council");
+  const council = readCouncil(address, bytesOf(info)), key = new PublicKey(address), proposals: Proposal[] = [];
+  const numbers = Array.from({ length: all ? council.proposals : Math.min(council.proposals, 20) }, (_, i) => council.proposals - i);
+  for (let at = 0; at < numbers.length; at += 50) {
+    const some = numbers.slice(at, at + 50), { value } = await rpc<{ value: Info[] }>("getMultipleAccounts", [some.flatMap((n) => [votesAt(key, n).toBase58(), changeAt(key, n).toBase58()]), { ...confirmed, encoding: "base64" }]);
+    for (const [i, index] of some.entries()) {
+      const [voted, asked] = [value[2 * i], value[2 * i + 1]];
+      if (voted?.owner !== SQUADS.toBase58()) continue;
+      const votes = readVotes(address, bytesOf(voted));
+      // What was approved before who decides has changed can still be carried out, but nothing else from then.
+      if (votes.state !== "approved" && !(["draft", "open"].includes(votes.state) && index > council.settled)) continue;
+      const bytes = asked && bytesOf(asked), change = bytes && readChange(address, index, bytes);
+      proposals.push({ ...votes, index, change: change && (await asExpected(change, council.seat)) ? change : null, from: votes.at + council.waits, given: [...council.given, ...(bytes ? doesAsRead(address, index, bytes) : [])] });
+    }
+  }
+  return { council, proposals };
+}
+/** An update is one that Talon expects only if the upload has the very code that the proposal says it must have, and nobody else may still change it. */
+async function asExpected(change: Change, seat: string) {
+  if (change.kind !== "update") return true;
+  const info = await accountInfo(change.upload), bytes = info && bytesOf(info);
+  if (!bytes || info.owner !== LOADER.toBase58() || bytes[0] !== 1 || controllerOf(bytes) !== seat) return false;
+  const code = bytes.subarray(UPLOAD_HEADER);
+  return recognise(code) === change.program && JSON.stringify(codeIs(change.upload, code)) === JSON.stringify(holdsCode(change.upload, change.size, change.hash));
 }

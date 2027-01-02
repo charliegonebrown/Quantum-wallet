@@ -20,7 +20,7 @@ const ELSEWHERE: Record<string, string[]> = {
   // .sol names are on mainnet, whichever network Talon is on.
   "app/api/name/route.ts": ["https://api.mainnet-beta.solana.com"],
 };
-const ours = [...Object.values(NETWORK.programs), NETWORK.deployer, NETWORK.usdc], NODE = /https:\/\/api\.[\w-]+\.solana\.com/g, CHAIN = /solana:(?:devnet|testnet|mainnet)/g;
+const ours = [...Object.values(NETWORK.programs), NETWORK.deployer, NETWORK.keeper, NETWORK.usdc], NODE = /https:\/\/api\.[\w-]+\.solana\.com/g, CHAIN = /solana:(?:devnet|testnet|mainnet)/g;
 const INTO_CODE = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|srcdoc|createContextualFragment|setHTMLUnsafe|importScripts)\b|document\.write|\beval\s*\(|\bFunction\s*\(|javascript:|set(?:Timeout|Interval)\s*\(\s*["'`]/g;
 
 const files = ["app", "components", "lib", "public", "extension", "android/src"].flatMap((folder) =>

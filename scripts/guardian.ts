@@ -19,61 +19,19 @@
  * signed in that wallet (Settings, Signed messages), containing PLEDGE.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { Connection, Keypair, PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
+import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
 import { falcon512 as falcon } from "@noble/post-quantum/falcon.js";
 import { FALCON512, falconAccount } from "../lib/account";
-import { checkMessage, signMessage } from "../lib/message";
+import { signMessage } from "../lib/message";
 import { toBase64 } from "../lib/encoding";
 import { LIVE_HEADER, LOADER, PROGRAMS, PROGRAM_NAMES, UPLOAD_HEADER, approveUpdate, controllerOf, moveControl, programData, type ProgramName } from "../lib/programs";
-import { createV1Transaction, execute, fetchVectorAccount, validUntil } from "../lib/vector/index";
+import { execute, fetchVectorAccount, validUntil } from "../lib/vector/index";
+import { bytesAt, connection, keyIn, local, payer, retry, send, sleep } from "./payer";
+import { PLEDGE, pledgedBy } from "./pledge";
 
-const PLEDGE = "I will approve updates to Talon";
-/** As typed on a phone: capitals and spaces don't matter. */
-const plain = (words: string) => words.toLowerCase().replace(/\s+/g, " ").trim();
-const RPC_URL = process.env.RPC_URL ?? "http://localhost:8899";
-const local = RPC_URL.includes("localhost");
-if (!local && !RPC_URL.includes("devnet")) throw new Error("Devnet or a local validator only.");
-const connection = new Connection(RPC_URL, { commitment: "confirmed", ...(local ? { wsEndpoint: "ws://localhost:8900" } : {}) });
-const read = (file: string) => Uint8Array.from(JSON.parse(readFileSync(file, "utf8")));
-const payer = await Keypair.fromSeed(local ? Uint8Array.from({ length: 32 }, (_, i) => (i === 0 ? 1 : 0)) : read(process.env.PAYER_FILE!).slice(0, 32));
 const ordinary = payer.publicKey.toBase58();
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function retry<T>(work: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await work();
-    } catch (error) {
-      if (attempt === 8) throw error;
-      await sleep(local ? 300 : 2500);
-    }
-  }
-}
-
-async function send(instructions: TransactionInstruction[]) {
-  const { blockhash } = await connection.getLatestBlockhash();
-  const tx = createV1Transaction({ feePayer: payer.publicKey, instructions, recentBlockhash: blockhash });
-  await tx.sign([payer]);
-  const signature = await connection.sendTransaction(tx);
-  for (let attempt = 0; attempt < 45; attempt++) {
-    const response = await fetch(RPC_URL, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSignatureStatuses", params: [[signature]] }),
-    }).catch(() => null);
-    const status = response?.ok ? (await response.json()).result?.value?.[0] : null;
-    if (status?.err) throw new Error(`InstructionError ${JSON.stringify(status.err)}`);
-    if (status && status.confirmationStatus !== "processed") {
-      if (!local) console.log(`      https://explorer.solana.com/tx/${signature}?cluster=devnet`);
-      return;
-    }
-    await sleep(local ? 400 : 2000);
-  }
-  throw new Error("Not confirmed in time");
-}
-
-const bytesOf = (name: ProgramName) => retry(async () => { const info = await connection.getAccountInfo(programData(name)); return info && Uint8Array.from(info.data); });
+const bytesOf = (name: ProgramName) => bytesAt(programData(name));
 /** Who controls a program. Undefined if it isn't deployed. */
 const controller = async (name: ProgramName) => { const bytes = await bytesOf(name); return bytes ? controllerOf(bytes) : undefined; };
 async function settle(name: ProgramName, wanted: string) {
@@ -87,7 +45,7 @@ async function settle(name: ProgramName, wanted: string) {
 // ── The guardian ─────────────────────────────────────────────────────
 
 type Falcon = ReturnType<typeof falcon.keygen>;
-const guardianKeys = (): Falcon => falcon.keygen(local ? new Uint8Array(48).fill(7) : read(process.env.GUARDIAN_FILE!));
+const guardianKeys = (): Falcon => falcon.keygen(local ? new Uint8Array(48).fill(7) : keyIn(process.env.GUARDIAN_FILE!));
 
 async function asGuardian(keys: Falcon, instruction: TransactionInstruction, secretKey = keys.secretKey) {
   const account = falconAccount(keys.publicKey), { nonce } = await retry(() => fetchVectorAccount(connection, account.address));
@@ -135,13 +93,9 @@ async function approve(keys: Falcon, name: ProgramName, upload: PublicKey) {
 
 async function give(keys: Falcon, wallet: string, names: ProgramName[], proof: string) {
   if (!names.length) throw new Error("Which programs?");
-  // The key works, and is this wallet's: it signed these words. checkMessage throws if it didn't.
-  const { address, message } = checkMessage(proof);
+  // The key works, and is this wallet's: it signed these words.
+  const address = await pledgedBy(proof);
   if (address !== wallet) throw new Error(`The proof is from ${address}`);
-  if (!plain(message).startsWith(plain(PLEDGE))) throw new Error(`The proof must say: ${PLEDGE}`);
-  // It is turned on, and checked by the Falcon verifier.
-  const account = await retry(() => fetchVectorAccount(connection, new PublicKey(wallet)));
-  if (!account.verifier.equals(FALCON512)) throw new Error("That isn't a Falcon wallet");
   const guardian = falconAccount(keys.publicKey).address;
   for (const name of names) {
     if ((await controller(name)) !== wallet) await asGuardian(keys, setAuthority(name, guardian, new PublicKey(wallet)));
